@@ -47,7 +47,7 @@ $env:JAVA_HOME = "C:\Program Files\JetBrains\IntelliJ IDEA 2026.2\jbr"
 In the last two commands, `...` stands for the same IDE path used in `build`.
 
 - Without `platformLocalPath` (or the environment variable `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`), Gradle downloads the IntelliJ IDEA platform set by `platformVersion`.
-- JDK 25 is required to build. The JBR bundled with the IDE works.
+- JDK 27 is required to build: the Gradle toolchain is 27, while the bytecode targets stay 25 (root module) and 21 (`bridge` and `shared`). The JBR bundled with the IDE works only when it is version 27.
 - Every plugin zip handed to the user gets a new version: run `.\gradlew.bat bumpBuild` in its own call first (it raises the patch number of `pluginVersion` in `gradle.properties`), then build.
 
 ## Tests

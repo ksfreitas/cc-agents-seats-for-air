@@ -145,7 +145,7 @@ CC Agents Seats for Air is an independent project. It is not affiliated with, en
 
 ## Building from source
 
-You need JDK 25. The JetBrains Runtime (JBR) bundled with the IDE works. Build against a local IDE installation with `-PplatformLocalPath`. Without it, Gradle downloads the platform set by `platformVersion` in `gradle.properties`.
+You need JDK 27: the Gradle toolchain is 27, while the bytecode targets stay 25 (root module) and 21 (`bridge` and `shared`). The JetBrains Runtime (JBR) bundled with the IDE works only when it is version 27. Build against a local IDE installation with `-PplatformLocalPath`. Without it, Gradle downloads the platform set by `platformVersion` in `gradle.properties`.
 
 Windows (PowerShell):
 
@@ -322,7 +322,7 @@ O CC Agents Seats for Air é um projeto independente. Não é afiliado, endossad
 
 ## Compilação a partir do código-fonte
 
-É preciso JDK 25. O JetBrains Runtime (JBR) que vem com a IDE funciona. Compile com uma instalação local da IDE usando `-PplatformLocalPath`. Sem essa propriedade, o Gradle baixa a plataforma indicada por `platformVersion` em `gradle.properties`.
+É preciso JDK 27: o toolchain do Gradle é 27, enquanto os alvos de bytecode continuam 25 (módulo raiz) e 21 (`bridge` e `shared`). O JetBrains Runtime (JBR) que vem com a IDE funciona apenas se for a versão 27. Compile com uma instalação local da IDE usando `-PplatformLocalPath`. Sem essa propriedade, o Gradle baixa a plataforma indicada por `platformVersion` em `gradle.properties`.
 
 Windows (PowerShell):
 

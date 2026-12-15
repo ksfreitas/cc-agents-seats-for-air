@@ -7,7 +7,7 @@ CC Agents Seats for Air is an IntelliJ Platform plugin plus a standalone ACP bri
 ## Stack
 
 - Kotlin, JUnit 5 (`shared`, `bridge`) and JUnit 4 (plugin).
-- IntelliJ Platform plugin built with Gradle; JDK 25 (the IDE's bundled JBR works).
+- IntelliJ Platform plugin built with Gradle; JDK 27 toolchain (bytecode targets 25 for the root module and 21 for `bridge` and `shared`; the IDE's bundled JBR works only if it is version 27).
 - JSON through the `kotlinx-serialization-json` tree API only.
 - The user-installed `claude` binary, run unmodified, speaking stream-json.
 

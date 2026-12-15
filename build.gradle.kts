@@ -23,7 +23,8 @@ kotlin {
     }
 }
 
-// The IntelliJ Platform plugin derives jvmTarget from the toolchain, and Kotlin does not know JVM 27 yet; pin it on the task.
+// The IntelliJ Platform plugin derives jvmTarget from the toolchain, and Kotlin does not know JVM 27 yet;
+// pin it on the task.
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     compilerOptions.jvmTarget.set(JvmTarget.JVM_25)
 }
