@@ -275,14 +275,15 @@ Setup: two accounts signed in, **Personal** and **Codebit**, with the agents **C
 1. Open a new chat with **Claude Code · Personal** and send a message.
 2. Open the **Account** selector in the chat bar, after **Effort**, and choose **Codebit**. Expected: the chat says the account "Codebit" applies from the next message, and nothing else changes yet.
 3. Send another message. Expected: the chat says it now uses the account "Codebit", the account label shows Codebit, the reply keeps the context of the first message, and the usage widget shows the usage of Codebit.
-4. Restart the IDE and open the chat from the list of **Claude Code · Personal**. Expected: the conversation is shown, and it resumes in Codebit.
-5. Open the list of **Claude Code · Codebit**. Expected: the chat does not appear there.
+4. Check the copy in the default account after the switch. Expected: `<id>.jsonl` and the `<id>` folder of the chat no longer exist in `~/.claude/projects/<cwd>/` (the folder of **Personal**), the log `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` has the line `account switch origin removed session=<id> entries=<n>`, and Air's chat list shows the chat once.
+5. Restart the IDE and open the chat from the list of **Claude Code · Personal**. Expected: the conversation is shown, and it resumes in Codebit.
+6. Open the list of **Claude Code · Codebit**. Expected: the chat does not appear there.
 
 ### A14. Delete a chat
 
-Setup: the chat from A13, which was moved to **Codebit**, so its transcript exists in both accounts. Use a test chat only, because the deletion cannot be undone.
+Setup: the chat from A13, which was moved to **Codebit**. Its transcript exists only in **Codebit**, because the copy in **Personal** (`~/.claude`) was removed after the switch. Use a test chat only, because the deletion cannot be undone.
 
-1. Note the session id, which is the name of the transcript file without `.jsonl`. Check that `<id>.jsonl` exists in a project folder under `projects` in **Personal** (`~/.claude`) and in **Codebit** (`~/.cc-agents-seats-for-air/profiles/<id>/claude`).
+1. Note the session id, which is the name of the transcript file without `.jsonl`. Check that `<id>.jsonl` exists in a project folder under `projects` in **Codebit** (`~/.cc-agents-seats-for-air/profiles/<id>/claude`), and that `<id>.jsonl` no longer exists in **Personal** (`~/.claude`).
 2. In Air, delete the chat from the list of **Claude Code · Personal**.
 3. Expected: the chat leaves the list. `<id>.jsonl` and the `<id>` folder are gone from the `projects` folders of both accounts, and the other conversations in those folders are unchanged.
 

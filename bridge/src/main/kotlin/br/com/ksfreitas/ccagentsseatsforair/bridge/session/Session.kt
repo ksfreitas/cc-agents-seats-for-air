@@ -35,6 +35,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -177,6 +179,10 @@ internal class Session(
     private var maxBudget = "none"
     private var runner: ClaudeRunner? = null
     private var server: McpPermissionServer? = null
+    /**
+     * Set while [setAccount] stops a detached runner outside the lock; [ensureProcess] waits for it. Guarded by [lock].
+     */
+    private var stopping: CountDownLatch? = null
     private var claudeStarted = resumed
     private var restartRequested = false
 
@@ -250,9 +256,6 @@ internal class Session(
         failPendingToolCalls()
     }
 
-    /** The permission mode in effect: the last mode set by [setOption], or [DEFAULT_MODE]. */
-    fun currentMode(): String = synchronized(lock) { mode }
-
     /**
      * The settings in effect: every config option of the session, as [SessionSettings] holds them. The account is the
      * scheduled one when a switch is pending, otherwise the one in use.
@@ -281,6 +284,7 @@ internal class Session(
      * switch itself is applied by [applyPendingAccount], before the next claude start.
      */
     fun setAccount(target: Profile): Boolean {
+        var stopped: CountDownLatch? = null
         val (stale, deferred) = synchronized(lock) {
             switchGeneration += 1
             val busy = turn != null
@@ -306,12 +310,20 @@ internal class Session(
                 }
                 current != null && current.isAlive -> {
                     runner = null
+                    stopped = CountDownLatch(1).also { stopping = it }
                     Pair<ClaudeRunner?, Boolean>(current, false)
                 }
                 else -> Pair<ClaudeRunner?, Boolean>(null, false)
             }
         }
-        stale?.stop()
+        try {
+            stale?.stop()
+        } finally {
+            stopped?.let { latch ->
+                latch.countDown()
+                synchronized(lock) { if (stopping === latch) stopping = null }
+            }
+        }
         if (stale != null) settleBackgroundTasks()
         return deferred
     }
@@ -370,9 +382,6 @@ internal class Session(
         if (stale != null) settleBackgroundTasks()
         return deferred
     }
-
-    /** Sets the permission mode. The same as [setOption] for the "mode" config option. */
-    fun setMode(modeId: String): Boolean = setOption(ModeOptions.CONFIG_ID, modeId)
 
     /** True the first time it is called in a turn, so the deferred-setting notice is shown once per turn. */
     internal fun takeDeferredNotice(): Boolean = synchronized(lock) {
@@ -549,6 +558,15 @@ internal class Session(
         }
         stale?.stop()
         if (stale != null) settleBackgroundTasks()
+        // A runner that setAccount detached is stopped outside the lock. Wait for it, so the transcript it may still be
+        // writing is complete before the account switch copies it and removes the origin.
+        synchronized(lock) { stopping }?.let { latch ->
+            try {
+                latch.await(STOPPING_WAIT_SECONDS, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
         val configFile = mcpConfigFile()
         ensureServer(configFile)
         applyPendingAccount()
@@ -601,8 +619,10 @@ internal class Session(
      * when the user did not choose meanwhile: the same target is still scheduled, or nothing was changed or reverted.
      * Only an applied switch records the association and moves the session to the new account. A copy that is not
      * applied stays in the target folder unrecorded, which is harmless because listings read the recorded associations
-     * only. A failure cancels the switch (see [cancelSwitch]), and the process starts on the account in use. The
-     * transcript bytes are copied, never read or logged.
+     * only. A failure cancels the switch (see [cancelSwitch]), and the process starts on the account in use. When the
+     * old account uses ~/.claude, which Air's built-in Claude Code integration watches, its transcript is removed after
+     * an applied switch with a copy (see [removeWatchedOrigin]); other accounts keep theirs. The transcript bytes are
+     * copied, never read or logged.
      */
     private fun applyPendingAccount() {
         val scheduled = synchronized(lock) {
@@ -658,10 +678,39 @@ internal class Session(
             log.info("account switch skipped session=$id to=${target.id}")
             return
         }
+        if (copied > 0) removeWatchedOrigin(scheduled.source, target)
         client.sendAuthStatus(target.name)
         sendText(messages.get("account.switched", target.name))
         onAccountChanged(this)
         log.info("account switch session=$id from=${scheduled.source.id} to=${target.id} copied=$copied")
+    }
+
+    /**
+     * Removes the transcript of this session from the [source] account after an applied switch copied it to [target],
+     * but only when [source] uses ~/.claude: Air's built-in Claude Code integration watches that folder and would keep
+     * listing the frozen copy as a second row of the chat. Other accounts keep their copy, and so does a project folder
+     * that [target] shares with ~/.claude through a link, because there the copy is the same file. Nothing is read. A
+     * failure leaves the rest in place, logs only the exception class and keeps the switch applied.
+     */
+    private fun removeWatchedOrigin(source: Profile, target: Profile) {
+        val dir = claudeDirOf(source, paths)
+        if (dir.toAbsolutePath().normalize() != paths.defaultClaudeDir.toAbsolutePath().normalize()) return
+        val result = try {
+            TranscriptTransfer.delete(dir, id, keepSharedWith = claudeDirOf(target, paths))
+        } catch (e: SecurityException) {
+            TranscriptTransfer.Deleted(0, 0, e)
+        }
+        val failure = result.failure
+        if (failure != null) {
+            log.info("account switch origin cleanup failed session=$id error=${failure.javaClass.simpleName}")
+        } else {
+            log.info("account switch origin removed session=$id entries=${result.removed}")
+        }
+        if (result.outsideSkipped > 0) {
+            log.info(
+                "account switch origin folders outside projects skipped session=$id count=${result.outsideSkipped}",
+            )
+        }
     }
 
     /**
@@ -702,7 +751,7 @@ internal class Session(
     private fun restrictToOwner(file: Path) {
         try {
             Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"))
-        } catch (e: UnsupportedOperationException) {
+        } catch (_: UnsupportedOperationException) {
             // Not a POSIX file system (Windows): the owner-only bits do not apply.
         }
     }
@@ -734,7 +783,7 @@ internal class Session(
      */
     private fun promptLine(prompt: JsonArray): String = try {
         ClaudeCommand.promptToUserLine(rewriteSkillReferences(prompt))
-    } catch (e: IllegalArgumentException) {
+    } catch (_: IllegalArgumentException) {
         throw AcpError(AcpErrorCodes.INVALID_PARAMS, messages.get("prompt.empty"))
     }
 
@@ -1059,5 +1108,8 @@ internal class Session(
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
 
         private const val TAIL_LINES = 20
+
+        /** Longest wait for a detached runner to stop; ClaudeProcess.stop takes at most about 6 s. */
+        private const val STOPPING_WAIT_SECONDS = 10L
     }
 }

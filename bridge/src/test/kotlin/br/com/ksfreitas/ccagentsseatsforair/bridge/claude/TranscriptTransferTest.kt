@@ -6,6 +6,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions
@@ -16,6 +17,7 @@ private const val SESSION_ID = "11111111-1111-1111-1111-111111111111"
 private const val OTHER_ID = "22222222-2222-2222-2222-222222222222"
 private const val PROJECT = "-home-work-app"
 private const val BLOCKED_PROJECT = "-home-work-blocked"
+private const val OTHER_PROJECT = "-home-work-other"
 
 class TranscriptTransferTest {
 
@@ -148,11 +150,11 @@ class TranscriptTransferTest {
         try {
             Files.createSymbolicLink(folderOf(source).resolve("leak.jsonl"), secret)
             Files.createSymbolicLink(folderOf(source).resolve("linked-dir"), outsideDir)
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             Assumptions.assumeTrue(false, "symbolic links are not available")
-        } catch (e: UnsupportedOperationException) {
+        } catch (_: UnsupportedOperationException) {
             Assumptions.assumeTrue(false, "symbolic links are not supported")
-        } catch (e: SecurityException) {
+        } catch (_: SecurityException) {
             Assumptions.assumeTrue(false, "symbolic links are not permitted")
         }
 
@@ -188,11 +190,11 @@ class TranscriptTransferTest {
         val alias = tmp.resolve("alias")
         try {
             Files.createSymbolicLink(alias, source)
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             Assumptions.assumeTrue(false, "symbolic links are not available")
-        } catch (e: UnsupportedOperationException) {
+        } catch (_: UnsupportedOperationException) {
             Assumptions.assumeTrue(false, "symbolic links are not supported")
-        } catch (e: SecurityException) {
+        } catch (_: SecurityException) {
             Assumptions.assumeTrue(false, "symbolic links are not permitted")
         }
 
@@ -200,5 +202,110 @@ class TranscriptTransferTest {
 
         assertEquals("transcript", Files.readString(transcriptOf(source)))
         assertFalse(Files.exists(transcriptOf(source).resolveSibling("$SESSION_ID.jsonl.tmp")))
+    }
+
+    @Test
+    fun deleteRemovesTheTranscriptAndTheSubagentFolderInEveryProjectFolder() {
+        write(transcriptOf(source), "main transcript")
+        write(agentOf(source), "agent transcript")
+        val other = source.resolve("projects").resolve(OTHER_PROJECT)
+        write(other.resolve("$SESSION_ID.jsonl"), "other project transcript")
+        write(other.resolve(SESSION_ID).resolve("subagents").resolve("agent-1.jsonl"), "other project agent")
+
+        assertEquals(4, TranscriptTransfer.delete(source, SESSION_ID).removed)
+
+        assertFalse(Files.exists(transcriptOf(source), LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.exists(folderOf(source), LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.exists(other.resolve("$SESSION_ID.jsonl"), LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.exists(other.resolve(SESSION_ID), LinkOption.NOFOLLOW_LINKS))
+    }
+
+    @Test
+    fun deleteDoesNotTouchOtherSessions() {
+        write(transcriptOf(source), "session transcript")
+        write(agentOf(source), "session agent")
+        write(projectOf(source).resolve("$OTHER_ID.jsonl"), "other session")
+        val otherAgent = projectOf(source).resolve(OTHER_ID).resolve("subagents").resolve("agent-1.jsonl")
+        write(otherAgent, "other session agent")
+        val otherProject = source.resolve("projects").resolve(OTHER_PROJECT).resolve("$OTHER_ID.jsonl")
+        write(otherProject, "other project")
+
+        assertEquals(2, TranscriptTransfer.delete(source, SESSION_ID).removed)
+
+        assertFalse(Files.exists(transcriptOf(source), LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.exists(folderOf(source), LinkOption.NOFOLLOW_LINKS))
+        assertEquals("other session", Files.readString(projectOf(source).resolve("$OTHER_ID.jsonl")))
+        assertEquals("other session agent", Files.readString(otherAgent))
+        assertEquals("other project", Files.readString(otherProject))
+    }
+
+    @Test
+    fun deleteDoesNotFollowSymbolicLinks() {
+        write(transcriptOf(source), "transcript")
+        write(agentOf(source), "agent transcript")
+        val secret = write(tmp.resolve("outside").resolve("secret.jsonl"), "outside content")
+        val outsideDir = tmp.resolve("outside-dir")
+        write(outsideDir.resolve("other.jsonl"), "outside dir content")
+        try {
+            Files.createSymbolicLink(folderOf(source).resolve("leak.jsonl"), secret)
+            Files.createSymbolicLink(folderOf(source).resolve("linked-dir"), outsideDir)
+        } catch (_: IOException) {
+            Assumptions.assumeTrue(false, "symbolic links are not available")
+        } catch (_: UnsupportedOperationException) {
+            Assumptions.assumeTrue(false, "symbolic links are not supported")
+        } catch (_: SecurityException) {
+            Assumptions.assumeTrue(false, "symbolic links are not permitted")
+        }
+
+        // The links point outside the session folder: delete must not remove what they point to.
+        val result = TranscriptTransfer.delete(source, SESSION_ID)
+
+        assertEquals(2, result.removed)
+        assertEquals("outside content", Files.readString(secret))
+        assertEquals("outside dir content", Files.readString(outsideDir.resolve("other.jsonl")))
+        assertFalse(Files.exists(transcriptOf(source), LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.exists(folderOf(source), LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.exists(folderOf(source).resolve("leak.jsonl"), LinkOption.NOFOLLOW_LINKS))
+    }
+
+    @Test
+    fun deleteOfAMissingProjectsFolderRemovesNothing() {
+        Files.createDirectories(source)
+
+        assertEquals(TranscriptTransfer.Deleted(0, 0), TranscriptTransfer.delete(source, SESSION_ID))
+        assertFalse(Files.exists(source.resolve("projects")))
+    }
+
+    @Test
+    fun deleteKeepsAProjectFolderSharedWithTheOtherAccount() {
+        write(transcriptOf(source), "main transcript")
+        write(agentOf(source), "agent transcript")
+        Files.createDirectories(target)
+        try {
+            Files.createSymbolicLink(target.resolve("projects"), source.resolve("projects"))
+        } catch (_: IOException) {
+            Assumptions.assumeTrue(false, "symbolic links are not available")
+        } catch (_: UnsupportedOperationException) {
+            Assumptions.assumeTrue(false, "symbolic links are not supported")
+        } catch (_: SecurityException) {
+            Assumptions.assumeTrue(false, "symbolic links are not permitted")
+        }
+
+        val result = TranscriptTransfer.delete(source, SESSION_ID, keepSharedWith = target)
+
+        assertEquals(TranscriptTransfer.Deleted(0, 0), result)
+        assertTrue(Files.exists(transcriptOf(source)))
+        assertTrue(Files.exists(folderOf(source)))
+    }
+
+    @Test
+    fun deleteReportsAFailureWithThePartialCount() {
+        // A folder in place of the transcript: deleting it fails because the folder is not empty.
+        write(transcriptOf(source).resolve("inside.txt"), "not a transcript")
+
+        val result = TranscriptTransfer.delete(source, SESSION_ID)
+
+        assertNotNull(result.failure)
+        assertEquals(0, result.removed)
     }
 }

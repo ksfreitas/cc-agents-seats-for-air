@@ -86,6 +86,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 
 - The chat list in Air shows the saved Claude Code conversations of the project folder for the agent's account, newest first, with the first prompt as the title. It includes conversations started in a terminal with that same account.
 - A conversation moved to another account with the **Account** selector is listed only under its original agent.
+- When a conversation moves away from the default account, its transcript is removed from `~/.claude` after the copy, so Air's built-in Claude Code integration does not keep an outdated second row of it.
 - Reopening a conversation from the list shows its saved history in the chat, and the next message continues it.
 - Deleting a conversation in Air removes its transcript (`<id>.jsonl` and its `<id>/` folder) from every account that holds it, including the copies made by the **Account** selector. The deletion cannot be undone.
 
@@ -111,7 +112,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 - To manage accounts, open **Settings > AI > Air > CC Agents Seats for Air**, or choose **Tools > Manage Claude Accounts**. The accounts table has these actions:
   - **Add Account…** creates an account with the name you type.
   - **Rename…** changes the name of an account.
-  - **Remove…** removes an account from CC Agents Seats for Air. The dialog has the option **Also delete this account’s data (signs out and deletes its folder)**. The default account, **Personal**, cannot be removed, so **Remove…** is disabled when it is selected.
+  - **Remove…** removes an account from CC Agents Seats for Air. The dialog has the option **Also delete this account’s data (signs out and deletes its folder)**. The default account, **Personal**, cannot be removed, so **Remove…** is disabled when it is selected. A chat that was moved to this account from the default account exists only here, so removing the account with its data also deletes that chat.
   - **Move Up** and **Move Down** move the selected account in the list. The order also applies to the agents in Air, after you restart the IDE.
   - **Sign In…** opens the sign-in dialog. It shows numbered steps with the account name, and a hint about a browser already signed in to another Claude account (sign out, or use a private window). The **Open Sign-In Page** and **Copy Link** buttons are in the dialog, and Claude Code's output appears in a monospace box. If Claude Code asks for a code, paste it in the wide **Code** field and press Enter to send it. The **Sign in from a terminal instead** link copies the command to run in a terminal. It is enabled only for an account that is not signed in.
   - **Sign Out** signs out that account. The other accounts are not affected. It is enabled only for a signed-in account.
@@ -128,7 +129,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 ## Known limitations
 
 - By default, the plugin tries to show the Claude icon in the Air agent picker (experimental; if Air changes, it falls back to the generic icon silently), and you can turn it off in **Settings > AI > Air > CC Agents Seats for Air**. Agents also have no card on Air's Agents page. Air exposes no public API for either. The experimental option **Show the Claude icon for these agents (experimental)** may show the Claude icon, but it uses Air's private internals and can break with Air updates; on failure the generic icon stays. A supported fix needs JetBrains to add an icon field to `~/.jetbrains/acp.json` or a public API.
-- With the default account, which uses `~/.claude`, JetBrains Air's built-in Claude Code integration also lists every chat of this plugin as its own session, which opens in a terminal. Do not open that copy while the chat is running: two Claude Code processes would then write to the same conversation. The other accounts are not affected.
+- With the default account, which uses `~/.claude`, JetBrains Air's built-in Claude Code integration also lists every chat of this plugin as its own session, which opens in a terminal. Do not open that copy while the chat is running: two Claude Code processes would then write to the same conversation. The other accounts are not affected. This applies while the chat is on the default account: when it moves to another account, its transcript leaves `~/.claude`.
 
 ## Privacy and security
 
@@ -262,6 +263,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 
 - A lista de chats do Air mostra as conversas salvas do Claude Code na pasta do projeto, da mais recente para a mais antiga, com o primeiro prompt como título. Ela lista as conversas da conta do agente, inclusive as iniciadas em um terminal com a mesma conta.
 - Uma conversa movida para outra conta pelo seletor **Conta** aparece somente sob o agente original.
+- Quando uma conversa sai da conta padrão, o transcrito dela é removido de `~/.claude` depois da cópia, para que a integração própria do Claude Code no Air não mantenha uma segunda linha desatualizada dela.
 - Ao reabrir uma conversa da lista, o histórico salvo aparece de novo no chat, e a próxima mensagem continua a conversa.
 - Ao excluir uma conversa no Air, o transcrito (`<id>.jsonl` e a pasta `<id>/`) é removido de todas as contas que o têm, inclusive das cópias feitas pelo seletor **Conta**. A exclusão não pode ser desfeita.
 
@@ -287,7 +289,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 - Para gerenciar as contas, abra **Configurações > AI > Air > CC Agents Seats for Air**, ou escolha **Ferramentas > Gerenciar contas do Claude**. A tabela de contas tem estas ações:
   - **Adicionar conta…** cria uma conta com o nome que você digitar.
   - **Renomear…** muda o nome de uma conta.
-  - **Remover…** remove uma conta do CC Agents Seats for Air. A janela tem a opção **Apagar também os dados desta conta (sai da conta e apaga a pasta dela)**. A conta padrão, **Pessoal**, não pode ser removida, então **Remover…** fica desabilitado quando ela está selecionada.
+  - **Remover…** remove uma conta do CC Agents Seats for Air. A janela tem a opção **Apagar também os dados desta conta (sai da conta e apaga a pasta dela)**. A conta padrão, **Pessoal**, não pode ser removida, então **Remover…** fica desabilitado quando ela está selecionada. Um chat que veio da conta padrão para esta conta existe só aqui, então remover a conta com os dados também apaga esse chat.
   - **Mover para cima** e **Mover para baixo** movem a conta selecionada na lista. A ordem também vale para os agentes do Air, depois que a IDE for reiniciada.
   - **Entrar…** abre a janela de login, com etapas numeradas que mostram o nome da conta e uma dica sobre navegador já conectado a outra conta do Claude (saia dela, ou use uma janela privada). Os botões **Abrir página de login** e **Copiar link** ficam na janela, e a saída do Claude Code aparece em uma caixa monoespaçada. Se o Claude Code pedir um código, cole-o no campo **Código**, que é largo, e pressione Enter para enviar. O link **Entrar por um terminal** copia o comando para executar em um terminal. Fica habilitado somente para uma conta que não está conectada.
   - **Sair** desconecta essa conta. As outras contas não são afetadas. Fica habilitado somente para uma conta conectada.
@@ -304,7 +306,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 ## Limitações conhecidas
 
 - Por padrão, o plugin tenta mostrar o ícone do Claude no seletor de agentes do Air (experimental; se o Air mudar, volta ao ícone genérico sem aviso), e você pode desligar em **Configurações > AI > Air > CC Agents Seats for Air**. Os agentes também não têm cartão na página Agents do Air. O Air não oferece API pública para nenhum dos dois. A opção experimental **Mostrar o ícone do Claude para estes agentes (experimental)** pode mostrar o ícone do Claude, mas usa partes internas e privadas do Air e pode parar de funcionar com atualizações do Air; nesse caso, o ícone genérico continua. Uma solução oficial exigiria que a JetBrains adicionasse um campo de ícone ao `~/.jetbrains/acp.json` ou uma API pública.
-- Com a conta padrão, que usa `~/.claude`, a integração própria do Claude Code no JetBrains Air também lista cada chat deste plugin como uma sessão dela, que abre em um terminal. Não abra essa cópia enquanto o chat estiver rodando: dois processos do Claude Code passariam a escrever na mesma conversa. As outras contas não são afetadas.
+- Com a conta padrão, que usa `~/.claude`, a integração própria do Claude Code no JetBrains Air também lista cada chat deste plugin como uma sessão dela, que abre em um terminal. Não abra essa cópia enquanto o chat estiver rodando: dois processos do Claude Code passariam a escrever na mesma conversa. As outras contas não são afetadas. Isso vale enquanto o chat está na conta padrão: quando ele passa para outra conta, o transcrito dele sai de `~/.claude`.
 
 ## Privacidade e segurança
 

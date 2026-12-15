@@ -23,15 +23,15 @@ The change lives entirely in the bridge.
 ## Alternatives Considered
 
 - **Copy in `set_config_option`.** Rejected: the old process may still be writing, so the transcript would be incomplete.
-- **Move instead of copy.** The copy that stays on the origin account keeps the conversation row visible under the original agent in Air's list.
+- **Move instead of copy.** The copy that stays on the origin account was meant to keep the conversation row visible under the original agent in Air's list. The list does not need it ([ADR-009](009-account-switch-duplicate-chat-row.md)), so for the default account (`~/.claude`) the origin copy is now removed after the switch.
 - **Touching anything else of the account.** Out of the question: no credential, `.claude.json`, Keychain item or token is read or copied. Only the two transcript paths are copied.
 
 ## Consequences
 
-- The conversation stays listed under its original agent with that agent's name, and the origin account keeps a copy frozen at the moment of the switch. Switching back overwrites the old copy.
+- The conversation stays listed under its original agent with that agent's name, and the origin account keeps a copy frozen at the moment of the switch, except the default account (`~/.claude`), whose copy is removed ([ADR-009](009-account-switch-duplicate-chat-row.md)). Switching back overwrites the old copy.
 - `file-history/<id>/` (rewind checkpoints), `todos/` and `session-env/` are not copied, so a rewind to a checkpoint from before the switch may not work on the new account.
 - The `_auth/status_update` label has no session id, so after a switch the agent's label shows the new account; another open chat of the same agent gets the right label again at its next `session/load`.
-- If the current account of a session is removed in Settings, the load falls back to the agent's account (with the frozen copy of the origin) and the old record is ignored.
+- If the current account of a session is removed in Settings, the load falls back to the agent's account (with the frozen copy of the origin, when it still exists: it does not for a chat that came from the default account) and the old record is ignored.
 - A switch without a running turn used to stop the live process even with a background task or an autonomous turn active. [ADR-003](003-background-agent-killed-and-duplicate-chat.md) later made it wait.
 - The accounts and project plugin do not change, because the bridge already reads `profiles.json` by itself.
 

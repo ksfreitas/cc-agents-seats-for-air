@@ -10,8 +10,9 @@ import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 /**
- * Copies the saved transcript of one session from a claude config folder to another. Only the entries named by the
- * session id are copied; no other file of the config folder is read, copied or changed, and nothing is logged.
+ * Copies the saved transcript of one session from a claude config folder to another, or deletes it from one. Only the
+ * entries named by the session id are copied; no other file of the config folder is read, copied, changed or deleted,
+ * and nothing is logged.
  */
 internal object TranscriptTransfer {
 
@@ -50,6 +51,62 @@ internal object TranscriptTransfer {
             throw e
         }
     }
+
+    /**
+     * Result of [delete]: the entries deleted, the `<sessionId>` folders skipped because their real location is outside
+     * the projects folder, and the failure that stopped the deletion, if any.
+     */
+    data class Deleted(val removed: Int, val outsideSkipped: Int, val failure: Exception? = null)
+
+    /**
+     * Deletes `<sessionId>.jsonl` and the `<sessionId>` folder in every project folder under `[configDir]/projects`.
+     * Nothing is read, and symbolic links are not followed. A `<sessionId>` folder whose real location is not under
+     * the projects folder (a junction) is skipped and counted. A missing projects folder deletes nothing. When
+     * [keepSharedWith] is given, a project folder that is the same folder as `<keepSharedWith>/projects/<name>` (one is
+     * a symbolic link or junction to the other) is left alone, because its entries are also that config folder's copy.
+     * An I/O failure stops the deletion and is returned in [Deleted.failure]; the entries deleted so far stay deleted.
+     */
+    fun delete(configDir: Path, sessionId: String, keepSharedWith: Path? = null): Deleted {
+        require(isCanonicalUuid(sessionId)) { "sessionId is not a canonical UUID" }
+        val projects = configDir.resolve(PROJECTS)
+        if (!Files.isDirectory(projects, LinkOption.NOFOLLOW_LINKS)) return Deleted(0, 0)
+        val sharedProjects = keepSharedWith?.resolve(PROJECTS)
+        var removed = 0
+        var outside = 0
+        try {
+            val projectsReal = projects.toRealPath()
+            Files.list(projects).use { stream ->
+                stream.filter { Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) }.forEach { project ->
+                    if (sharedProjects != null && isSameProject(project, sharedProjects.resolve(project.fileName))) {
+                        return@forEach
+                    }
+                    if (Files.deleteIfExists(project.resolve("$sessionId$TRANSCRIPT_SUFFIX"))) removed++
+                    val folder = project.resolve(sessionId)
+                    if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+                        val inside = runCatching { folder.toRealPath().startsWith(projectsReal) }.getOrDefault(false)
+                        if (inside) {
+                            deleteTree(folder)
+                            removed++
+                        } else {
+                            outside++
+                        }
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            return Deleted(removed, outside, e)
+        } catch (e: UncheckedIOException) {
+            return Deleted(removed, outside, e)
+        }
+        return Deleted(removed, outside)
+    }
+
+    /**
+     * True when [other] exists and is the same folder as [project], as when one is a symbolic link or junction to the
+     * other.
+     */
+    private fun isSameProject(project: Path, other: Path): Boolean =
+        Files.exists(other) && Files.isSameFile(project, other)
 
     /** True when both folders exist and have the same real path, as when one is a symbolic link or junction to the other. */
     private fun isSameFolder(from: Path, to: Path): Boolean =
@@ -97,7 +154,7 @@ internal object TranscriptTransfer {
     private fun moveOver(tmp: Path, dest: Path) {
         try {
             Files.move(tmp, dest, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (e: AtomicMoveNotSupportedException) {
+        } catch (_: AtomicMoveNotSupportedException) {
             Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING)
         }
     }
@@ -167,7 +224,7 @@ internal object TranscriptTransfer {
     private fun isCanonicalUuid(text: String): Boolean =
         try {
             UUID.fromString(text).toString() == text.lowercase()
-        } catch (e: IllegalArgumentException) {
+        } catch (_: IllegalArgumentException) {
             false
         }
 

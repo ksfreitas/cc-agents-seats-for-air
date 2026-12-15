@@ -98,3 +98,11 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Toolbar by state.** `Row` keeps the `AuthState` and whether the check answered; Sign In, Sign Out and Remove are enabled from the selected row, and `ActivityTracker` makes the toolbar re-evaluate when a status arrives.
 - **Known gap.** The order reaches Air only after an IDE restart. The page was not exercised in a running IDE when this was written (see `docs/manual-test.md`, "Settings screen").
 - Decision: [ADR-008](adr/008-settings-screen-polish.md).
+
+## account-switch-duplicate-chat-row — 2026-12-15
+
+- **The default account's copy is removed after a switch.** When `Session.applyPendingAccount` applies a switch that copied the transcript and the old account uses `~/.claude`, `Session.removeWatchedOrigin` calls `TranscriptTransfer.delete`, so Air's own Claude Code integration, which watches that folder, does not keep a frozen second row. Accounts with their own folder keep their copy, and a project folder that the target shares with `~/.claude` through a link is left alone.
+- **One delete routine.** `TranscriptTransfer.delete(configDir, sessionId, keepSharedWith)` serves the switch and `SessionManager.deleteTranscript` (`session/delete`). It returns `Deleted(removed, outsideSkipped, failure)` instead of throwing.
+- **A stopping runner is awaited.** `Session.setAccount` publishes a latch while it stops a detached runner outside the lock, and `ensureProcess` waits for it (up to 10 s) before copying.
+- **Known gap.** Going back to the default account puts the transcript in `~/.claude` again (ADR-003). Not checked in a running Air: when the native row disappears.
+- Decision: [ADR-009](adr/009-account-switch-duplicate-chat-row.md).

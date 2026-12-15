@@ -12,6 +12,7 @@ import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.SkillCatalog
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptIndex
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptReplay
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptSummary
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptTransfer
 import br.com.ksfreitas.ccagentsseatsforair.bridge.i18n.BridgeMessages
 import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
 import br.com.ksfreitas.ccagentsseatsforair.shared.CorruptJsonException
@@ -21,7 +22,6 @@ import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
 import java.io.IOException
 import java.io.UncheckedIOException
 import java.nio.file.Files
-import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.ExecutorService
@@ -78,7 +78,7 @@ class SessionManager(
 
     init {
         scheduler.scheduleAtFixedRate(
-            Runnable { releaseIdleSessionsSafely() },
+            { releaseIdleSessionsSafely() },
             IDLE_CHECK_SECONDS,
             IDLE_CHECK_SECONDS,
             TimeUnit.SECONDS,
@@ -161,7 +161,7 @@ class SessionManager(
     /** True when [sessionId] is a canonical UUID; only such ids are used in file names and on the command line. */
     private fun isCanonicalUuid(sessionId: String): Boolean = try {
         UUID.fromString(sessionId).toString() == sessionId.lowercase()
-    } catch (e: IllegalArgumentException) {
+    } catch (_: IllegalArgumentException) {
         false
     }
 
@@ -187,7 +187,7 @@ class SessionManager(
         open?.shutdown()
         val config = try {
             ProfileStore(paths).load(messages.get("profile.default.name"))
-        } catch (e: CorruptJsonException) {
+        } catch (_: CorruptJsonException) {
             return 0
         }
         val own = config.find(args.profile) ?: return 0
@@ -218,44 +218,16 @@ class SessionManager(
      * Deletes `<sessionId>.jsonl` and the `<sessionId>` folder in every project folder under the claude config folder of
      * [profile]. Nothing is read, and symbolic links are not followed. A `<sessionId>` folder whose real location is not
      * under the projects folder (a junction) is skipped, and only the count of skipped folders is logged. Returns the
-     * number of entries deleted. A failure is logged by exception class only, and the entries deleted so far stay deleted.
+     * number of entries deleted. A failure is logged by exception class only, and the entries deleted so far
+     * stay deleted.
      */
     private fun deleteTranscript(profile: Profile, sessionId: String): Int {
-        val projects = claudeDirOf(profile, paths).resolve("projects")
-        if (!Files.isDirectory(projects, LinkOption.NOFOLLOW_LINKS)) return 0
-        var removed = 0
-        var outside = 0
-        try {
-            val projectsReal = projects.toRealPath()
-            Files.list(projects).use { stream ->
-                stream.filter { Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) }.forEach { project ->
-                    if (Files.deleteIfExists(project.resolve("$sessionId.jsonl"))) removed++
-                    val folder = project.resolve(sessionId)
-                    if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
-                        val inside = runCatching { folder.toRealPath().startsWith(projectsReal) }.getOrDefault(false)
-                        if (inside) {
-                            deleteTree(folder)
-                            removed++
-                        } else {
-                            outside++
-                        }
-                    }
-                }
-            }
-        } catch (e: IOException) {
-            log.info("session/delete transcript cleanup failed: ${e.javaClass.simpleName}")
-        } catch (e: UncheckedIOException) {
-            log.info("session/delete transcript cleanup failed: ${e.javaClass.simpleName}")
+        val result = TranscriptTransfer.delete(claudeDirOf(profile, paths), sessionId)
+        result.failure?.let { log.info("session/delete transcript cleanup failed: ${it.javaClass.simpleName}") }
+        if (result.outsideSkipped > 0) {
+            log.info("session/delete folders outside projects skipped=${result.outsideSkipped}")
         }
-        if (outside > 0) log.info("session/delete folders outside projects skipped=$outside")
-        return removed
-    }
-
-    /** Deletes [root] and everything under it, children first, without following symbolic links. */
-    private fun deleteTree(root: Path) {
-        Files.walk(root).use { stream ->
-            stream.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
-        }
+        return result.removed
     }
 
     /**
@@ -337,7 +309,7 @@ class SessionManager(
         val saved = savedAccounts()[sessionId]?.account ?: return bridgeProfile
         val config = try {
             ProfileStore(paths).load(messages.get("profile.default.name"))
-        } catch (e: CorruptJsonException) {
+        } catch (_: CorruptJsonException) {
             return bridgeProfile
         }
         return config.find(saved) ?: bridgeProfile
@@ -356,9 +328,9 @@ class SessionManager(
             Files.list(projects).use { stream ->
                 stream.anyMatch { Files.isRegularFile(it.resolve("$sessionId.jsonl")) }
             }
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             false
-        } catch (e: UncheckedIOException) {
+        } catch (_: UncheckedIOException) {
             false
         }
     }
@@ -500,7 +472,7 @@ class SessionManager(
     private fun accountChoices(selected: Profile): List<AccountChoice> {
         val listed: List<Profile> = try {
             ProfileStore(paths).load(messages.get("profile.default.name")).profiles
-        } catch (e: CorruptJsonException) {
+        } catch (_: CorruptJsonException) {
             emptyList()
         }
         val choices = listed.map { AccountChoice(it.id, it.name) }
@@ -548,7 +520,7 @@ class SessionManager(
                 // so the probe waits a moment first.
                 Thread.sleep(COMMAND_PROBE_DELAY_MS)
                 sendAvailableCommands(session, profile, cwd)
-            } catch (e: InterruptedException) {
+            } catch (_: InterruptedException) {
                 // shutdown() interrupted the probe; that is expected and not a failure.
             } catch (e: Exception) {
                 log.info("command probe failed: ${e.javaClass.simpleName}")
@@ -566,7 +538,7 @@ class SessionManager(
             try {
                 Thread.sleep(ACCOUNT_STATUS_DELAY_MS)
                 client.sendAuthStatus(profileName)
-            } catch (e: InterruptedException) {
+            } catch (_: InterruptedException) {
                 // shutdown() interrupted the send; that is expected and not a failure.
             } catch (e: Exception) {
                 log.info("auth status send failed: ${e.javaClass.simpleName}")

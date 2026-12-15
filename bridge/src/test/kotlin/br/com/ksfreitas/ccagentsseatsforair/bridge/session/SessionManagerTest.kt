@@ -18,11 +18,13 @@ import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
 import br.com.ksfreitas.ccagentsseatsforair.shared.UsageStore
+import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Instant
@@ -55,6 +57,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.fail
+import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -287,7 +290,7 @@ class SessionManagerTest {
     @Test
     fun `approve through session MCP server reaches client and allows`() {
         factory.script(TurnScript(listOf(MESSAGE_START, bashToolUseLine("toolu_1"), RESULT_SUCCESS)))
-        client.permissionOutcome = selectedOutcome("allow_once")
+        client.permissionOutcome = selectedOutcome()
         val manager = manager()
         val sessionId = newSessionId(manager)
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("run ls")).stopReason)
@@ -449,7 +452,7 @@ class SessionManagerTest {
 
     @Test
     fun `new session sends available commands with skills`() {
-        writeSkill("my-skill")
+        writeSkill()
         val manager = manager(commandProbe = CommandProbe { _, _, _, _ -> commandsJson() })
 
         newSessionId(manager)
@@ -468,17 +471,17 @@ class SessionManagerTest {
 
     @Test
     fun `skill reference in prompt is sent as slash command`() {
-        writeSkill("my-skill")
+        writeSkill()
         factory.script(turn("ok"))
         val manager = manager(commandProbe = CommandProbe { _, _, _, _ -> commandsJson() })
         val sessionId = newSessionId(manager)
         awaitAvailableCommands()
 
-        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("\$my-skill run it")).stopReason)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt($$"$my-skill run it")).stopReason)
 
         val line = factory.written.single()
         assertTrue(line.contains("/my-skill run it"), "the skill reference was not rewritten")
-        assertFalse(line.contains("\$my-skill"), "the skill reference was not rewritten")
+        assertFalse(line.contains($$"$my-skill"), "the skill reference was not rewritten")
     }
 
     @Test
@@ -996,7 +999,11 @@ class SessionManagerTest {
             Files.exists(copied.resolve(sessionId).resolve("subagents").resolve("agent-1.jsonl")),
             "the subagent folder was not copied",
         )
-        assertTrue(Files.exists(origin), "the origin account lost its transcript")
+        assertFalse(Files.exists(origin), "the frozen copy stayed in the default claude folder")
+        assertFalse(
+            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve(sessionId)),
+            "the subagent folder stayed in the default claude folder",
+        )
         assertTrue(client.authStatuses.contains(work.name), "authStatuses were ${client.authStatuses}")
         assertEquals(
             SessionAccounts.Entry(origin = Profile.DEFAULT_ID, account = work.id, copies = setOf(work.id)),
@@ -1097,6 +1104,10 @@ class SessionManagerTest {
         assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
         assertEquals(Profile.DEFAULT_ID, accountValueOf(configUpdates().last()["configOptions"]!!.jsonArray))
         assertNull(SessionAccounts(paths).find(sessionId))
+        assertTrue(
+            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
+            "a cancelled switch removed the origin transcript",
+        )
     }
 
     @Test
@@ -1203,8 +1214,8 @@ class SessionManagerTest {
         val copyProject = projectFolderIn(configFolderOf(work))
         assertTrue(Files.exists(copyProject.resolve("$sessionId.jsonl")), "the transcript was not copied")
 
-        // The transcript and its subagent folder, in each of the two accounts.
-        assertEquals(4, manager.deleteSession(sessionId))
+        // The transcript and its subagent folder in the account in use; the switch already removed them from the default account.
+        assertEquals(2, manager.deleteSession(sessionId))
 
         assertFalse(Files.exists(originProject.resolve("$sessionId.jsonl")))
         assertFalse(Files.exists(originProject.resolve(sessionId)))
@@ -1352,6 +1363,182 @@ class SessionManagerTest {
     }
 
     @Test
+    fun `switching away from the default account removes its transcript from the default claude folder and the chat is still listed once`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val subagents = Files.createDirectories(projectFolderIn(paths.defaultClaudeDir).resolve(sessionId).resolve("subagents"))
+        Files.writeString(subagents.resolve("agent-1.jsonl"), ASSISTANT_HI_LINE)
+
+        manager.setOption(sessionId, "account", work.id)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+        // The copy in the account in use is the current version of the chat: its title and date are the ones listed.
+        val copy = projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")
+        Files.writeString(copy, """{"type":"user","message":{"role":"user","content":"from the current account"}}""")
+        val copiedAt = Instant.parse("2026-12-12T10:00:00Z")
+        Files.setLastModifiedTime(copy, FileTime.from(copiedAt))
+
+        assertFalse(
+            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
+            "the origin transcript stayed in the default claude folder",
+        )
+        assertFalse(
+            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve(sessionId)),
+            "the origin subagent folder stayed in the default claude folder",
+        )
+        assertTrue(Files.exists(projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")), "the transcript was not copied")
+        assertEquals(
+            listOf(TranscriptSummary(sessionId, "from the current account", copiedAt)),
+            manager.listSessions(cwd),
+        )
+        assertEquals(emptyList<TranscriptSummary>(), manager(work.id).listSessions(cwd))
+    }
+
+    @Test
+    fun `a failed origin cleanup keeps the switch applied`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        val originProject = projectFolderIn(paths.defaultClaudeDir)
+        val subagents = Files.createDirectories(originProject.resolve(sessionId).resolve("subagents"))
+        Files.writeString(subagents.resolve("agent-1.jsonl"), ASSISTANT_HI_LINE)
+        // A folder in place of the origin transcript: the copy skips it and the cleanup cannot delete it.
+        val blocked = Files.createDirectories(originProject.resolve("$sessionId.jsonl"))
+        Files.writeString(blocked.resolve("inside.txt"), "not a transcript")
+        val origin = ProfileStore(paths).load().find(Profile.DEFAULT_ID)!!.name
+        val switchFailed = messages.get("account.switchFailed", work.name, origin)
+
+        manager.setOption(sessionId, "account", work.id)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+        assertEquals(work.id, manager.settings(sessionId).account)
+        assertEquals(
+            SessionAccounts.Entry(origin = Profile.DEFAULT_ID, account = work.id, copies = setOf(work.id)),
+            SessionAccounts(paths).find(sessionId),
+        )
+        assertTrue(
+            Files.exists(projectFolderIn(configFolderOf(work)).resolve(sessionId).resolve("subagents").resolve("agent-1.jsonl")),
+            "the subagent folder was not copied",
+        )
+        assertFalse(client.chunks().any { it.contains(switchFailed) }, "chunks were ${client.chunks()}")
+        assertTrue(client.chunks().contains(messages.get("account.switched", work.name)), "chunks were ${client.chunks()}")
+    }
+
+    @Test
+    fun `a chat that returns to the default account is removed from it again when it leaves`() {
+        val work = ProfileStore(paths).add("Work")
+        val home = ProfileStore(paths).add("Home")
+        factory.script(turn("one"), turn("two"), turn("three"), turn("four"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+
+        manager.setOption(sessionId, "account", work.id)
+        manager.prompt(sessionId, textPrompt("second"))
+        manager.setOption(sessionId, "account", Profile.DEFAULT_ID)
+        manager.prompt(sessionId, textPrompt("third"))
+        manager.setOption(sessionId, "account", home.id)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("fourth")).stopReason)
+
+        val defaultCopy = projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")
+        val homeCopy = projectFolderIn(configFolderOf(home)).resolve("$sessionId.jsonl")
+        assertFalse(Files.exists(defaultCopy), "the transcript stayed in the default claude folder")
+        assertTrue(Files.exists(homeCopy), "the transcript was not copied to the account the chat moved to")
+        assertEquals(listOf(sessionId), manager.listSessions(cwd).map { it.sessionId })
+
+        manager.deleteSession(sessionId)
+
+        assertFalse(Files.exists(defaultCopy), "the default account kept the transcript after delete")
+        assertFalse(
+            Files.exists(projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")),
+            "the Work account kept the transcript after delete",
+        )
+        assertFalse(Files.exists(homeCopy), "the Home account kept the transcript after delete")
+    }
+
+    @Test
+    fun `switching between two accounts with their own folder keeps the origin transcript`() {
+        val work = ProfileStore(paths).add("Work")
+        val home = ProfileStore(paths).add("Home")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager(work.id)
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(configFolderOf(work), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+
+        manager.setOption(sessionId, "account", home.id)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertTrue(
+            Files.exists(projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")),
+            "the origin account lost its transcript",
+        )
+        assertTrue(Files.exists(projectFolderIn(configFolderOf(home)).resolve("$sessionId.jsonl")), "the transcript was not copied")
+    }
+
+    @Test
+    fun `a switch to the default account keeps the transcript of the origin account`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager(work.id)
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(configFolderOf(work), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+
+        manager.setOption(sessionId, "account", Profile.DEFAULT_ID)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertTrue(
+            Files.exists(projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")),
+            "the origin account lost its transcript",
+        )
+        assertTrue(
+            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
+            "the transcript was not copied to the default account",
+        )
+    }
+
+    @Test
+    fun `a switch to an account whose projects folder links to the default one keeps the transcript`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val workProjects = configFolderOf(work).resolve("projects")
+        try {
+            Files.createDirectories(configFolderOf(work))
+            val emptyFolder = Files.isDirectory(workProjects, LinkOption.NOFOLLOW_LINKS) &&
+                Files.list(workProjects).use { it.findAny().isEmpty }
+            if (emptyFolder) Files.delete(workProjects)
+            // The projects folder of the new account is the default one, so both accounts share the transcript.
+            Files.createSymbolicLink(workProjects, paths.defaultClaudeDir.resolve("projects"))
+        } catch (_: IOException) {
+            Assumptions.assumeTrue(false, "symbolic links are not available")
+        } catch (_: UnsupportedOperationException) {
+            Assumptions.assumeTrue(false, "symbolic links are not supported")
+        } catch (_: SecurityException) {
+            Assumptions.assumeTrue(false, "symbolic links are not permitted")
+        }
+
+        manager.setOption(sessionId, "account", work.id)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertTrue(
+            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
+            "the transcript was removed although both accounts share it",
+        )
+        assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
+    }
+
+    @Test
     fun `a chat whose account is no longer in profiles json loads on the account of the bridge`() {
         val sessionId = UUID.randomUUID().toString()
         SessionAccounts(paths).record(sessionId, origin = Profile.DEFAULT_ID, account = "removed-account", copiedTo = null)
@@ -1377,13 +1564,36 @@ class SessionManagerTest {
         manager.prompt(sessionId, textPrompt("hi"))
         assertTrue(Files.exists(projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")), "the transcript was not copied")
 
-        // Deleted from the Work bridge: its own account holds the copy, and the origin is the default account.
-        assertEquals(2, manager(work.id).deleteSession(sessionId))
+        // Deleted from the Work bridge: the Work account holds the copy and the switch already removed the default account's transcript.
+        assertEquals(1, manager(work.id).deleteSession(sessionId))
 
         assertFalse(
             Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
             "the origin transcript was kept",
         )
+        assertNull(SessionAccounts(paths).find(sessionId))
+    }
+
+    @Test
+    fun `deleteSession removes the origin copy that a switch between two accounts with their own folder kept`() {
+        val work = ProfileStore(paths).add("Work")
+        val home = ProfileStore(paths).add("Home")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager(work.id)
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(configFolderOf(work), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        manager.setOption(sessionId, "account", home.id)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+        val workCopy = projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")
+        val homeCopy = projectFolderIn(configFolderOf(home)).resolve("$sessionId.jsonl")
+        assertTrue(Files.exists(homeCopy), "the transcript was not copied")
+
+        // The Work transcript and the Home copy: two files, both removed from the Home bridge.
+        assertEquals(2, manager(home.id).deleteSession(sessionId))
+
+        assertFalse(Files.exists(workCopy), "the origin transcript was kept")
+        assertFalse(Files.exists(homeCopy), "the copy in the account in use was kept")
         assertNull(SessionAccounts(paths).find(sessionId))
     }
 
@@ -1508,8 +1718,9 @@ class SessionManagerTest {
             .filter { it.string("sessionUpdate") == "tool_call_update" && it.string("status") == "failed" }
             .map { it.string("toolCallId").orEmpty() }
 
-    /** Creates `<home>/.claude/skills/<name>/SKILL.md`, the skill folder of the default profile. */
-    private fun writeSkill(name: String) {
+    /** Creates `<home>/.claude/skills/my-skill/SKILL.md`, the skill folder of the default profile. */
+    private fun writeSkill() {
+        val name = "my-skill"
         val dir = Files.createDirectories(tmp.resolve(".claude").resolve("skills").resolve(name))
         Files.writeString(dir.resolve("SKILL.md"), "---\nname: $name\ndescription: test skill\n---\n")
     }
@@ -1642,12 +1853,12 @@ private fun textDelta(text: String): String =
 private fun bashToolUseLine(toolUseId: String): String =
     """{"type":"assistant","message":{"content":[{"type":"tool_use","id":"$toolUseId","name":"Bash","input":{"command":"ls"}}]}}"""
 
-/** Outcome of a permission request that the user answered with the option [optionId]. */
-private fun selectedOutcome(optionId: String): JsonElement =
+/** Outcome of a permission request that the user answered with the option allow_once. */
+private fun selectedOutcome(): JsonElement =
     JsonObject(
         mapOf(
             "outcome" to JsonObject(
-                mapOf("outcome" to JsonPrimitive("selected"), "optionId" to JsonPrimitive(optionId)),
+                mapOf("outcome" to JsonPrimitive("selected"), "optionId" to JsonPrimitive("allow_once")),
             ),
         ),
     )
