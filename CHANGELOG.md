@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-15
+
 ### Added
 
 - The accounts table can be reordered with the Move Up and Move Down buttons. The order is also the order of the agents in Air, after a restart.
