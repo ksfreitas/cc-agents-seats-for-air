@@ -46,8 +46,12 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
     /**
      * Writes [entries] into acp.json. Only keys this plugin wrote in the previous sync (state.json
      * `acpKeys`) are removed when no longer wanted; other servers and fields are kept.
-     * Throws [AcpJsonException] and writes nothing when acp.json is not a JSON object, or when
-     * `agent_servers` exists but is not an object. Syncs run one at a time within the JVM.
+     * Order: the plugin's keys take, in [entries] order, the positions their keys already occupy in
+     * `agent_servers`; third-party servers keep their exact positions; keys without a slot fill the
+     * remaining slots in [entries] order, and what is left goes at the end. A reordering alone counts
+     * as a change. Throws [AcpJsonException] and writes nothing when
+     * acp.json is not a JSON object, or when `agent_servers` exists but is not an object. Syncs run
+     * one at a time within the JVM.
      */
     fun sync(entries: List<AcpAgentEntry>): SyncResult = synchronized(LOCK) {
         val file = paths.acpJsonFile
@@ -57,20 +61,36 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
             throw AcpJsonException("agent_servers is not an object")
         }
         val keys = entries.map { it.key }
+        val managed = keys.toSet()
         val previous = previousKeys()
 
         val servers = root.obj("agent_servers") ?: JsonObject(emptyMap())
-        val merged = LinkedHashMap<String, JsonElement>(
-            servers.filterKeys { key -> key in keys || key !in previous },
-        )
+        val kept = servers.filterKeys { key -> key in managed || key !in previous }
+        val values = LinkedHashMap<String, JsonElement>()
         for (entry in entries) {
             // Keep unknown fields of an existing entry (for example "env"); overwrite only our fields.
-            val existing = merged[entry.key] as? JsonObject
-            merged[entry.key] = if (existing != null) JsonObject(existing + entry.toJson()) else entry.toJson()
+            val existing = (values[entry.key] ?: kept[entry.key]) as? JsonObject
+            values[entry.key] = if (existing != null) JsonObject(existing + entry.toJson()) else entry.toJson()
         }
 
+        // Managed keys fill, in entries order, the slots that managed keys already occupy; third-party
+        // keys keep their exact positions; keys without a slot fill the remaining slots in entries
+        // order, and what is left is appended at the end.
+        val unplaced = values.keys.iterator()
+        val merged = LinkedHashMap<String, JsonElement>()
+        for ((key, value) in kept) {
+            if (key in managed) {
+                val next = unplaced.next()
+                merged[next] = values.getValue(next)
+            } else {
+                merged[key] = value
+            }
+        }
+        unplaced.forEach { merged[it] = values.getValue(it) }
+
         val newRoot = root.with("agent_servers", JsonObject(merged))
-        val changed = newRoot != root
+        // Equal JsonObjects compare equal regardless of key order, so a reordering needs its own check.
+        val changed = newRoot != root || servers.keys.toList() != merged.keys.toList()
         if (changed) {
             if (existed) {
                 Files.copy(

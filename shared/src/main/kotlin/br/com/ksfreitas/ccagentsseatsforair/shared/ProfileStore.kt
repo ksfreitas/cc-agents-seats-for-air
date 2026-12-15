@@ -88,6 +88,24 @@ class ProfileStore(
         }
     }
 
+    /**
+     * Sets the order of the profiles: the ids in [ids] come first, in the order given. Unknown and repeated ids
+     * are ignored; the profiles not listed keep their current relative order after them. Unknown fields of the
+     * profile objects are kept.
+     */
+    fun reorder(ids: List<String>) {
+        mutate { root ->
+            val raw = rawProfiles(root)
+            val wanted = ids.distinct()
+            val listed = wanted.flatMap { id -> raw.filter { (it as? JsonObject)?.string("id") == id } }
+            val rest = raw.filter { element ->
+                val id = (element as? JsonObject)?.string("id")
+                id == null || id !in wanted
+            }
+            withProfiles(root, listed + rest)
+        }
+    }
+
     /** Sets the path to the claude executable; null or blank means automatic detection. */
     fun setClaudePath(path: String?) {
         val value = path?.trim()?.takeIf { it.isNotEmpty() }

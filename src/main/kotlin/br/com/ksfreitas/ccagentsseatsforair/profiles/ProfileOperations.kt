@@ -81,6 +81,14 @@ internal class ProfileOperations(
         syncAgents()
     }
 
+    /**
+     * Saves the order of the profiles and syncs the Air agents. Ids not listed keep their relative order at the end.
+     */
+    fun reorder(ids: List<String>) {
+        store().reorder(ids)
+        syncAgents()
+    }
+
     /** Sets the claude executable path; null or blank means automatic detection. */
     fun setClaudePath(path: String?) {
         store().setClaudePath(path)

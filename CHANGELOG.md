@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The accounts table can be reordered with the Move Up and Move Down buttons. The order is also the order of the agents in Air, after a restart.
+
+### Changed
+
+- Sign In is enabled only for an account that is not signed in and Sign Out only for a signed-in one. Remove is disabled for the default account.
+- The selected account stays selected after a refresh.
+- The sign-in method column shows a dash instead of `none`.
+- The settings page has a note about restarting the IDE.
+- The documentation and the plugin change notes now use the same menu path as the settings page.
+
 ## [0.1.15] - 2026-12-15
 
 ### Added

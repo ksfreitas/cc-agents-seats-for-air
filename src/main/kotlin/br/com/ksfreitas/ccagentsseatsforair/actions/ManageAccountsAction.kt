@@ -6,7 +6,10 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.DumbAwareAction
 
-/** Opens the account settings from the Tools menu or Find Action. */
+/**
+ * Opens the CC Agents Seats for Air settings (Settings > AI > Air > CC Agents Seats for Air)
+ * from the Tools menu (Tools > Manage Claude Accounts) or Find Action.
+ */
 class ManageAccountsAction : DumbAwareAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 

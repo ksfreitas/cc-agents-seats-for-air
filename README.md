@@ -52,7 +52,7 @@ Air Claude Accounts replaces the Agent Seats plugin. The two plugins have differ
 2. On the first start, the data folder `~/.agentseats` is renamed to `~/.air-claude-accounts`. This happens only when `~/.air-claude-accounts` does not exist yet, and the contents are never read. If a file in the old folder is open, the old folder is used and the rename is tried again at the next start.
 3. On Windows and Linux, the sign-in moves with the folder, so the accounts stay signed in. On macOS, Claude Code may keep the sign-in in the Keychain under the path of its configuration folder, so each account may need to sign in again with **Sign In…**.
 4. The agent names in `~/.jetbrains/acp.json`, such as **Claude Code · Personal**, do not change.
-5. Settings are now at **Settings > AI > Air > Air Claude Accounts**. The **Tools > Manage Claude Accounts** action also opens them.
+5. Settings are now at **Settings > AI > Air > CC Agents Seats for Air**. The **Tools > Manage Claude Accounts** action also opens them.
 
 ## Getting started
 
@@ -111,9 +111,10 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 - To manage accounts, open **Settings > AI > Air > CC Agents Seats for Air**, or choose **Tools > Manage Claude Accounts**. The accounts table has these actions:
   - **Add Account…** creates an account with the name you type.
   - **Rename…** changes the name of an account.
-  - **Remove…** removes an account from CC Agents Seats for Air. The dialog has the option **Also delete this account’s data (signs out and deletes its folder)**. The default account, **Personal**, cannot be removed.
-  - **Sign In…** opens the sign-in dialog. It shows numbered steps with the account name, and a hint about a browser already signed in to another Claude account (sign out, or use a private window). The **Open Sign-In Page** and **Copy Link** buttons are in the dialog, and Claude Code's output appears in a monospace box. If Claude Code asks for a code, paste it in the wide **Code** field and press Enter to send it. The **Sign in from a terminal instead** link copies the command to run in a terminal.
-  - **Sign Out** signs out that account. The other accounts are not affected.
+  - **Remove…** removes an account from CC Agents Seats for Air. The dialog has the option **Also delete this account’s data (signs out and deletes its folder)**. The default account, **Personal**, cannot be removed, so **Remove…** is disabled when it is selected.
+  - **Move Up** and **Move Down** move the selected account in the list. The order also applies to the agents in Air, after you restart the IDE.
+  - **Sign In…** opens the sign-in dialog. It shows numbered steps with the account name, and a hint about a browser already signed in to another Claude account (sign out, or use a private window). The **Open Sign-In Page** and **Copy Link** buttons are in the dialog, and Claude Code's output appears in a monospace box. If Claude Code asks for a code, paste it in the wide **Code** field and press Enter to send it. The **Sign in from a terminal instead** link copies the command to run in a terminal. It is enabled only for an account that is not signed in.
+  - **Sign Out** signs out that account. The other accounts are not affected. It is enabled only for a signed-in account.
   - **Refresh Status** updates the status shown in the table.
   - **Repair Sharing** links the shared items again and reports any item that could not be shared.
 - The option **Give the agent the IDE’s MCP tools** applies to new chats after the IDE restarts.
@@ -227,7 +228,7 @@ O Air Claude Accounts substitui o plugin Agent Seats. Os dois plugins têm ids d
 2. No primeiro início, a pasta de dados `~/.agentseats` é renomeada para `~/.air-claude-accounts`. Isso acontece somente quando `~/.air-claude-accounts` ainda não existe, e o conteúdo nunca é lido. Se algum arquivo da pasta antiga estiver aberto, a pasta antiga continua sendo usada e a renomeação é tentada de novo no próximo início.
 3. No Windows e no Linux, o login acompanha a pasta, então as contas continuam conectadas. No macOS, o Claude Code pode guardar o login no Keychain, vinculado ao caminho da pasta de configuração, então cada conta pode precisar entrar de novo com **Entrar…**.
 4. Os nomes dos agentes em `~/.jetbrains/acp.json`, como **Claude Code · Pessoal**, não mudam.
-5. As configurações agora ficam em **Configurações > AI > Air > Air Claude Accounts**. A ação **Ferramentas > Gerenciar contas do Claude** também as abre.
+5. As configurações agora ficam em **Configurações > AI > Air > CC Agents Seats for Air**. A ação **Ferramentas > Gerenciar contas do Claude** também as abre.
 
 ## Primeiros passos
 
@@ -286,9 +287,10 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 - Para gerenciar as contas, abra **Configurações > AI > Air > CC Agents Seats for Air**, ou escolha **Ferramentas > Gerenciar contas do Claude**. A tabela de contas tem estas ações:
   - **Adicionar conta…** cria uma conta com o nome que você digitar.
   - **Renomear…** muda o nome de uma conta.
-  - **Remover…** remove uma conta do CC Agents Seats for Air. A janela tem a opção **Apagar também os dados desta conta (sai da conta e apaga a pasta dela)**. A conta padrão, **Pessoal**, não pode ser removida.
-  - **Entrar…** abre a janela de login, com etapas numeradas que mostram o nome da conta e uma dica sobre navegador já conectado a outra conta do Claude (saia dela, ou use uma janela privada). Os botões **Abrir página de login** e **Copiar link** ficam na janela, e a saída do Claude Code aparece em uma caixa monoespaçada. Se o Claude Code pedir um código, cole-o no campo **Código**, que é largo, e pressione Enter para enviar. O link **Entrar por um terminal** copia o comando para executar em um terminal.
-  - **Sair** desconecta essa conta. As outras contas não são afetadas.
+  - **Remover…** remove uma conta do CC Agents Seats for Air. A janela tem a opção **Apagar também os dados desta conta (sai da conta e apaga a pasta dela)**. A conta padrão, **Pessoal**, não pode ser removida, então **Remover…** fica desabilitado quando ela está selecionada.
+  - **Mover para cima** e **Mover para baixo** movem a conta selecionada na lista. A ordem também vale para os agentes do Air, depois que a IDE for reiniciada.
+  - **Entrar…** abre a janela de login, com etapas numeradas que mostram o nome da conta e uma dica sobre navegador já conectado a outra conta do Claude (saia dela, ou use uma janela privada). Os botões **Abrir página de login** e **Copiar link** ficam na janela, e a saída do Claude Code aparece em uma caixa monoespaçada. Se o Claude Code pedir um código, cole-o no campo **Código**, que é largo, e pressione Enter para enviar. O link **Entrar por um terminal** copia o comando para executar em um terminal. Fica habilitado somente para uma conta que não está conectada.
+  - **Sair** desconecta essa conta. As outras contas não são afetadas. Fica habilitado somente para uma conta conectada.
   - **Atualizar estado** atualiza o estado mostrado na tabela.
   - **Reparar compartilhamento** liga novamente os itens compartilhados e mostra os que não puderam ser compartilhados.
 - A opção **Dar ao agente as ferramentas MCP da IDE** vale para novos chats depois de reiniciar a IDE.

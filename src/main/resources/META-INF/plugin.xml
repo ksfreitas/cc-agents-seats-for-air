@@ -20,7 +20,7 @@
       <li>Separate sign-in and history per account; global instructions, skills, agents, commands and plugins are shared.</li>
       <li>Permission requests, edit diffs and all Claude Code permission modes in the native chat, plus selectors for model, effort, auto-compact, fallback model, Claude in Chrome, safe mode and spending limit.</li>
       <li>Plan limits (5-hour and weekly) in a status bar widget, per account.</li>
-      <li>Settings under Settings | AI | Air | CC Agents Seats for Air; Tools | Manage Claude Accounts opens them.</li>
+      <li>Settings under Settings > AI > Air > CC Agents Seats for Air; Tools > Manage Claude Accounts opens them.</li>
       <li>English and Portuguese (Brazil) interface.</li>
     </ul>
   ]]></change-notes>

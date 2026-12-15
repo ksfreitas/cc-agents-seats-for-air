@@ -50,6 +50,11 @@ class ProfileService {
         ops.remove(id, deleteData)
     }
 
+    /** Saves the order of the profiles; ids not listed keep their relative order at the end. */
+    fun reorder(ids: List<String>) {
+        ops.reorder(ids)
+    }
+
     /** Sets the claude executable path; null or blank means automatic detection. */
     fun setClaudePath(path: String?) {
         ops.setClaudePath(path)

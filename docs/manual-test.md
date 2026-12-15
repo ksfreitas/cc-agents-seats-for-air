@@ -79,6 +79,7 @@ Steps:
 2. In a chat, check the mode selector (Ask before actions, Accept edits, Plan), a permission prompt, and the message shown when an account is not signed in.
 3. Repeat steps 1 and 2 with the IDE in Portuguese (Brazil), as described in Additional checks, A6.
 4. Look for raw keys (such as `settings.action.login`), empty labels, and English text on the Portuguese screens. Product names and the term Claude Code are allowed in English.
+5. Check the note under the accounts table in both languages, as in the [Settings screen](#settings-screen) section.
 
 Expected: every string is shown in both languages, with no raw keys or empty labels. The bundle parity tests also check that both bundles have the same keys and placeholders.
 
@@ -91,6 +92,7 @@ Steps:
 3. Check the table: A shows **Signed out**, and B still shows **Signed in**.
 4. Send another prompt in the open B chat. Start a new chat with B and send a prompt.
 5. Send a prompt in an open chat with A. Optionally, run `claude auth status` with `CLAUDE_CONFIG_DIR` set to B's folder and confirm it reports signed in.
+6. Check that only **Sign In…** is enabled for A and only **Sign Out** for B, as in the [Settings screen](#settings-screen) section.
 
 Expected: A is signed out and its chats show the not-signed-in message with the path to the settings. B stays signed in, and its chats keep working without a new sign-in.
 
@@ -125,6 +127,26 @@ Steps:
 | SC-006 | | | |
 
 Expected: every cell is pass on all three operating systems.
+
+## Settings screen
+
+Steps:
+
+1. Open **Settings > AI > Air > CC Agents Seats for Air** and select an account that is signed in. Only **Sign Out** is enabled.
+2. Select an account that is signed out. Only **Sign In…** is enabled.
+3. Click **Refresh Status** and check the two buttons right away. Both stay disabled until the check of the selected account ends.
+4. Select the default account, **Personal**. **Remove…** is disabled.
+5. Select an account, click **Move Up**, then **Move Down**. The account moves and the selection follows it. **Move Up** is disabled on the first row, and **Move Down** on the last row.
+6. Restart the IDE. Check that the agents in the Air agent list, and the plugin's entries in `~/.jetbrains/acp.json`, follow the new order.
+7. Select an account and click **Refresh Status**. The same account stays selected.
+8. For an account that reports no sign-in method, the **Sign-In Method** column shows **—** instead of `none`.
+9. Look at the note under the accounts table. It reads "Changes to the account list apply to the Air agents after the IDE restarts." in English, and "As mudanças na lista de contas valem para os agentes do Air depois que a IDE for reiniciada." in Portuguese (Brazil).
+10. Close the page and open it again. The first row of the accounts table is selected as soon as the page opens.
+11. With four or more accounts, select the first row and click **Move Down** three times quickly. The account ends on the last row, the same order is shown after you close and reopen the page, and only one notice titled "CC Agents Seats for Air agents updated" appears.
+12. With two accounts added, put a third-party entry, such as the one from A7, between the entries of two plugin agents in `~/.jetbrains/acp.json`. Move one account with **Move Down**, restart the IDE, and open `~/.jetbrains/acp.json`. The third-party entry stays at the same position in `agent_servers`, and its fields do not change.
+13. On macOS or Linux, make the data folder read-only with `chmod a-w ~/.cc-agents-seats-for-air`. Select an account that is not on the last row and click **Move Down**. An error dialog appears, and the table reloads and shows the order from `profiles.json`, not the order you clicked. Then restore the folder with `chmod u+w ~/.cc-agents-seats-for-air`, even if the check failed. On Windows, skip this step.
+
+Expected: each step behaves as written, and the note in step 9 appears in both languages.
 
 ## Additional checks
 
@@ -219,7 +241,7 @@ Setup: an Agent Seats installation with accounts A and B signed in, `~/.agentsea
 
 1. In **Settings > Plugins**, uninstall **Agent Seats**. Install Air Claude Accounts from `build/distributions/` and start the IDE.
 2. Expected: `~/.agentseats` is renamed to `~/.air-claude-accounts`, with the same contents. If a file in the old folder was open, the old folder stays and the rename runs at the next start.
-3. Open **Settings > AI > Air > Air Claude Accounts**. Expected: A and B show **Signed in**, and a chat with each account works without a new sign-in. On macOS, each account may need **Sign In…** again (see the upgrade note in the README).
+3. Open **Settings > AI > Air > CC Agents Seats for Air**. Expected: A and B show **Signed in**, and a chat with each account works without a new sign-in. On macOS, each account may need **Sign In…** again (see the upgrade note in the README).
 4. Open `~/.jetbrains/acp.json`. Expected: the agent names, such as **Claude Code · A**, are unchanged.
 
 ### A10. Settings under Air and the Tools action

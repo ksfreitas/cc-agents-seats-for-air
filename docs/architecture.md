@@ -89,3 +89,12 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Persistence.** `SessionAccounts` keeps `session-accounts.json` (origin, current account and copies per session). `session/load`, `session/list` and `session/delete` in `SessionManager` read it, so the chat stays listed under its original agent, opens on the current account, is hidden from other agents' lists, and is deleted from every account that holds it.
 - **Known gaps.** Rewind checkpoints (`file-history`), `todos` and `session-env` are not copied. The `_auth/status_update` label is per connection, not per session.
 - Decision: [ADR-007](adr/007-switch-chat-account.md).
+
+## settings-screen-polish — 2026-12-15
+
+- **Account order is a setting.** The order of `profiles.json` is the order of the agents in `~/.jetbrains/acp.json` and of the chat's **Account** selector. The usage tooltip lists accounts by id. The settings table has Move Up and Move Down; `ProfileStore.reorder(ids)` saves the whole id list (`ProfileOperations.reorder` then syncs the Air agents).
+- **Saves and reloads share one serial executor** on the settings page, so quick moves are written in order and a reload never reads the file before a queued save. A `moveEpoch` makes a reload keep a move made while it was loading.
+- **`AcpJsonSync` keeps order.** The plugin's keys fill, in the desired order, the positions their keys already have in `agent_servers`; third-party servers do not move; keys without a slot fill the remaining slots in the desired order, and what is left goes at the end. A reorder alone is a change (written with the `.bak` backup).
+- **Toolbar by state.** `Row` keeps the `AuthState` and whether the check answered; Sign In, Sign Out and Remove are enabled from the selected row, and `ActivityTracker` makes the toolbar re-evaluate when a status arrives.
+- **Known gap.** The order reaches Air only after an IDE restart. The page was not exercised in a running IDE when this was written (see `docs/manual-test.md`, "Settings screen").
+- Decision: [ADR-008](adr/008-settings-screen-polish.md).

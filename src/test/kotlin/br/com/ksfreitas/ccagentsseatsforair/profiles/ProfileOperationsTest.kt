@@ -162,6 +162,39 @@ class ProfileOperationsTest {
         assertNull(ProfileStore(paths).load().find(id))
     }
 
+    @Test
+    fun reorderPersistsTheNewOrder() {
+        val first = ops().add("KSFREITAS").first.id
+        val second = ops().add("OUTRA").first.id
+
+        ops().reorder(listOf(second, first, Profile.DEFAULT_ID))
+
+        assertEquals(listOf(second, first, Profile.DEFAULT_ID), ops().load().profiles.map { it.id })
+    }
+
+    @Test
+    fun reorderSyncsTheAirAgents() {
+        var syncCalls = 0
+        val counting = ProfileOperations(
+            paths = { paths },
+            defaultName = { "Pessoal" },
+            locateClaude = { fakeClaude },
+            logout = { _, profile -> loggedOut.add(profile.id) },
+            sync = {
+                syncCalls++
+                null
+            },
+            onAgentsChanged = {},
+            onDataNotDeleted = { notDeleted.add(it) },
+        )
+        val id = counting.add("KSFREITAS").first.id
+        syncCalls = 0
+
+        counting.reorder(listOf(id))
+
+        assertEquals(1, syncCalls)
+    }
+
     private fun sharedSkill(): Path = paths.defaultClaudeDir.resolve("skills").resolve("keep.md")
 
     private fun profileJson(id: String): String =

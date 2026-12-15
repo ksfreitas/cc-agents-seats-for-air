@@ -14,6 +14,7 @@ import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileValidationException
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
 import com.intellij.icons.AllIcons
+import com.intellij.ide.ActivityTracker
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -47,15 +48,26 @@ import javax.swing.JComponent
 import javax.swing.ListSelectionModel
 
 /**
- * Settings > Tools > CC Agents Seats for Air: the Claude accounts (add, rename, remove, sign in, sign out,
- * refresh, repair sharing), the claude executable path and the IDE MCP option.
+ * Settings > AI > Air > CC Agents Seats for Air: the Claude accounts (add, rename, remove, reorder, sign in,
+ * sign out, refresh, repair sharing), the claude executable path and the IDE MCP option. Sign In and Sign Out
+ * are enabled by the state of the selected account.
  *
  * Account actions take effect at once. The executable path and the MCP option are saved with Apply. Service, process and locator calls run on pooled threads; the UI
  * is updated on the EDT.
  */
 class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBundle.message("settings.displayName")) {
-    /** One row of the accounts table; [state] and [method] are filled after the status check. */
-    data class Row(val profile: Profile, var state: String, var method: String)
+    /**
+     * One row of the accounts table; [state] and [method] are filled after the status check. [authState]
+     * is the state the check reported (null while checking or when claude gives none). [checked] is true
+     * once the status check answered; a row with [checked] false is still "checking".
+     */
+    data class Row(
+        val profile: Profile,
+        var state: String,
+        var method: String,
+        val authState: AuthState? = null,
+        val checked: Boolean = false,
+    )
 
     private val nameColumn = object : ColumnInfo<Row, String>(CcAgentsSeatsForAirBundle.message("settings.column.name")) {
         override fun valueOf(item: Row): String = item.profile.name
@@ -102,8 +114,27 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     @Volatile
     private var reloadGeneration = 0
 
+    /**
+     * Counts the moves of the accounts table. A reload that started before a move shows the table order
+     * again, so the list it loaded before the move does not replace the new order.
+     */
+    @Volatile
+    private var moveEpoch = 0
+
     /** Runs the sign-in status checks, at most 4 at a time, so repeated reloads do not stack processes. */
     private val statusExecutor = AppExecutorUtil.createBoundedApplicationPoolExecutor("CC Agents Seats for Air status", 4)
+
+    /**
+     * Serial queue (one thread) for the saves of the account order and the reload that follows them, so quick
+     * clicks are written in order and a reload does not read the file before a queued save.
+     */
+    private val reorderExecutor = AppExecutorUtil.createBoundedApplicationPoolExecutor("CC Agents Seats for Air reorder", 1)
+
+    /**
+     * Number of account order saves queued on [reorderExecutor] and not started yet. Counted on the EDT when a
+     * save is queued and decremented by the save; see [moveSelected] for how a save uses it.
+     */
+    private val pendingSaves = java.util.concurrent.atomic.AtomicInteger()
 
     private lateinit var dialogPanel: DialogPanel
 
@@ -116,15 +147,32 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             .setEditActionName(CcAgentsSeatsForAirBundle.message("settings.action.rename"))
             .setRemoveAction { removeAccount() }
             .setRemoveActionName(CcAgentsSeatsForAirBundle.message("settings.action.remove"))
-            .disableUpDownActions()
-            .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.login"), AllIcons.Actions.Execute) { signIn() })
-            .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.logout"), AllIcons.Actions.Exit) { signOut() })
+            .setRemoveActionUpdater { selectedRow()?.profile?.isDefault == false }
+            .setMoveUpAction { moveSelected(-1) }
+            .setMoveUpActionUpdater { table.selectedRow > 0 }
+            .setMoveDownAction { moveSelected(1) }
+            .setMoveDownActionUpdater { table.selectedRow in 0 until tableModel.rowCount - 1 }
+            .addExtraAction(
+                extraAction(
+                    CcAgentsSeatsForAirBundle.message("settings.action.login"),
+                    AllIcons.Actions.Execute,
+                    enabledWhen = ::signInEnabled,
+                ) { signIn() },
+            )
+            .addExtraAction(
+                extraAction(
+                    CcAgentsSeatsForAirBundle.message("settings.action.logout"),
+                    AllIcons.Actions.Exit,
+                    enabledWhen = ::signOutEnabled,
+                ) { signOut() },
+            )
             .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.refresh"), AllIcons.Actions.Refresh) { reload(bindValues = false) })
             .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.repair"), AllIcons.Actions.Checked) { repairSharing() })
 
         dialogPanel = panel {
             group(CcAgentsSeatsForAirBundle.message("settings.profiles.title")) {
                 row { cell(decorator.createPanel()).align(Align.FILL) }.resizableRow()
+                row { comment(CcAgentsSeatsForAirBundle.message("settings.profiles.comment")) }
             }
             row(CcAgentsSeatsForAirBundle.message("settings.claudePath.label")) {
                 cell(claudeField)
@@ -230,6 +278,42 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 failures.add(error.message ?: error.javaClass.simpleName)
             }
             .isSuccess
+
+    /**
+     * EDT: moves the selected account by [delta] rows and keeps the selection on it. The table shows the new
+     * order at once; the whole id list is then saved on [reorderExecutor], off the EDT. Saves are coalesced:
+     * a save that finds a newer one still queued is skipped, because the newer one carries the latest id list.
+     * A failed save is shown and the accounts are reloaded from the file.
+     */
+    private fun moveSelected(delta: Int) {
+        ++moveEpoch
+        val row = table.selectedRow
+        val target = row + delta
+        if (row < 0 || target < 0 || target >= tableModel.rowCount) return
+        tableModel.exchangeRows(row, target)
+        table.setRowSelectionInterval(target, target)
+        profiles = tableModel.items.map { it.profile }
+        val ids = profiles.map { it.id }
+        ActivityTracker.getInstance().inc()
+        val app = ApplicationManager.getApplication()
+        pendingSaves.incrementAndGet()
+        reorderExecutor.execute(Runnable {
+            // A newer save is queued and carries the whole id list, so this one is skipped.
+            if (pendingSaves.decrementAndGet() > 0) return@Runnable
+            try {
+                ProfileService.getInstance().reorder(ids)
+            } catch (e: Exception) {
+                thisLogger().warn("CC Agents Seats for Air reorder failed: ${e.javaClass.simpleName}")
+                app.invokeLater(Runnable {
+                    Messages.showErrorDialog(
+                        CcAgentsSeatsForAirBundle.message("settings.saveFailed", e.message ?: e.javaClass.simpleName),
+                        CcAgentsSeatsForAirBundle.message("settings.displayName"),
+                    )
+                    reload(bindValues = false)
+                }, ModalityState.any())
+            }
+        })
+    }
 
     /** Adds an account after asking for its name. */
     private fun addAccount() {
@@ -397,12 +481,15 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
      * then each status is checked on the bounded [statusExecutor] and its row is replaced as it
      * arrives. A corrupt profiles.json is shown as an error and stops the reload. With [bindValues]
      * the bound values are also taken from profiles.json (page open and reset); otherwise unsaved
-     * edits are kept.
+     * edits are kept. The load runs on [reorderExecutor], after the account order saves already queued.
+     * The claude locate and the status checks run on other pooled threads, so a slow claude does not
+     * delay the order saves.
      */
     private fun reload(bindValues: Boolean) {
         val generation = ++reloadGeneration
+        val startEpoch = moveEpoch
         val app = ApplicationManager.getApplication()
-        app.executeOnPooledThread(Runnable {
+        reorderExecutor.execute(Runnable {
             val config = try {
                 ProfileService.getInstance().load()
             } catch (e: CorruptJsonException) {
@@ -415,21 +502,26 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 return@Runnable
             }
             app.invokeLater(Runnable {
-                if (generation == reloadGeneration) showChecking(config, bindValues)
+                if (generation == reloadGeneration) {
+                    // A move made while the file was being loaded keeps its order in the table.
+                    showChecking(if (moveEpoch != startEpoch) withCurrentOrder(config, profiles) else config, bindValues)
+                }
             }, ModalityState.any())
 
-            // claude is located once per reload, before the status checks are queued.
-            val claude = ClaudeCli.locate()
-            for (profile in config.profiles) {
-                statusExecutor.execute(Runnable {
-                    if (generation != reloadGeneration) return@Runnable
-                    val status = claude?.let { ClaudeCli.status(it, profile) }
-                    val row = Row(profile, stateText(status?.state), status?.authMethod ?: "")
-                    app.invokeLater(Runnable {
-                        if (generation == reloadGeneration) replaceRow(row)
-                    }, ModalityState.any())
-                })
-            }
+            app.executeOnPooledThread(Runnable {
+                // claude is located once per reload, before the status checks are queued.
+                val claude = ClaudeCli.locate()
+                for (profile in config.profiles) {
+                    statusExecutor.execute(Runnable {
+                        if (generation != reloadGeneration) return@Runnable
+                        val status = claude?.let { ClaudeCli.status(it, profile) }
+                        val row = Row(profile, stateText(status?.state), methodText(status?.authMethod), status?.state, checked = true)
+                        app.invokeLater(Runnable {
+                            if (generation == reloadGeneration) replaceRow(row)
+                        }, ModalityState.any())
+                    })
+                }
+            })
         })
     }
 
@@ -437,6 +529,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     private fun replaceRow(row: Row) {
         val index = tableModel.items.indexOfFirst { it.profile.id == row.profile.id }
         if (index >= 0) tableModel.setItem(index, row)
+        ActivityTracker.getInstance().inc()
     }
 
     /** EDT: shows the profile list in the table and takes the bound values when asked. */
@@ -448,11 +541,20 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             savedUseIdeMcp = useIdeMcpValue
         }
         profiles = config.profiles
+        // The account selected before the reload stays selected; on page open with no selection, the first row is selected.
+        val selectedId = selectedRow()?.profile?.id
         tableModel.items = config.profiles.map { Row(it, CcAgentsSeatsForAirBundle.message("settings.state.checking"), "") }
+        if (selectedId != null) {
+            val index = tableModel.items.indexOfFirst { it.profile.id == selectedId }
+            if (index >= 0) table.setRowSelectionInterval(index, index)
+        } else if (bindValues && tableModel.rowCount > 0) {
+            table.setRowSelectionInterval(0, 0)
+        }
         if (bindValues) {
             if (::dialogPanel.isInitialized) dialogPanel.reset()
             refreshClaudeInfo()
         }
+        ActivityTracker.getInstance().inc()
     }
 
     /** Refreshes the line under the path field from the path typed there. The check runs off the EDT. */
@@ -518,10 +620,21 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** The account selected in the table, or null. */
     private fun selectedRow(): Row? = tableModel.items.getOrNull(table.selectedRow)
 
-    /** An extra toolbar button of the accounts table. [text] is its tooltip. */
-    private fun extraAction(text: String, icon: Icon, action: () -> Unit): AnAction =
+    /**
+     * An extra toolbar button of the accounts table. [text] is its tooltip. [enabledWhen] decides from the
+     * selected row whether the button is enabled; by default it is always enabled.
+     */
+    private fun extraAction(
+        text: String,
+        icon: Icon,
+        enabledWhen: (Row?) -> Boolean = { true },
+        action: () -> Unit,
+    ): AnAction =
         object : DumbAwareAction(text, null, icon) {
             override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+            override fun update(e: AnActionEvent) {
+                e.presentation.isEnabled = enabledWhen(selectedRow())
+            }
             override fun actionPerformed(e: AnActionEvent) {
                 action()
             }

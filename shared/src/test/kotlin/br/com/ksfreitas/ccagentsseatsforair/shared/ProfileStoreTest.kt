@@ -138,6 +138,85 @@ class ProfileStoreTest {
     }
 
     @Test
+    fun `reorder applies the given order and persists it`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val store = storeIn(paths)
+        store.load("Pessoal")
+        val work = store.add("Trabalho")
+        val home = store.add("Casa")
+
+        store.reorder(listOf(home.id, work.id))
+
+        assertEquals(listOf(home.id, work.id, "default"), storeIn(paths).load().profiles.map { it.id })
+    }
+
+    @Test
+    fun `reorder ignores unknown and repeated ids`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val store = storeIn(paths)
+        store.load("Pessoal")
+        val work = store.add("Trabalho")
+
+        store.reorder(listOf("missing", work.id, work.id, "default"))
+
+        assertEquals(listOf(work.id, "default"), storeIn(paths).load().profiles.map { it.id })
+    }
+
+    @Test
+    fun `reorder moves profiles missing from the list to the end in their current order`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val store = storeIn(paths)
+        store.load("Pessoal")
+        val work = store.add("Trabalho")
+        val home = store.add("Casa")
+        val extra = store.add("Extra")
+
+        store.reorder(listOf(home.id))
+
+        assertEquals(listOf(home.id, "default", work.id, extra.id), storeIn(paths).load().profiles.map { it.id })
+    }
+
+    @Test
+    fun `reorder keeps an unknown field of a profile object`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"trabalho-1234","name":"Trabalho","configDir":null,"createdAt":"2026-12-13T12:00:00Z","x-extra":{"keep":true}}]}""",
+        )
+
+        storeIn(paths).reorder(listOf("trabalho-1234"))
+
+        assertEquals(listOf("trabalho-1234", "default"), storeIn(paths).load().profiles.map { it.id })
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("""{"keep":true}""", written["profiles"]?.jsonArray?.get(0)?.jsonObject?.get("x-extra").toString())
+    }
+
+    @Test
+    fun `reorder throws on a corrupt profiles file and keeps it`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(paths.profilesFile, "{\"profiles\": [")
+
+        assertThrows(CorruptJsonException::class.java) { storeIn(paths).reorder(listOf("default")) }
+
+        assertEquals("{\"profiles\": [", Files.readString(paths.profilesFile))
+    }
+
+    @Test
+    fun `reorder can move the default profile to the last position`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val store = storeIn(paths)
+        store.load("Pessoal")
+        val work = store.add("Trabalho")
+        val home = store.add("Casa")
+
+        store.reorder(listOf(work.id, home.id, "default"))
+
+        val reloaded = storeIn(paths).load()
+        assertEquals(listOf(work.id, home.id, "default"), reloaded.profiles.map { it.id })
+        assertTrue(reloaded.profiles.last().isDefault)
+    }
+
+    @Test
     fun `setClaudePath stores null for a blank path`(@TempDir dir: Path) {
         val store = storeIn(pathsIn(dir))
         store.load("Pessoal")

@@ -31,6 +31,14 @@ class AcpJsonSyncTest {
     private val bridgeJar = "C:/cc-agents-seats-for-air/bridge/cc-agents-seats-for-air-bridge.jar"
     private val pessoal = "Claude Code · Pessoal"
     private val ksfreitas = "Claude Code · KSFREITAS"
+    private val trabalho = "Claude Code · Trabalho"
+    private val empresa = "Claude Code · Empresa"
+    private val novo = "Claude Code · Novo"
+    private val pessoalProfile = Profile("default", "Pessoal", null, "2026-01-01T00:00:00Z")
+    private val ksfreitasProfile = Profile("ksfreitas-4f2a", "KSFREITAS", null, "2026-01-01T00:00:00Z")
+    private val trabalhoProfile = Profile("trabalho-7c1e", "Trabalho", null, "2026-01-01T00:00:00Z")
+    private val empresaProfile = Profile("trabalho-7c1e", "Empresa", null, "2026-01-01T00:00:00Z")
+    private val novoProfile = Profile("novo-9b3c", "Novo", null, "2026-01-01T00:00:00Z")
 
     private fun config(vararg profiles: Profile, useIdeMcp: Boolean = true) = ProfilesConfig(
         claudePath = null,
@@ -47,6 +55,9 @@ class AcpJsonSyncTest {
         bridgeJar,
         "pt-BR",
     )
+
+    private fun entriesFor(vararg profiles: Profile): List<AcpAgentEntry> =
+        AcpJsonSync.desiredEntries(config(*profiles), javaPath, bridgeJar, "pt-BR")
 
     private fun backup(): Path = paths.acpJsonFile.resolveSibling("acp.json.bak")
 
@@ -121,6 +132,80 @@ class AcpJsonSyncTest {
         assertFalse(second.changed)
         assertArrayEquals(before, Files.readAllBytes(paths.acpJsonFile))
         assertFalse(Files.exists(backup()))
+    }
+
+    @Test
+    fun swappedProfilesReorderAgentServersAndRewriteTheFile() {
+        val sync = AcpJsonSync(paths)
+        sync.sync(sampleEntries())
+        val before = Files.readAllBytes(paths.acpJsonFile)
+
+        val result = sync.sync(sampleEntries().reversed())
+
+        assertTrue(result.changed)
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(listOf(ksfreitas, pessoal), servers.keys.toList())
+        assertArrayEquals(before, Files.readAllBytes(backup()))
+    }
+
+    @Test
+    fun thirdPartyServerKeepsItsPositionWhenPluginAgentsSwap() {
+        Files.createDirectories(paths.acpJsonFile.parent)
+        Files.writeString(
+            paths.acpJsonFile,
+            """
+            {
+              "agent_servers": {
+                "Claude Code · Pessoal": {"command": "old", "args": []},
+                "Other Agent": {"command": "other", "args": []},
+                "Claude Code · KSFREITAS": {"command": "old", "args": []}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        AcpJsonSync(paths).sync(sampleEntries().reversed())
+
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(listOf(ksfreitas, "Other Agent", pessoal), servers.keys.toList())
+        assertEquals("other", servers.obj("Other Agent")!!.string("command"))
+    }
+
+    @Test
+    fun syncWithTheSameOrderAfterReorderingWritesNothing() {
+        val sync = AcpJsonSync(paths)
+        sync.sync(sampleEntries())
+        assertTrue(sync.sync(sampleEntries().reversed()).changed)
+        val before = Files.readAllBytes(paths.acpJsonFile)
+
+        val second = sync.sync(sampleEntries().reversed())
+
+        assertFalse(second.changed)
+        assertArrayEquals(before, Files.readAllBytes(paths.acpJsonFile))
+    }
+
+    @Test
+    fun unknownFieldOfAnAgentSurvivesReordering() {
+        Files.createDirectories(paths.acpJsonFile.parent)
+        Files.writeString(
+            paths.acpJsonFile,
+            """
+            {
+              "agent_servers": {
+                "Claude Code · Pessoal": {"command": "old", "args": [], "env": {"EXTRA_FLAG": "keep"}},
+                "Claude Code · KSFREITAS": {"command": "old", "args": []}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val result = AcpJsonSync(paths).sync(sampleEntries().reversed())
+
+        assertTrue(result.changed)
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(listOf(ksfreitas, pessoal), servers.keys.toList())
+        assertEquals(javaPath, servers.obj(pessoal)!!.string("command"))
+        assertEquals("keep", servers.obj(pessoal)!!.obj("env")!!.string("EXTRA_FLAG"))
     }
 
     @Test
@@ -221,5 +306,120 @@ class AcpJsonSyncTest {
         val root = readJson(paths.acpJsonFile)
         assertTrue(root.containsKey("default_mcp_settings"))
         assertEquals(setOf(pessoal, ksfreitas), root.obj("agent_servers")!!.keys)
+    }
+
+    @Test
+    fun newKeyAndReorderInTheSameSyncKeepThirdPartyPosition() {
+        Files.createDirectories(paths.acpJsonFile.parent)
+        Files.writeString(
+            paths.acpJsonFile,
+            """
+            {
+              "agent_servers": {
+                "Claude Code · Pessoal": {"command": "old", "args": []},
+                "Other Agent": {"command": "other", "args": []},
+                "Claude Code · KSFREITAS": {"command": "old", "args": []}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val result = AcpJsonSync(paths).sync(entriesFor(ksfreitasProfile, novoProfile, pessoalProfile))
+
+        assertTrue(result.changed)
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        // Slot of Pessoal takes KSFREITAS, slot of KSFREITAS takes Novo, and the leftover Pessoal is appended.
+        assertEquals(listOf(ksfreitas, "Other Agent", novo, pessoal), servers.keys.toList())
+        assertEquals("other", servers.obj("Other Agent")!!.string("command"))
+    }
+
+    @Test
+    fun removedProfileWithReorderKeepsTheOtherOrder() {
+        val sync = AcpJsonSync(paths)
+        sync.sync(entriesFor(pessoalProfile, trabalhoProfile, ksfreitasProfile))
+        val before = Files.readAllBytes(paths.acpJsonFile)
+
+        val result = sync.sync(entriesFor(ksfreitasProfile, pessoalProfile))
+
+        assertTrue(result.changed)
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(listOf(ksfreitas, pessoal), servers.keys.toList())
+        assertEquals(listOf(ksfreitas, pessoal), stateKeys())
+        assertArrayEquals(before, Files.readAllBytes(backup()))
+    }
+
+    @Test
+    fun rotatedPluginKeysKeepThirdPartyServersAtTheirIndexes() {
+        Files.createDirectories(paths.acpJsonFile.parent)
+        Files.writeString(
+            paths.acpJsonFile,
+            """
+            {
+              "agent_servers": {
+                "Claude Code · Pessoal": {"command": "old", "args": []},
+                "Other Agent": {"command": "other", "args": []},
+                "Claude Code · Trabalho": {"command": "old", "args": []},
+                "Another Agent": {"command": "another", "args": []},
+                "Claude Code · KSFREITAS": {"command": "old", "args": []}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val result = AcpJsonSync(paths).sync(entriesFor(trabalhoProfile, ksfreitasProfile, pessoalProfile))
+
+        assertTrue(result.changed)
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(listOf(trabalho, "Other Agent", ksfreitas, "Another Agent", pessoal), servers.keys.toList())
+        assertEquals("another", servers.obj("Another Agent")!!.string("command"))
+    }
+
+    @Test
+    fun renamedProfileTakesTheSlotOfItsOldKeyAroundAThirdPartyServer() {
+        val sync = AcpJsonSync(paths)
+        sync.sync(entriesFor(pessoalProfile, trabalhoProfile, ksfreitasProfile))
+        Files.writeString(
+            paths.acpJsonFile,
+            """
+            {
+              "agent_servers": {
+                "Claude Code · Pessoal": {"command": "old", "args": []},
+                "Claude Code · Trabalho": {"command": "old", "args": []},
+                "Other Agent": {"command": "other", "args": []},
+                "Claude Code · KSFREITAS": {"command": "old", "args": []}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val result = sync.sync(entriesFor(pessoalProfile, empresaProfile, ksfreitasProfile))
+
+        assertTrue(result.changed)
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(listOf(pessoal, "Other Agent", empresa, ksfreitas), servers.keys.toList())
+    }
+
+    @Test
+    fun thirdPartyServerBeforeTheFirstPluginKeyKeepsItsPositionWhenSwapped() {
+        Files.createDirectories(paths.acpJsonFile.parent)
+        Files.writeString(
+            paths.acpJsonFile,
+            """
+            {
+              "agent_servers": {
+                "Other Agent": {"command": "other", "args": []},
+                "Claude Code · Pessoal": {"command": "old", "args": []},
+                "Claude Code · KSFREITAS": {"command": "old", "args": []}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val result = AcpJsonSync(paths).sync(sampleEntries().reversed())
+
+        assertTrue(result.changed)
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(listOf("Other Agent", ksfreitas, pessoal), servers.keys.toList())
+        assertEquals("other", servers.obj("Other Agent")!!.string("command"))
     }
 }
