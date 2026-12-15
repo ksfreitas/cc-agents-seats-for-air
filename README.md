@@ -28,7 +28,7 @@ Until the plugin is on the JetBrains Marketplace:
 
 ### Receiving updates
 
-A plugin installed from disk shows "Cannot update plugin". To get each new build as a normal update, add the build folder as a plugin repository once: open **Settings > Plugins**, click the gear icon, choose **Manage Plugin Repositories...**, add `file:///<repo>/build/distributions/updatePlugins.xml` (for example `file:///C:/Users/<you>/GitHub/air-claude-accounts/build/distributions/updatePlugins.xml`) and click OK. Then, on the plugin, choose this repository where the IDE asks where it was installed from. Every `buildPlugin` rewrites `updatePlugins.xml` with the new version.
+A plugin installed from disk shows "Cannot update plugin". To get each new build as a normal update, add the build folder as a plugin repository once: open **Settings > Plugins**, click the gear icon, choose **Manage Plugin Repositories...**, add `file:///<repo>/build/distributions/updatePlugins.xml` (for example `file:///C:/Users/<you>/GitHub/cc-agents-seats-for-air/build/distributions/updatePlugins.xml`) and click OK. Then, on the plugin, choose this repository where the IDE asks where it was installed from. Every `buildPlugin` rewrites `updatePlugins.xml` with the new version.
 
 ### JetBrains Marketplace
 
@@ -202,7 +202,7 @@ Enquanto o plugin não estiver no JetBrains Marketplace:
 
 ### Receber atualizações
 
-Um plugin instalado do disco mostra "Cannot update plugin". Para receber cada build novo como uma atualização normal, cadastre a pasta do build como repositório de plugins uma vez: abra **Configurações > Plugins**, clique no ícone de engrenagem, escolha **Manage Plugin Repositories...**, adicione `file:///<repo>/build/distributions/updatePlugins.xml` (por exemplo `file:///C:/Users/<você>/GitHub/air-claude-accounts/build/distributions/updatePlugins.xml`) e clique em OK. Depois, no plugin, escolha esse repositório quando a IDE perguntar de onde ele foi instalado. Cada `buildPlugin` regrava o `updatePlugins.xml` com a versão nova.
+Um plugin instalado do disco mostra "Cannot update plugin". Para receber cada build novo como uma atualização normal, cadastre a pasta do build como repositório de plugins uma vez: abra **Configurações > Plugins**, clique no ícone de engrenagem, escolha **Manage Plugin Repositories...**, adicione `file:///<repo>/build/distributions/updatePlugins.xml` (por exemplo `file:///C:/Users/<você>/GitHub/cc-agents-seats-for-air/build/distributions/updatePlugins.xml`) e clique em OK. Depois, no plugin, escolha esse repositório quando a IDE perguntar de onde ele foi instalado. Cada `buildPlugin` regrava o `updatePlugins.xml` com a versão nova.
 
 ### JetBrains Marketplace
 
