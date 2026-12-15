@@ -1,0 +1,1677 @@
+package br.com.ksfreitas.ccagentsseatsforair.bridge.session
+
+import br.com.ksfreitas.ccagentsseatsforair.bridge.BridgeArgs
+import br.com.ksfreitas.ccagentsseatsforair.bridge.BridgeLog
+import br.com.ksfreitas.ccagentsseatsforair.bridge.acp.AcpError
+import br.com.ksfreitas.ccagentsseatsforair.bridge.acp.AcpErrorCodes
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeLaunch
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeRunner
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeRunnerFactory
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.CommandProbe
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptIndex
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptSummary
+import br.com.ksfreitas.ccagentsseatsforair.bridge.i18n.BridgeMessages
+import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
+import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
+import br.com.ksfreitas.ccagentsseatsforair.shared.AuthStatus
+import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
+import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
+import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
+import br.com.ksfreitas.ccagentsseatsforair.shared.UsageStore
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.fail
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+/** Session and SessionManager with a fake claude process, fake environment and fake client. */
+class SessionManagerTest {
+
+    @TempDir
+    lateinit var tmp: Path
+
+    private lateinit var paths: CcAgentsSeatsForAirPaths
+    private lateinit var messages: BridgeMessages
+    private lateinit var log: BridgeLog
+    private lateinit var client: FakeClient
+    private lateinit var factory: FakeFactory
+    private lateinit var claudeFile: Path
+    private lateinit var env: FakeEnv
+    private lateinit var cwd: Path
+    private val managers = mutableListOf<SessionManager>()
+    private val http: HttpClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
+
+    @BeforeEach
+    fun setUp() {
+        paths = CcAgentsSeatsForAirPaths(userHome = tmp)
+        messages = BridgeMessages("en")
+        log = BridgeLog(tmp.resolve("logs").resolve("bridge.log"))
+        client = FakeClient()
+        factory = FakeFactory()
+        claudeFile = Files.createFile(tmp.resolve("claude"))
+        env = FakeEnv(claudeFile)
+        cwd = Files.createDirectories(tmp.resolve("project"))
+    }
+
+    @AfterEach
+    fun tearDown() {
+        managers.forEach { it.shutdown() }
+    }
+
+    @Test
+    fun `newSession rejects a relative cwd`() {
+        val error = assertThrows(AcpError::class.java) { manager().newSession(Path.of("project"), null) }
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, error.code)
+        assertEquals(messages.get("cwd.invalid"), error.message)
+    }
+
+    @Test
+    fun `newSession rejects a missing cwd`() {
+        val error = assertThrows(AcpError::class.java) { manager().newSession(tmp.resolve("missing"), null) }
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, error.code)
+    }
+
+    @Test
+    fun `newSession rejects an unknown fixed profile`() {
+        val error = assertThrows(AcpError::class.java) { manager("nope").newSession(cwd, null) }
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, error.code)
+        assertEquals(messages.get("profile.unknown", "nope"), error.message)
+    }
+
+    @Test
+    fun `corrupt profiles file fails new session with a localized error`() {
+        Files.createDirectories(paths.profilesFile.parent)
+        Files.writeString(paths.profilesFile, "{ not json")
+
+        val error = assertThrows(AcpError::class.java) { manager().newSession(cwd, null) }
+
+        assertEquals(AcpErrorCodes.INTERNAL_ERROR, error.code)
+        assertEquals(messages.get("profiles.corrupt", paths.profilesFile.toString()), error.message)
+    }
+
+    @Test
+    fun `fixed default profile creates a session`() {
+        val result = manager("default").newSession(cwd, null)
+        assertTrue(result.sessionId.isNotBlank())
+        assertEquals("default", result.modeId)
+    }
+
+    @Test
+    fun `fixed profile runs claude with its own config dir`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"))
+        val manager = manager(work.id)
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("first")).stopReason)
+
+        assertEquals(work.configDir, factory.launches.single().env["CLAUDE_CONFIG_DIR"])
+    }
+
+    @Test
+    fun `missing claude is reported as a chunk and starts no process`() {
+        env = FakeEnv(claudePath = null)
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertEquals(listOf(messages.get("claude.notFound")), client.chunks())
+        assertTrue(factory.launches.isEmpty())
+    }
+
+    @Test
+    fun `too old claude warns and still starts`() {
+        env = FakeEnv(claudeFile, version = "2.1.300")
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val warning = messages.get("claude.tooOld", "2.1.300", ClaudeLocator.MIN_VERSION)
+        assertTrue(client.chunks().contains(warning), "chunks were ${client.chunks()}")
+        assertEquals(1, factory.launches.size)
+    }
+
+    @Test
+    fun `unknown claude version warns once and continues`() {
+        env = FakeEnv(claudeFile, version = null)
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("first")).stopReason)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        val warning = messages.get("claude.versionUnknown", ClaudeLocator.MIN_VERSION)
+        assertEquals(1, client.chunks().count { it == warning })
+        assertEquals(1, factory.launches.size)
+    }
+
+    @Test
+    fun `disconnected profile is reported as a chunk and starts no process`() {
+        env = FakeEnv(claudeFile, auth = AuthStatus(AuthState.DISCONNECTED, null, null, null))
+        val name = ProfileStore(paths).load().find(Profile.DEFAULT_ID)!!.name
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertEquals(listOf(messages.get("profile.notConnected", name)), client.chunks())
+        assertTrue(factory.launches.isEmpty())
+    }
+
+    @Test
+    fun `text turn streams the chunk and ends with end_turn`() {
+        factory.script(TurnScript(textTurnLines("Hi")))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hello")).stopReason)
+
+        assertTrue(client.chunks().contains("Hi"), "chunks were ${client.chunks()}")
+        val launch = factory.launches.single()
+        assertEquals(sessionId, launch.command.valueAfter("--session-id"))
+        assertFalse(launch.command.contains("--resume"))
+        assertTrue(Files.exists(paths.runDir.resolve("$sessionId-mcp.json")))
+    }
+
+    @Test
+    fun `second prompt reuses the running process`() {
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("first")).stopReason)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertEquals(1, factory.launches.size)
+    }
+
+    @Test
+    fun `connected sign-in is cached for 10 minutes per profile`() {
+        factory.script(turn("1"), turn("2"), turn("3"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        manager.prompt(sessionId, textPrompt("a"))
+        manager.prompt(sessionId, textPrompt("b"))
+        assertEquals(1, env.authCalls.get())
+
+        env.clock = env.clock.plusSeconds(601)
+        manager.prompt(sessionId, textPrompt("c"))
+        assertEquals(2, env.authCalls.get())
+    }
+
+    @Test
+    fun `a non-zero claude exit clears the cached sign-in`() {
+        factory.script(TurnScript(listOf(MESSAGE_START), exit = 1 to listOf("boom")), turn("after"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("a")).stopReason)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("b")).stopReason)
+
+        assertEquals(2, env.authCalls.get())
+    }
+
+    @Test
+    fun `cancel ends the turn as cancelled and the next prompt resumes`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("partial"))), turn("next"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+
+        manager.cancel(sessionId)
+
+        assertEquals("cancelled", running.get(5, TimeUnit.SECONDS))
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("again")).stopReason)
+        assertEquals(2, factory.launches.size)
+        assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `cancel denies pending approval and ends turn as cancelled`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, bashToolUseLine("toolu_1"))))
+        client.holdPermissions = true
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("run ls")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+
+        val approval = http.sendAsync(approveRequest(sessionId), HttpResponse.BodyHandlers.ofString())
+        awaitPermissionRequest()
+        manager.cancel(sessionId)
+
+        assertEquals("cancelled", running.get(5, TimeUnit.SECONDS))
+        assertEquals("deny", approvalDecision(approval.get(5, TimeUnit.SECONDS)).string("behavior"))
+    }
+
+    @Test
+    fun `approve through session MCP server reaches client and allows`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, bashToolUseLine("toolu_1"), RESULT_SUCCESS)))
+        client.permissionOutcome = selectedOutcome("allow_once")
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("run ls")).stopReason)
+
+        val response = http.send(approveRequest(sessionId), HttpResponse.BodyHandlers.ofString())
+
+        assertEquals(200, response.statusCode())
+        assertEquals("allow", approvalDecision(response).string("behavior"))
+        val request = client.permissionRequests.single()
+        assertEquals("toolu_1", (request["toolCall"] as JsonObject).string("toolCallId"))
+    }
+
+    @Test
+    fun `set_mode while idle restarts with the new mode and resume`() {
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+
+        manager.setMode(sessionId, "plan")
+        assertTrue(
+            client.updates.any { (id, update) ->
+                id == sessionId &&
+                    update.string("sessionUpdate") == "current_mode_update" &&
+                    update.string("currentModeId") == "plan"
+            },
+            "current_mode_update was not sent",
+        )
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+        assertEquals(2, factory.launches.size)
+        val restarted = factory.launches[1].command
+        assertEquals("plan", restarted.valueAfter("--permission-mode"))
+        assertEquals(sessionId, restarted.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `set_mode during a turn sends the deferred notice`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("partial"))))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+
+        manager.setMode(sessionId, "plan")
+        manager.cancel(sessionId)
+
+        assertEquals("cancelled", running.get(5, TimeUnit.SECONDS))
+        assertEquals(1, client.chunks().count { it == messages.get("mode.deferred") })
+    }
+
+    @Test
+    fun `setOption model effort and autocompact apply on the next claude start with resume`() {
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+
+        manager.setOption(sessionId, "model", "opus")
+        manager.setOption(sessionId, "effort", "high")
+        manager.setOption(sessionId, "autocompact", "200000")
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        val restarted = factory.launches[1].command
+        assertEquals("opus", restarted.valueAfter("--model"))
+        assertEquals("high", restarted.valueAfter("--effort"))
+        assertEquals("200000", restarted.valueAfter("--autocompact"))
+        assertEquals(sessionId, restarted.valueAfter("--resume"))
+        assertEquals(
+            SessionSettings(mode = "default", model = "opus", effort = "high", autocompact = "200000"),
+            manager.settings(sessionId),
+        )
+    }
+
+    @Test
+    fun `setOption rejects an unknown config id and a value the option does not offer`() {
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        val unknown = assertThrows(AcpError::class.java) { manager.setOption(sessionId, "other", "x") }
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, unknown.code)
+        val badValue = assertThrows(AcpError::class.java) { manager.setOption(sessionId, "effort", "huge") }
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, badValue.code)
+        assertEquals(SessionSettings(), manager.settings(sessionId))
+    }
+
+    @Test
+    fun `set_mode rejects an unknown mode`() {
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        val error = assertThrows(AcpError::class.java) { manager.setMode(sessionId, "unknownMode") }
+
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, error.code)
+    }
+
+    @Test
+    fun `idle session releases its claude process and the next prompt resumes`() {
+        factory.script(turn("one"), turn("two"))
+        var now = 0L
+        val manager = manager(idleMillis = 1_000L, clock = { now })
+        val sessionId = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("first")).stopReason)
+
+        now = 999L
+        manager.releaseIdleSessions()
+        assertTrue(factory.runners.single().isAlive, "a recently used process must stay alive")
+
+        now = 1_000L
+        manager.releaseIdleSessions()
+        assertFalse(factory.runners.single().isAlive, "an idle process must be stopped")
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+        assertEquals(2, factory.launches.size)
+        assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `process exit during a turn is reported and ends the turn`() {
+        factory.script(TurnScript(listOf(MESSAGE_START), exit = 1 to listOf("boom")))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("x")).stopReason)
+
+        assertEquals(messages.get("process.exited", 1, "boom"), client.chunks().last())
+    }
+
+    @Test
+    fun `a prompt while a turn runs is rejected with internal error`() {
+        factory.script(TurnScript(listOf(MESSAGE_START)))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("a")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+
+        val error = assertThrows(AcpError::class.java) { manager.prompt(sessionId, textPrompt("b")) }
+        assertEquals(AcpErrorCodes.INTERNAL_ERROR, error.code)
+
+        manager.cancel(sessionId)
+        assertEquals("cancelled", running.get(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `shutdown stops the process and deletes the mcp config`() {
+        factory.script(turn("done"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("x"))
+        val mcpConfig = paths.runDir.resolve("$sessionId-mcp.json")
+        assertTrue(Files.exists(mcpConfig))
+
+        manager.shutdown()
+
+        assertFalse(factory.runners.single().isAlive)
+        assertFalse(Files.exists(mcpConfig))
+    }
+
+    @Test
+    fun `new session sends available commands with skills`() {
+        writeSkill("my-skill")
+        val manager = manager(commandProbe = CommandProbe { _, _, _ -> commandsJson() })
+
+        newSessionId(manager)
+        val update = awaitAvailableCommands()
+
+        val commands = update["availableCommands"]!!.jsonArray.map { it.jsonObject }
+        val mySkill = commands.filter { it.string("name") == "my-skill" }
+        assertEquals(1, mySkill.size, "a skill is listed once, marked as a skill")
+        val skill = mySkill.single()
+        val meta = skill["_meta"]!!.jsonObject
+        val air = meta["jetbrains"]!!.jsonObject["air"]!!.jsonObject
+        assertEquals("skill", air.string("kind"))
+        val compact = commands.single { it.string("name") == "compact" }
+        assertNull(compact["_meta"])
+    }
+
+    @Test
+    fun `skill reference in prompt is sent as slash command`() {
+        writeSkill("my-skill")
+        factory.script(turn("ok"))
+        val manager = manager(commandProbe = CommandProbe { _, _, _ -> commandsJson() })
+        val sessionId = newSessionId(manager)
+        awaitAvailableCommands()
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("\$my-skill run it")).stopReason)
+
+        val line = factory.written.single()
+        assertTrue(line.contains("/my-skill run it"), "the skill reference was not rewritten")
+        assertFalse(line.contains("\$my-skill"), "the skill reference was not rewritten")
+    }
+
+    @Test
+    fun `probe failure sends no commands`() {
+        val probed = CountDownLatch(1)
+        val manager = manager(commandProbe = CommandProbe { _, _, _ -> probed.countDown(); null })
+        newSessionId(manager)
+
+        assertTrue(probed.await(5, TimeUnit.SECONDS), "the probe did not run")
+        Thread.sleep(200) // a late update, if any, has time to arrive
+        assertFalse(
+            client.updates.any { (_, update) -> update.string("sessionUpdate") == "available_commands_update" },
+            "available_commands_update was sent",
+        )
+    }
+
+    @Test
+    fun `loadSession with a saved transcript starts claude with resume`() {
+        val sessionId = UUID.randomUUID().toString()
+        val projectDir = Files.createDirectories(tmp.resolve(".claude").resolve("projects").resolve("some-project"))
+        Files.writeString(projectDir.resolve("$sessionId.jsonl"), "")
+        factory.script(turn("ok"))
+        val manager = manager()
+
+        assertEquals(Session.DEFAULT_MODE, manager.loadSession(sessionId, cwd, null).modeId)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertEquals(sessionId, factory.launches.single().command.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `loadSession without a saved transcript starts claude with the session id`() {
+        val sessionId = UUID.randomUUID().toString()
+        factory.script(turn("ok"))
+        val manager = manager()
+
+        manager.loadSession(sessionId, cwd, null)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val command = factory.launches.single().command
+        assertEquals(sessionId, command.valueAfter("--session-id"))
+        assertFalse(command.contains("--resume"))
+    }
+
+    @Test
+    fun `loadSession of an open session answers its current mode`() {
+        val sessionId = UUID.randomUUID().toString()
+        val manager = manager()
+        manager.loadSession(sessionId, cwd, null)
+        manager.setMode(sessionId, "plan")
+
+        assertEquals("plan", manager.loadSession(sessionId, cwd, null).modeId)
+    }
+
+    @Test
+    fun `loadSession rejects a sessionId that is not a uuid`() {
+        val error = assertThrows(AcpError::class.java) { manager().loadSession("../x", cwd, null) }
+
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, error.code)
+    }
+
+    @Test
+    fun `deleteSession removes the saved transcript and the subagent folder`() {
+        val sessionId = UUID.randomUUID().toString()
+        val projectDir = Files.createDirectories(tmp.resolve(".claude").resolve("projects").resolve("some-project"))
+        val transcript = Files.writeString(projectDir.resolve("$sessionId.jsonl"), "")
+        val other = Files.writeString(projectDir.resolve("${UUID.randomUUID()}.jsonl"), "")
+        val subagents = Files.createDirectories(projectDir.resolve(sessionId).resolve("subagents"))
+        Files.writeString(subagents.resolve("agent-1.jsonl"), "")
+
+        assertEquals(2, manager().deleteSession(sessionId))
+
+        assertFalse(Files.exists(transcript))
+        assertFalse(Files.exists(projectDir.resolve(sessionId)))
+        assertTrue(Files.exists(other))
+    }
+
+    @Test
+    fun `deleteSession closes an open session`() {
+        val sessionId = UUID.randomUUID().toString()
+        val manager = manager()
+        manager.loadSession(sessionId, cwd, null)
+
+        assertEquals(0, manager.deleteSession(sessionId))
+
+        val error = assertThrows(AcpError::class.java) { manager.prompt(sessionId, textPrompt("hi")) }
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, error.code)
+    }
+
+    @Test
+    fun `deleteSession rejects a sessionId that is not a uuid`() {
+        val error = assertThrows(AcpError::class.java) { manager().deleteSession("../x") }
+
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, error.code)
+    }
+
+    @Test
+    fun `listSessions returns the saved conversations of the cwd`() {
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscript(sessionId, USER_PROMPT_LINE)
+
+        val summaries = manager().listSessions(cwd)
+
+        assertEquals(1, summaries.size)
+        assertEquals(sessionId, summaries.single().sessionId)
+        assertEquals("first prompt", summaries.single().title)
+    }
+
+    @Test
+    fun `loadSession with replay sends the saved conversation before answering`() {
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscript(sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val manager = manager()
+
+        manager.loadSession(sessionId, cwd, null, replay = true)
+
+        val updates = client.updates.filter { it.first == sessionId }.map { it.second }
+        val userIndex = updates.indexOfFirst {
+            it.string("sessionUpdate") == "user_message_chunk" && it.contentText() == "first prompt"
+        }
+        val agentIndex = updates.indexOfFirst {
+            it.string("sessionUpdate") == "agent_message_chunk" && it.contentText() == "Hi"
+        }
+        assertTrue(userIndex >= 0, "updates were $updates")
+        assertTrue(agentIndex > userIndex, "updates were $updates")
+    }
+
+    @Test
+    fun `loadSession without replay sends no history`() {
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscript(sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val manager = manager()
+
+        manager.loadSession(sessionId, cwd, null)
+
+        assertFalse(
+            client.updates.any { (id, update) ->
+                id == sessionId && update.string("sessionUpdate") == "user_message_chunk"
+            },
+            "the history was replayed",
+        )
+    }
+
+    @Test
+    fun `result sends usage_update with context and cost, and the prompt answers its usage`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, ASSISTANT_USAGE, RESULT_WITH_USAGE)))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        val outcome = manager.prompt(sessionId, textPrompt("hi"))
+
+        assertEquals("end_turn", outcome.stopReason)
+        assertEquals(
+            buildJsonObject {
+                put("inputTokens", 12L)
+                put("outputTokens", 5L)
+                put("cachedReadTokens", 0L)
+                put("cachedWriteTokens", 0L)
+                put("totalTokens", 17L)
+            },
+            outcome.usage,
+        )
+        val update = usageUpdates().single()
+        assertEquals(1550.0, update.number("used"))
+        assertEquals(200_000.0, update.number("size"))
+        val cost = update.getValue("cost").jsonObject
+        assertEquals(0.0012, cost.number("amount"), 1e-9)
+        assertEquals("USD", cost.string("currency"))
+    }
+
+    @Test
+    fun `session cost adds the growth of each process and restarts from zero with a new process`() {
+        factory.script(turnWithCost(0.5), turnWithCost(0.75), turnWithCost(0.1))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("one"))
+        manager.prompt(sessionId, textPrompt("two"))
+        manager.setMode(sessionId, "plan")
+        manager.prompt(sessionId, textPrompt("three"))
+
+        val costs = usageUpdates().map { it.getValue("cost").jsonObject.number("amount") }
+        assertEquals(3, costs.size)
+        assertEquals(0.5, costs[0], 1e-9)
+        assertEquals(0.75, costs[1], 1e-9)
+        assertEquals(0.85, costs[2], 1e-9)
+    }
+
+    @Test
+    fun `plan limit warning is announced once per change and recorded in the usage file`() {
+        factory.script(
+            TurnScript(listOf(MESSAGE_START, RATE_WARNING, RATE_WARNING, RATE_ALLOWED, RATE_REJECTED, RESULT_SUCCESS)),
+        )
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val limits = client.chunks().filter { it.startsWith("Claude plan:") }
+        assertEquals(2, limits.size, "chunks were ${client.chunks()}")
+        assertTrue(limits[0].startsWith("Claude plan: 5-hour limit is at 85% (resets "), limits[0])
+        assertTrue(limits[1].startsWith("Claude plan: 5-hour limit reached (resets "), limits[1])
+        assertEquals("rejected", UsageStore(paths).load(Profile.DEFAULT_ID)!!.windows.getValue("five_hour").status)
+    }
+
+    @Test
+    fun `session info title is sent on the first prompt only`() {
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        manager.prompt(sessionId, textPrompt("\n   \nFix the login bug\nmore detail"))
+        manager.prompt(sessionId, textPrompt("second question"))
+
+        assertEquals(listOf("Fix the login bug"), sessionInfoTitles())
+    }
+
+    @Test
+    fun `session info title is cut to sixty characters with an ellipsis`() {
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        manager.prompt(sessionId, textPrompt("  ${"x".repeat(70)}  "))
+
+        assertEquals(listOf("x".repeat(60) + "…"), sessionInfoTitles())
+    }
+
+    @Test
+    fun `a session that resumed a transcript sends no title`() {
+        val sessionId = UUID.randomUUID().toString()
+        val projectDir = Files.createDirectories(tmp.resolve(".claude").resolve("projects").resolve("some-project"))
+        Files.writeString(projectDir.resolve("$sessionId.jsonl"), "")
+        factory.script(turn("ok"))
+        val manager = manager()
+        manager.loadSession(sessionId, cwd, null)
+
+        manager.prompt(sessionId, textPrompt("hi"))
+
+        assertEquals(emptyList<String>(), sessionInfoTitles())
+    }
+
+    @Test
+    fun `new session sends the account label of its profile after the answer`() {
+        val manager = manager()
+        newSessionId(manager)
+
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (client.authStatuses.isEmpty() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        val name = ProfileStore(paths).load().find(Profile.DEFAULT_ID)!!.name
+        assertEquals(listOf(name), client.authStatuses.toList())
+    }
+
+    @Test
+    fun `unified rate limit windows of a claude line are each recorded as a percentage`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, RATE_UNIFIED, RESULT_SUCCESS)))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        manager.prompt(sessionId, textPrompt("hi"))
+
+        val windows = UsageStore(paths).load(Profile.DEFAULT_ID)!!.windows
+        assertEquals(5.0, windows.getValue("five_hour").utilizationPercent!!, 1e-9)
+        assertEquals(10.0, windows.getValue("seven_day").utilizationPercent!!, 1e-9)
+    }
+
+    @Test
+    fun `claude resumed on its own after a background task runs an announced autonomous turn`() {
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("start")).stopReason)
+
+        factory.runners.single().emit(listOf(INIT_LINE, AUTONOMOUS_TEXT, RESULT_WITH_USAGE))
+
+        val updates = client.updates.map { it.second }
+        val spawned = updates.single { it.string("sessionUpdate") == "async_task_spawned" }
+        assertEquals("turn-1", spawned.string("asyncTaskId"))
+        assertEquals("turn", spawned.string("taskType"))
+        assertEquals("false", spawned.string("showInTranscript"))
+        assertTrue(client.chunks().contains("Background done."), "chunks were ${client.chunks()}")
+        val state = updates.single { it.string("sessionUpdate") == "async_task_state_update" }
+        assertEquals("turn-1", state.string("asyncTaskId"))
+        assertEquals("completed", state.string("state"))
+        assertEquals(2, usageUpdates().size, "the autonomous result records its usage too")
+        assertEquals(1, factory.launches.size)
+
+        // The next prompt still runs on the same process, and its own result ends it.
+        factory.script(turn("two"))
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("next")).stopReason)
+        assertEquals(1, factory.launches.size)
+    }
+
+    @Test
+    fun `stopAsyncTask writes a stop_task request for an active background task only`() {
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("start"))
+        factory.runners.single().emit(listOf(BACKGROUND_TASK_STARTED))
+
+        assertTrue(manager.stopAsyncTask(sessionId, "b4dl350fc"))
+        assertFalse(manager.stopAsyncTask(sessionId, "unknown-task"))
+
+        val request = Json.parseToJsonElement(factory.controls.single()).jsonObject
+        assertEquals("control_request", request.string("type"))
+        assertTrue(request.string("request_id")!!.isNotBlank())
+        val inner = request["request"]!!.jsonObject
+        assertEquals("stop_task", inner.string("subtype"))
+        assertEquals("b4dl350fc", inner.string("task_id"))
+    }
+
+    @Test
+    fun `stopAsyncTask interrupts the running autonomous turn and refuses a turn that is not running`() {
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("start"))
+        factory.runners.single().emit(listOf(INIT_LINE, AUTONOMOUS_TEXT))
+
+        assertTrue(manager.stopAsyncTask(sessionId, "turn-1"))
+        assertFalse(manager.stopAsyncTask(sessionId, "turn-2"))
+
+        assertEquals(1, factory.controls.size)
+        val request = Json.parseToJsonElement(factory.controls.single()).jsonObject
+        assertEquals("interrupt", request["request"]!!.jsonObject.string("subtype"))
+    }
+
+    @Test
+    fun `the account option lists every profile with the account of the bridge as its value`() {
+        val work = ProfileStore(paths).add("Work")
+        val manager = manager()
+
+        val option = accountOptionOf(manager.configOptions(newSessionId(manager)))
+
+        assertEquals(ProfileStore(paths).load().profiles.map { it.id to it.name }, accountChoices(option))
+        assertEquals(Profile.DEFAULT_ID, option.string("currentValue"))
+        val fromWork = manager(work.id)
+        assertEquals(work.id, accountValueOf(fromWork.configOptions(newSessionId(fromWork))))
+    }
+
+    @Test
+    fun `switching the account without a turn copies the transcript and the next prompt resumes it there`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        val origin = writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val subagents = Files.createDirectories(projectFolderIn(paths.defaultClaudeDir).resolve(sessionId).resolve("subagents"))
+        Files.writeString(subagents.resolve("agent-1.jsonl"), ASSISTANT_HI_LINE)
+
+        manager.setOption(sessionId, "account", work.id)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        val restarted = factory.launches[1]
+        assertEquals(work.configDir, restarted.env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(sessionId, restarted.command.valueAfter("--resume"))
+        val copied = projectFolderIn(configFolderOf(work))
+        assertTrue(Files.exists(copied.resolve("$sessionId.jsonl")), "the transcript was not copied")
+        assertTrue(
+            Files.exists(copied.resolve(sessionId).resolve("subagents").resolve("agent-1.jsonl")),
+            "the subagent folder was not copied",
+        )
+        assertTrue(Files.exists(origin), "the origin account lost its transcript")
+        assertTrue(client.authStatuses.contains(work.name), "authStatuses were ${client.authStatuses}")
+        assertEquals(
+            SessionAccounts.Entry(origin = Profile.DEFAULT_ID, account = work.id, copies = setOf(work.id)),
+            SessionAccounts(paths).find(sessionId),
+        )
+    }
+
+    @Test
+    fun `switching during a turn answers at once, copies on the next prompt and keeps the running process`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("partial"))), turn("next"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val copy = projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")
+
+        manager.setOption(sessionId, "account", work.id)
+
+        assertEquals(work.id, accountValueOf(manager.configOptions(sessionId)), "the selector did not answer at once")
+        assertFalse(running.isDone, "the turn ended before the test finished it")
+        assertTrue(factory.runners.single().isAlive, "the running process was stopped")
+        assertFalse(Files.exists(copy), "the transcript was copied during the turn")
+
+        factory.runners.single().emit(listOf(RESULT_SUCCESS))
+        assertEquals("end_turn", running.get(5, TimeUnit.SECONDS))
+        assertFalse(Files.exists(copy), "the transcript was copied when the turn ended")
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("next")).stopReason)
+        assertTrue(Files.exists(copy), "the transcript was not copied on the next prompt")
+        assertEquals(2, factory.launches.size)
+        assertEquals(work.configDir, factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `a new session that never started switches without copying and starts with the session id`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.setOption(sessionId, "account", work.id)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val launch = factory.launches.single()
+        assertEquals(work.configDir, launch.env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(sessionId, launch.command.valueAfter("--session-id"))
+        assertFalse(launch.command.contains("--resume"))
+        assertFalse(Files.exists(configFolderOf(work).resolve("projects")), "a session that never started was copied")
+        assertEquals(emptySet<String>(), SessionAccounts(paths).find(sessionId)?.copies)
+    }
+
+    @Test
+    fun `switching to an account that is not signed in starts nothing and keeps the pending account`() {
+        val work = ProfileStore(paths).add("Work")
+        env.signedOut.add(work.configDir!!)
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        manager.setOption(sessionId, "account", work.id)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertEquals(messages.get("profile.notConnected", work.name), client.chunks().last())
+        assertEquals(1, factory.launches.size, "claude was started")
+        assertFalse(Files.exists(configFolderOf(work).resolve("projects")), "the transcript was copied")
+        assertEquals(work.id, manager.settings(sessionId).account)
+        assertEquals(work.id, accountValueOf(manager.configOptions(sessionId)))
+    }
+
+    @Test
+    fun `a failed copy cancels the switch and the process starts on the account in use`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        // A regular file in place of the projects folder of the new account blocks the copy.
+        Files.createDirectories(configFolderOf(work))
+        Files.writeString(configFolderOf(work).resolve("projects"), "not a folder")
+        manager.setOption(sessionId, "account", work.id)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        val origin = ProfileStore(paths).load().find(Profile.DEFAULT_ID)!!.name
+        assertTrue(
+            client.chunks().contains(messages.get("account.switchFailed", work.name, origin)),
+            "chunks were ${client.chunks()}",
+        )
+        assertEquals(2, factory.launches.size)
+        assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
+        assertNull(factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV], "the process did not start on the account in use")
+        assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
+        assertEquals(Profile.DEFAULT_ID, accountValueOf(configUpdates().last()["configOptions"]!!.jsonArray))
+        assertNull(SessionAccounts(paths).find(sessionId))
+    }
+
+    @Test
+    fun `an account that is not in profiles json is an invalid-params error`() {
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        val error = assertThrows(AcpError::class.java) { manager.setOption(sessionId, "account", "nope") }
+
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, error.code)
+        assertEquals("Unsupported value for account: nope", error.message)
+        assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
+    }
+
+    @Test
+    fun `switching back to the account in use before the next prompt cancels the switch`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        manager.setOption(sessionId, "account", work.id)
+        manager.setOption(sessionId, "account", Profile.DEFAULT_ID)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        assertNull(factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
+        assertFalse(Files.exists(configFolderOf(work).resolve("projects")), "the transcript was copied")
+        assertNull(SessionAccounts(paths).find(sessionId))
+        assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
+    }
+
+    @Test
+    fun `after an IDE restart a new manager loads the chat on the account it was moved to`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"), turn("three"))
+        val first = manager()
+        val sessionId = newSessionId(first)
+        first.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        first.setOption(sessionId, "account", work.id)
+        first.prompt(sessionId, textPrompt("second"))
+        first.shutdown()
+
+        val second = manager()
+        second.loadSession(sessionId, cwd, null, replay = true)
+
+        assertTrue(
+            client.updates.any { (id, update) ->
+                id == sessionId &&
+                    update.string("sessionUpdate") == "user_message_chunk" &&
+                    update.contentText() == "first prompt"
+            },
+            "the saved conversation was not replayed",
+        )
+        assertEquals(work.id, second.settings(sessionId).account)
+        assertEquals("end_turn", second.prompt(sessionId, textPrompt("third")).stopReason)
+        val restarted = factory.launches[2]
+        assertEquals(work.configDir, restarted.env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(sessionId, restarted.command.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `listSessions of the origin shows the copy in the account in use, and the target account does not list the chat`() {
+        val work = ProfileStore(paths).add("Work")
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        factory.script(turn("one"))
+        val manager = manager()
+        manager.loadSession(sessionId, cwd, null)
+        manager.setOption(sessionId, "account", work.id)
+        manager.prompt(sessionId, textPrompt("hi"))
+        // The copy in the account in use is the current version of the chat: its title and date are the ones listed.
+        val copy = projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")
+        Files.writeString(copy, """{"type":"user","message":{"role":"user","content":"from the current account"}}""")
+        val copiedAt = Instant.parse("2026-12-12T10:00:00Z")
+        Files.setLastModifiedTime(copy, FileTime.from(copiedAt))
+
+        assertEquals(
+            listOf(TranscriptSummary(sessionId, "from the current account", copiedAt)),
+            manager.listSessions(cwd),
+        )
+        assertEquals(emptyList<TranscriptSummary>(), manager(work.id).listSessions(cwd))
+    }
+
+    @Test
+    fun `deleteSession removes the transcript from both accounts and the session accounts entry`() {
+        val work = ProfileStore(paths).add("Work")
+        val sessionId = UUID.randomUUID().toString()
+        val other = UUID.randomUUID().toString()
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        writeTranscriptIn(paths.defaultClaudeDir, other, USER_PROMPT_LINE)
+        val subagents = Files.createDirectories(projectFolderIn(paths.defaultClaudeDir).resolve(sessionId).resolve("subagents"))
+        Files.writeString(subagents.resolve("agent-1.jsonl"), ASSISTANT_HI_LINE)
+        factory.script(turn("one"))
+        val manager = manager()
+        manager.loadSession(sessionId, cwd, null)
+        manager.setOption(sessionId, "account", work.id)
+        manager.prompt(sessionId, textPrompt("hi"))
+        val originProject = projectFolderIn(paths.defaultClaudeDir)
+        val copyProject = projectFolderIn(configFolderOf(work))
+        assertTrue(Files.exists(copyProject.resolve("$sessionId.jsonl")), "the transcript was not copied")
+
+        // The transcript and its subagent folder, in each of the two accounts.
+        assertEquals(4, manager.deleteSession(sessionId))
+
+        assertFalse(Files.exists(originProject.resolve("$sessionId.jsonl")))
+        assertFalse(Files.exists(originProject.resolve(sessionId)))
+        assertFalse(Files.exists(copyProject.resolve("$sessionId.jsonl")))
+        assertFalse(Files.exists(copyProject.resolve(sessionId)))
+        assertTrue(Files.exists(originProject.resolve("$other.jsonl")), "another session was deleted")
+        assertNull(SessionAccounts(paths).find(sessionId))
+    }
+
+    @Test
+    fun `a setting changed while claude starts still restarts the next prompt`() {
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        // The change lands after the start settings were read, so only the restart flag can carry it to the next prompt.
+        factory.onCreate = { if (factory.launches.size == 1) manager.setOption(sessionId, "model", "opus") }
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("first")).stopReason)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertEquals(2, factory.launches.size, "the change made while claude started was lost")
+        assertEquals("opus", factory.launches[1].command.valueAfter("--model"))
+        assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `choosing the account in use during a turn undoes the restart that the switch asked for`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("partial"))), turn("next"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+
+        manager.setOption(sessionId, "account", work.id)
+        manager.setOption(sessionId, "account", Profile.DEFAULT_ID)
+        factory.runners.single().emit(listOf(RESULT_SUCCESS))
+
+        assertEquals("end_turn", running.get(5, TimeUnit.SECONDS))
+        assertTrue(factory.runners.single().isAlive, "the process was stopped for a switch that was undone")
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("next")).stopReason)
+        assertEquals(1, factory.launches.size, "the process restarted for a switch that was undone")
+        assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
+    }
+
+    @Test
+    fun `cancel sends the pending tool calls as failed`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, bashToolUseLine("toolu_cancel"))))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("run ls")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+        awaitToolCall("toolu_cancel")
+
+        manager.cancel(sessionId)
+
+        assertEquals("cancelled", running.get(5, TimeUnit.SECONDS))
+        assertEquals(listOf("toolu_cancel"), failedToolCallIds())
+    }
+
+    @Test
+    fun `process exit denies the pending approval and fails the pending tool calls`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, bashToolUseLine("toolu_1"))))
+        client.holdPermissions = true
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("run ls")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+        awaitToolCall("toolu_1")
+
+        val approval = http.sendAsync(approveRequest(sessionId), HttpResponse.BodyHandlers.ofString())
+        awaitPermissionRequest()
+        factory.runners.single().stop()
+
+        assertEquals("end_turn", running.get(5, TimeUnit.SECONDS))
+        assertEquals("deny", approvalDecision(approval.get(5, TimeUnit.SECONDS)).string("behavior"))
+        assertEquals(listOf("toolu_1"), failedToolCallIds())
+    }
+
+    @Test
+    fun `an applied switch is announced in the chat and reported in the account option`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        manager.setOption(sessionId, "account", work.id)
+
+        manager.prompt(sessionId, textPrompt("second"))
+
+        assertTrue(client.chunks().contains(messages.get("account.switched", work.name)), "chunks were ${client.chunks()}")
+        assertEquals(work.id, accountValueOf(configUpdates().last()["configOptions"]!!.jsonArray))
+        assertEquals(work.id, manager.settings(sessionId).account)
+    }
+
+    @Test
+    fun `usage of a turn after a switch is recorded under the new account`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), TurnScript(listOf(MESSAGE_START, RATE_WARNING, RESULT_SUCCESS)))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        manager.setOption(sessionId, "account", work.id)
+
+        manager.prompt(sessionId, textPrompt("second"))
+
+        assertEquals("allowed_warning", UsageStore(paths).load(work.id)!!.windows.getValue("five_hour").status)
+        assertNull(UsageStore(paths).load(Profile.DEFAULT_ID), "the usage was recorded under the account before the switch")
+    }
+
+    @Test
+    fun `a switch while idle stops the live process at once`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        assertTrue(factory.runners.single().isAlive)
+
+        manager.setOption(sessionId, "account", work.id)
+
+        assertFalse(factory.runners.single().isAlive, "the live process was kept after the switch")
+    }
+
+    @Test
+    fun `a started session with no transcript on disk switches without copying and starts with the session id`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        manager.setOption(sessionId, "account", work.id)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        val restarted = factory.launches[1]
+        assertEquals(work.configDir, restarted.env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(sessionId, restarted.command.valueAfter("--session-id"))
+        assertFalse(restarted.command.contains("--resume"))
+        assertFalse(Files.exists(projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")), "a transcript was copied")
+        assertEquals(
+            SessionAccounts.Entry(origin = Profile.DEFAULT_ID, account = work.id, copies = emptySet()),
+            SessionAccounts(paths).find(sessionId),
+        )
+    }
+
+    @Test
+    fun `a chat whose account is no longer in profiles json loads on the account of the bridge`() {
+        val sessionId = UUID.randomUUID().toString()
+        SessionAccounts(paths).record(sessionId, origin = Profile.DEFAULT_ID, account = "removed-account", copiedTo = null)
+        factory.script(turn("one"))
+        val manager = manager()
+
+        manager.loadSession(sessionId, cwd, null)
+
+        assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        assertNull(factory.launches.single().env[ClaudeLocator.CONFIG_DIR_ENV])
+    }
+
+    @Test
+    fun `deleteSession from another account also deletes the origin transcript`() {
+        val work = ProfileStore(paths).add("Work")
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        factory.script(turn("one"))
+        val manager = manager()
+        manager.loadSession(sessionId, cwd, null)
+        manager.setOption(sessionId, "account", work.id)
+        manager.prompt(sessionId, textPrompt("hi"))
+        assertTrue(Files.exists(projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")), "the transcript was not copied")
+
+        // Deleted from the Work bridge: its own account holds the copy, and the origin is the default account.
+        assertEquals(2, manager(work.id).deleteSession(sessionId))
+
+        assertFalse(
+            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
+            "the origin transcript was kept",
+        )
+        assertNull(SessionAccounts(paths).find(sessionId))
+    }
+
+    @Test
+    fun `deleteSession with an unreadable association file deletes only this account's transcript`() {
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        Files.createDirectories(paths.sessionAccountsFile.parent)
+        Files.writeString(paths.sessionAccountsFile, "{ not json")
+
+        assertEquals(1, manager().deleteSession(sessionId))
+
+        assertFalse(
+            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
+            "the own transcript was kept",
+        )
+        assertEquals("{ not json", Files.readString(paths.sessionAccountsFile), "the unreadable file was changed")
+    }
+
+    /** Every usage_update the client received, in send order. */
+    private fun usageUpdates(): List<JsonObject> =
+        client.updates.map { it.second }.filter { it.string("sessionUpdate") == "usage_update" }
+
+    /** The title of every session_info_update the client received, in send order. */
+    private fun sessionInfoTitles(): List<String> =
+        client.updates.map { it.second }
+            .filter { it.string("sessionUpdate") == "session_info_update" }
+            .map { it.string("title").orEmpty() }
+
+    /** The number stored under [key]. */
+    private fun JsonObject.number(key: String): Double = (this[key] as JsonPrimitive).content.toDouble()
+
+    private fun manager(
+        profile: String = "default",
+        idleMillis: Long = 30 * 60 * 1000L,
+        clock: () -> Long = System::currentTimeMillis,
+        commandProbe: CommandProbe = CommandProbe { _, _, _ -> null },
+    ): SessionManager =
+        SessionManager(
+            client,
+            BridgeArgs(profile, "en", tmp),
+            paths,
+            messages,
+            log,
+            factory,
+            env,
+            idleMillis = idleMillis,
+            clock = clock,
+            commandProbe = commandProbe,
+        ).also { managers += it }
+
+    private fun newSessionId(manager: SessionManager): String = manager.newSession(cwd, null).sessionId
+
+    /** POST of an `approve` call for Bash tool_use toolu_1, built from the session's MCP config file. */
+    private fun approveRequest(sessionId: String): HttpRequest {
+        val config = Json.parseToJsonElement(Files.readString(paths.runDir.resolve("$sessionId-mcp.json")))
+        val agentseats = config.jsonObject["mcpServers"]!!.jsonObject["cc-agents-seats-for-air"]!!.jsonObject
+        val body = buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", 1)
+            put("method", "tools/call")
+            put(
+                "params",
+                buildJsonObject {
+                    put("name", "approve")
+                    put(
+                        "arguments",
+                        buildJsonObject {
+                            put("tool_name", "Bash")
+                            put("input", buildJsonObject { put("command", "ls") })
+                            put("tool_use_id", "toolu_1")
+                        },
+                    )
+                },
+            )
+        }
+        return HttpRequest.newBuilder(URI.create(agentseats.string("url")!!))
+            .header("Content-Type", "application/json")
+            .header("Authorization", agentseats["headers"]!!.jsonObject.string("Authorization")!!)
+            .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+            .build()
+    }
+
+    /** The allow or deny object that the MCP server returned as the approve tool text. */
+    private fun approvalDecision(response: HttpResponse<String>): JsonObject {
+        val result = Json.parseToJsonElement(response.body()).jsonObject["result"]!!.jsonObject
+        val text = result["content"]!!.jsonArray[0].jsonObject.string("text")!!
+        return Json.parseToJsonElement(text).jsonObject
+    }
+
+    /** Waits until the client has been asked for a permission, or fails after five seconds. */
+    private fun awaitPermissionRequest() {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (client.permissionRequests.isEmpty() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertFalse(client.permissionRequests.isEmpty(), "the permission was not requested")
+    }
+
+    /** True when the client has received the tool_call of [toolCallId]. */
+    private fun sentToolCall(toolCallId: String): Boolean = client.updates.any { (_, update) ->
+        update.string("sessionUpdate") == "tool_call" && update.string("toolCallId") == toolCallId
+    }
+
+    /** Waits until the client has received the tool_call of [toolCallId], or fails after five seconds. */
+    private fun awaitToolCall(toolCallId: String) {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (!sentToolCall(toolCallId) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertTrue(sentToolCall(toolCallId), "the tool_call $toolCallId was not sent")
+    }
+
+    /** The toolCallId of every tool_call_update with status failed that the client received, in send order. */
+    private fun failedToolCallIds(): List<String> =
+        client.updates.map { it.second }
+            .filter { it.string("sessionUpdate") == "tool_call_update" && it.string("status") == "failed" }
+            .map { it.string("toolCallId").orEmpty() }
+
+    /** Creates `<home>/.claude/skills/<name>/SKILL.md`, the skill folder of the default profile. */
+    private fun writeSkill(name: String) {
+        val dir = Files.createDirectories(tmp.resolve(".claude").resolve("skills").resolve(name))
+        Files.writeString(dir.resolve("SKILL.md"), "---\nname: $name\ndescription: test skill\n---\n")
+    }
+
+    /** Writes the saved transcript [sessionId] with [lines] into the project folder claude uses for [cwd]. */
+    private fun writeTranscript(sessionId: String, vararg lines: String) {
+        val project = cwd.toString().replace(Regex("[^A-Za-z0-9]"), "-")
+        val projectDir = Files.createDirectories(tmp.resolve(".claude").resolve("projects").resolve(project))
+        Files.writeString(projectDir.resolve("$sessionId.jsonl"), lines.joinToString("\n"))
+    }
+
+    /** The project folder of [cwd] under the claude config folder [claudeDir]. */
+    private fun projectFolderIn(claudeDir: Path): Path =
+        claudeDir.resolve("projects").resolve(TranscriptIndex.encodeCwd(cwd))
+
+    /** Writes the saved transcript [sessionId] with [lines] into the project folder of [cwd] under [claudeDir]. */
+    private fun writeTranscriptIn(claudeDir: Path, sessionId: String, vararg lines: String): Path {
+        val projectDir = Files.createDirectories(projectFolderIn(claudeDir))
+        return Files.writeString(projectDir.resolve("$sessionId.jsonl"), lines.joinToString("\n"))
+    }
+
+    /** The claude config folder of [profile], which must have one. */
+    private fun configFolderOf(profile: Profile): Path = Path.of(checkNotNull(profile.configDir))
+
+    /** The account option of [configOptions], the array that session responses and config_option_update carry. */
+    private fun accountOptionOf(configOptions: JsonArray): JsonObject =
+        configOptions.map { it.jsonObject }.single { it.string("id") == ModeOptions.ACCOUNT_CONFIG_ID }
+
+    /** The current value of the account option of [configOptions]. */
+    private fun accountValueOf(configOptions: JsonArray): String? =
+        accountOptionOf(configOptions).string("currentValue")
+
+    /** The value and name of every choice of the account option [option]. */
+    private fun accountChoices(option: JsonObject): List<Pair<String, String>> =
+        option["options"]!!.jsonArray.map { it.jsonObject }.map { it.string("value")!! to it.string("name")!! }
+
+    /** The config_option_update notifications the client received, in send order. */
+    private fun configUpdates(): List<JsonObject> =
+        client.updates.map { it.second }.filter { it.string("sessionUpdate") == "config_option_update" }
+
+    /** Commands of the fake probe: the skill "my-skill" and the built-in "compact". */
+    private fun commandsJson(): JsonArray = buildJsonArray {
+        add(
+            buildJsonObject {
+                put("name", "my-skill")
+                put("description", "d")
+            },
+        )
+        add(
+            buildJsonObject {
+                put("name", "compact")
+                put("description", "c")
+            },
+        )
+    }
+
+    /** Waits until the client has received an available_commands_update, or fails after five seconds. */
+    private fun awaitAvailableCommands(): JsonObject {
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline) {
+            val update = client.updates.map { it.second }
+                .firstOrNull { it.string("sessionUpdate") == "available_commands_update" }
+            if (update != null) return update
+            Thread.sleep(10)
+        }
+        return fail("the available_commands_update was not sent")
+    }
+}
+
+private const val MESSAGE_START =
+    """{"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_1"}}}"""
+
+private const val RESULT_SUCCESS = """{"type":"result","subtype":"success","is_error":false}"""
+
+private const val RESULT_WITH_USAGE =
+    """{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.0012,"usage":{"input_tokens":12,"output_tokens":5}}"""
+
+/** A top-level assistant message whose usage gives 1550 context tokens (1000 + 200 + 300 + 50). */
+private const val ASSISTANT_USAGE =
+    """{"type":"assistant","message":{"id":"msg_u","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1000,"cache_creation_input_tokens":200,"cache_read_input_tokens":300,"output_tokens":50}},"parent_tool_use_id":null}"""
+
+private const val RATE_WARNING =
+    """{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","rateLimitType":"five_hour","resetsAt":1767225600000,"utilization":0.85}}"""
+
+private const val RATE_ALLOWED =
+    """{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","resetsAt":1767225600000,"utilization":0.2}}"""
+
+private const val RATE_REJECTED =
+    """{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":1767225600000,"utilization":1.0}}"""
+
+/** A rate_limit_event of claude 2.1.346 with unifiedWindows: five_hour at 0.05 and seven_day at 0.1 (fractions). */
+private const val RATE_UNIFIED =
+    """{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1797306000,"rateLimitType":"five_hour","overageStatus":"rejected","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.05,"resetsAt":1797306000,"status":"allowed"},"seven_day":{"utilization":0.1,"resetsAt":1797638400,"status":"allowed"}}},"uuid":"u1","session_id":"s"}"""
+
+/** The task_started line of a background task, as claude 2.1.346 prints it. */
+private const val BACKGROUND_TASK_STARTED =
+    """{"type":"system","subtype":"task_started","task_id":"b4dl350fc","run_id":"r1","tool_use_id":"toolu_01VL","description":"Run the background probe","is_backgrounded":true,"task_type":"local_bash","uuid":"u2","session_id":"s"}"""
+
+/** The init line that claude prints when it starts a turn on its own. */
+private const val INIT_LINE =
+    """{"type":"system","subtype":"init","model":"claude-sonnet-4-5","claude_code_version":"2.1.346","session_id":"s"}"""
+
+/** An assistant line of an autonomous turn; the turn has no result yet. */
+private const val AUTONOMOUS_TEXT =
+    """{"type":"assistant","message":{"id":"msg_auto","content":[{"type":"text","text":"Background done."}]},"parent_tool_use_id":null}"""
+
+/** A user line of a saved conversation whose first prompt is "first prompt", the title of the session. */
+private const val USER_PROMPT_LINE = """{"type":"user","message":{"role":"user","content":"first prompt"}}"""
+
+/** An assistant text line of a saved conversation. */
+private const val ASSISTANT_HI_LINE =
+    """{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Hi"}]}}"""
+
+/** A successful result line whose cumulative total_cost_usd is [total]. */
+private fun resultWithCost(total: Double): String =
+    """{"type":"result","subtype":"success","is_error":false,"total_cost_usd":$total}"""
+
+/** A turn that streams one text and ends with a result whose cumulative cost is [total]. */
+private fun turnWithCost(total: Double): TurnScript =
+    TurnScript(listOf(MESSAGE_START, textDelta("ok"), resultWithCost(total)))
+
+private fun textDelta(text: String): String =
+    """{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"$text"}}}"""
+
+/** An assistant message that announces one Bash tool_use with the given id. */
+private fun bashToolUseLine(toolUseId: String): String =
+    """{"type":"assistant","message":{"content":[{"type":"tool_use","id":"$toolUseId","name":"Bash","input":{"command":"ls"}}]}}"""
+
+/** Outcome of a permission request that the user answered with the option [optionId]. */
+private fun selectedOutcome(optionId: String): JsonElement =
+    JsonObject(
+        mapOf(
+            "outcome" to JsonObject(
+                mapOf("outcome" to JsonPrimitive("selected"), "optionId" to JsonPrimitive(optionId)),
+            ),
+        ),
+    )
+
+private fun textTurnLines(text: String): List<String> = listOf(MESSAGE_START, textDelta(text), RESULT_SUCCESS)
+
+/** A turn that streams [text] and ends with a successful result. */
+private fun turn(text: String): TurnScript = TurnScript(textTurnLines(text))
+
+private fun textPrompt(text: String): JsonArray = buildJsonArray {
+    add(
+        buildJsonObject {
+            put("type", "text")
+            put("text", text)
+        },
+    )
+}
+
+private fun List<String>.valueAfter(flag: String): String? {
+    val index = indexOf(flag)
+    return if (index >= 0) getOrNull(index + 1) else null
+}
+
+private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+/** The text of the content of a chunk update, or null. */
+private fun JsonObject.contentText(): String? = (this["content"] as? JsonObject)?.string("text")
+
+/** What the fake claude does after one user line: stdout lines, then an optional exit. */
+private data class TurnScript(val stdout: List<String>, val exit: Pair<Int, List<String>>? = null)
+
+/**
+ * Records every sent update and permission request. Permission requests get the configured
+ * outcome, or stay unanswered while [holdPermissions] is set.
+ */
+private class FakeClient : AcpClient {
+    val updates = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+    val permissionRequests = CopyOnWriteArrayList<JsonObject>()
+
+    /** Account labels sent with sendAuthStatus, in send order. */
+    val authStatuses = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    var permissionOutcome: JsonElement =
+        JsonObject(mapOf("outcome" to JsonObject(mapOf("outcome" to JsonPrimitive("cancelled")))))
+
+    @Volatile
+    var holdPermissions = false
+
+    override fun sendUpdate(sessionId: String, update: JsonObject) {
+        updates.add(sessionId to update)
+    }
+
+    override fun sendAuthStatus(label: String) {
+        authStatuses.add(label)
+    }
+
+    override fun requestPermission(params: JsonObject): CompletableFuture<JsonElement> {
+        permissionRequests.add(params)
+        return if (holdPermissions) {
+            CompletableFuture<JsonElement>()
+        } else {
+            CompletableFuture.completedFuture(permissionOutcome)
+        }
+    }
+
+    /** Text of every agent_message_chunk, in send order. */
+    fun chunks(): List<String> = updates.mapNotNull { (_, update) ->
+        if (update.string("sessionUpdate") == "agent_message_chunk") {
+            (update["content"] as? JsonObject)?.string("text")
+        } else {
+            null
+        }
+    }
+}
+
+/**
+ * Fixed claude path, version, login state and a mutable clock. The config folders in [signedOut] answer DISCONNECTED;
+ * every other config folder answers [auth].
+ */
+private class FakeEnv(
+    private val claudePath: Path?,
+    var version: String? = "2.1.400",
+    var auth: AuthStatus = AuthStatus(AuthState.CONNECTED, "claude.ai", null, null),
+) : BridgeEnvironment {
+    @Volatile
+    var clock: Instant = Instant.parse("2026-01-01T00:00:00Z")
+
+    val authCalls = AtomicInteger(0)
+
+    /** Config folders whose login is not connected. */
+    val signedOut: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    override fun locateClaude(configured: String?): Path? = claudePath
+
+    override fun claudeVersion(claude: Path): String? = version
+
+    override fun authStatus(claude: Path, configDir: String?): AuthStatus {
+        authCalls.incrementAndGet()
+        if (configDir != null && configDir in signedOut) return AuthStatus(AuthState.DISCONNECTED, null, null, null)
+        return auth
+    }
+
+    override fun now(): Instant = clock
+}
+
+/** Records launches and written lines. Each written user line consumes the next scripted turn. */
+private class FakeFactory : ClaudeRunnerFactory {
+    val launches = CopyOnWriteArrayList<ClaudeLaunch>()
+    val runners = CopyOnWriteArrayList<FakeRunner>()
+    val written = CopyOnWriteArrayList<String>()
+
+    /** Control lines written with sendLine; they do not consume a scripted turn. */
+    val controls = CopyOnWriteArrayList<String>()
+
+    /** Released once for every user line written to any fake process. */
+    val writeSignal = Semaphore(0)
+
+    private val turns = ConcurrentLinkedQueue<TurnScript>()
+
+    fun script(vararg scripted: TurnScript) {
+        turns.addAll(scripted.toList())
+    }
+
+    fun nextTurn(): TurnScript? = turns.poll()
+
+    /** Runs once for every process created, after its launch is recorded and before the process starts. */
+    @Volatile
+    var onCreate: (ClaudeLaunch) -> Unit = {}
+
+    override fun create(launch: ClaudeLaunch): ClaudeRunner {
+        launches.add(launch)
+        onCreate(launch)
+        return FakeRunner(this).also { runners.add(it) }
+    }
+}
+
+/** A claude stand-in. Its scripted stdout is replayed on a separate thread. */
+private class FakeRunner(private val factory: FakeFactory) : ClaudeRunner {
+    private val alive = AtomicBoolean(false)
+
+    @Volatile
+    private var lineSink: ((String) -> Unit)? = null
+
+    @Volatile
+    private var exitSink: ((Int, List<String>) -> Unit)? = null
+
+    override fun start(onLine: (String) -> Unit, onExit: (exitCode: Int, stderrTail: List<String>) -> Unit) {
+        lineSink = onLine
+        exitSink = onExit
+        alive.set(true)
+    }
+
+    override fun writeLine(line: String) {
+        check(alive.get()) { "fake claude is not running" }
+        factory.written.add(line)
+        val turn = factory.nextTurn()
+        factory.writeSignal.release()
+        if (turn == null) return
+        Thread {
+            turn.stdout.forEach { lineSink?.invoke(it) }
+            turn.exit?.let { (code, tail) -> finish(code, tail) }
+        }.apply { isDaemon = true }.start()
+    }
+
+    override fun sendLine(line: String): Boolean {
+        if (!alive.get()) return false
+        factory.controls.add(line)
+        return true
+    }
+
+    /** Delivers [lines] as if claude had printed them, without a user line being written. */
+    fun emit(lines: List<String>) {
+        lines.forEach { lineSink?.invoke(it) }
+    }
+
+    override fun stop() {
+        finish(143, emptyList())
+    }
+
+    override val isAlive: Boolean
+        get() = alive.get()
+
+    /** Reports the exit once, and only while the process is alive. */
+    private fun finish(code: Int, tail: List<String>) {
+        if (alive.compareAndSet(true, false)) exitSink?.invoke(code, tail)
+    }
+}

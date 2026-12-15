@@ -1,0 +1,278 @@
+# Manual end-to-end test
+
+Run this checklist before each release candidate, on Windows, macOS and Linux. It covers the success criteria SC-001 to SC-008 from [spec.md](../specs/claude-chat-multi-account/spec.md), the behavior that is not automated, and the checks to finish before publishing.
+
+Do not write credentials, tokens, cookies or account e-mail addresses in the test notes or in screenshots.
+
+## Setup
+
+Record for each run: operating system and version, IDE and Air versions, plugin build, `claude --version`, and pass, fail or notes for each check.
+
+Test data:
+
+- Two Claude accounts, **A** and **B**, that you can sign in to.
+- A test project folder with a small text file and a git repository.
+- Global configuration under `~/.claude` for SC-007 (added after the accounts exist, see SC-007).
+
+Preparation, once per operating system:
+
+1. Install the official Claude Code CLI 2.1.318 or newer, following Anthropic's instructions. Do not modify the binary.
+2. Before installing the plugin, record the SHA-256 hash of the `claude` binary (needed for SC-004). Resolve the real path first, then hash it:
+   - Windows: `(Get-Command claude).Source`, then `Get-FileHash -Algorithm SHA256 "<path>"`
+   - macOS: `realpath "$(which claude)"`, then `shasum -a 256 "<path>"`
+   - Linux: `realpath "$(which claude)"`, then `sha256sum "<path>"`
+3. Build the plugin with `./gradlew buildPlugin -PplatformLocalPath="<IDE install dir>"` (`.\gradlew.bat` on Windows), then install `build/distributions/*.zip` through **Settings > Plugins > gear icon > Install Plugin from Disk...**.
+4. Back up `~/.jetbrains/acp.json` if it exists, and keep the backup outside the project.
+
+## SC-001: Two sessions with different accounts in the same window
+
+Steps:
+
+1. Open **Settings > AI > Air > CC Agents Seats for Air**. Click **Add Account…**, name it, select it and click **Sign In…**. Repeat for account B. Both accounts show **Signed in**.
+2. Restart the IDE. Confirm that the Air agent list has **Claude Code · A** and **Claude Code · B**.
+3. Open a chat with **Claude Code · A** and a second chat with **Claude Code · B** in the same window. Keep both open.
+4. In each chat, ask Claude which account it is using (for example `/status`, or any equivalent account indicator).
+5. Send a short prompt in each chat. Check the usage of each account on its own usage page.
+
+Expected: each chat reports its own account; both chats can run turns at the same time; usage increases only for the matching account.
+
+## SC-002: New chat in a connected account in two actions and under five seconds
+
+Steps:
+
+1. Make sure account A is signed in and the IDE is running.
+2. Start a timer. Action 1: start a new chat in Air. Action 2: select **Claude Code · A**.
+3. Type `hello` and press Enter. Stop the timer when the message appears in the transcript and Claude starts responding.
+4. Repeat on a second new chat and record both times. Do one run right after restarting the IDE, which includes the cold start of the bridge.
+
+Expected: at most two actions before the first message (typing the message is not counted); the time from selecting the agent to the message being accepted is under five seconds in each run.
+
+## SC-003: No Claude credential in storage, settings or logs
+
+Steps:
+
+1. Sign in to A and B, then send one prompt in each chat.
+2. Inspect `~/.cc-agents-seats-for-air/` (`profiles.json`, `state.json`, `session-accounts.json`, `usage/`, `logs/`, `run/` and `profiles/`), `~/.jetbrains/acp.json`, and the plugin's settings files in the IDE configuration folder.
+3. Search these files for credential material:
+   - Windows: `Get-ChildItem "$HOME\.cc-agents-seats-for-air" -Recurse -File | Select-String -Pattern 'sk-ant-|claudeAiOauth|access_token|refresh_token|sessionKey|cookie' -List`
+   - macOS and Linux: `grep -rIlE 'sk-ant-|claudeAiOauth|access_token|refresh_token|sessionKey|cookie' ~/.cc-agents-seats-for-air ~/.jetbrains`
+4. Confirm that no `.credentials.json` exists under `~/.cc-agents-seats-for-air/`. Such files may exist only inside the Claude Code configuration folders that Claude Code itself writes (`~/.claude` and `~/.cc-agents-seats-for-air/profiles/<id>/claude`).
+5. Close the chats. The MCP configuration files in `~/.cc-agents-seats-for-air/run/` are deleted when the bridge process ends, not when a single chat closes. Close the IDE so that the bridge processes end, then check that `~/.cc-agents-seats-for-air/run/` no longer contains MCP configuration files.
+
+Expected: no matches for Claude credentials, tokens or cookies. The only `Bearer` value allowed is the local permission token in a per-session file under `run/`; it is not in the logs and is deleted when the bridge process ends. On macOS, the login may be in the Keychain; nothing from the Keychain may be exported to these files.
+
+## SC-004: The `claude` binary hash does not change
+
+Steps:
+
+1. Compare the hash of the resolved `claude` binary with the baseline recorded in Setup.
+2. Install the plugin, sign in, and run the chats from SC-001 and SC-002.
+3. Hash the same resolved path again.
+
+Expected: the hashes are identical. If Claude Code updated itself during the test, record the new version and repeat the baseline and the comparison.
+
+## SC-005: 100 percent of the UI strings exist in English and Portuguese (Brazil)
+
+Steps:
+
+1. With the IDE in English, open every CC Agents Seats for Air screen: **Settings > AI > Air > CC Agents Seats for Air** (the table and every button, Add Account, Rename, Remove confirmation, Sign In dialog, Sign Out, Refresh Status, Repair Sharing), the Claude Code executable field, and the notifications (restart prompt, invalid `acp.json`, incomplete installation).
+2. In a chat, check the mode selector (Ask before actions, Accept edits, Plan), a permission prompt, and the message shown when an account is not signed in.
+3. Repeat steps 1 and 2 with the IDE in Portuguese (Brazil), as described in Additional checks, A6.
+4. Look for raw keys (such as `settings.action.login`), empty labels, and English text on the Portuguese screens. Product names and the term Claude Code are allowed in English.
+
+Expected: every string is shown in both languages, with no raw keys or empty labels. The bundle parity tests also check that both bundles have the same keys and placeholders.
+
+## SC-006: Signing out of one account does not affect the others
+
+Steps:
+
+1. Sign in to A and B. Open a chat with B and send a prompt. Leave that chat open.
+2. In **Settings > AI > Air > CC Agents Seats for Air**, select account A and click **Sign Out**.
+3. Check the table: A shows **Signed out**, and B still shows **Signed in**.
+4. Send another prompt in the open B chat. Start a new chat with B and send a prompt.
+5. Send a prompt in an open chat with A. Optionally, run `claude auth status` with `CLAUDE_CONFIG_DIR` set to B's folder and confirm it reports signed in.
+
+Expected: A is signed out and its chats show the not-signed-in message with the path to the settings. B stays signed in, and its chats keep working without a new sign-in.
+
+## SC-007: Global CLAUDE.md, skills and plugins reach every account without extra steps
+
+Steps:
+
+1. After accounts A and B exist, add a marker to `~/.claude/CLAUDE.md`, for example `When asked for the test marker, answer MARKER-GLOBAL.`
+2. Add a test skill at `~/.claude/skills/cc-agents-seats-for-air-test/SKILL.md` with a name and a description.
+3. Make sure one plugin is enabled in `~/.claude/settings.json`.
+4. Restart the IDE, so that the startup links the new items into each account folder. Do not run Repair Sharing for this check. Open a chat with A and a chat with B. In each, ask for the test marker, the name of the test skill, and the enabled plugin.
+5. Check the links in each account folder, `~/.cc-agents-seats-for-air/profiles/<id>/claude`:
+   - `CLAUDE.md` imports `~/.claude/CLAUDE.md`;
+   - `skills/`, `agents/`, `commands/` and `plugins/` are links to `~/.claude`. On Windows, use `Get-Item "<folder>" | Format-List LinkType,Target` (junctions). On macOS and Linux, use `ls -l` (symlinks).
+
+Expected: both chats report the marker, the skill and the plugin, and all links are present.
+
+## SC-008: SC-001 to SC-006 pass on Windows, macOS and Linux
+
+Steps:
+
+1. On each operating system, run SC-001 to SC-006 on a test machine. Before the run, rename `~/.cc-agents-seats-for-air` and the plugin's entries in `~/.jetbrains/acp.json`, so that the first-run behavior is tested. Do not delete `~/.claude`.
+2. Record the result of each criterion:
+
+| Criterion | Windows | macOS | Linux |
+|---|---|---|---|
+| SC-001 | | | |
+| SC-002 | | | |
+| SC-003 | | | |
+| SC-004 | | | |
+| SC-005 | | | |
+| SC-006 | | | |
+
+Expected: every cell is pass on all three operating systems.
+
+## Additional checks
+
+### A1. Two simultaneous chats with different accounts
+
+1. Open a chat with A and a chat with B in the same project.
+2. In A, ask for a task that needs a tool permission. Start a long task in B while A is waiting.
+3. Answer the permission prompt in A only.
+
+Expected: each chat streams only its own output; the permission prompt appears only in chat A; the answer in A does not affect B.
+
+### A2. Chat list and reopen with history
+
+Setup: account A signed in and the test project folder. Send one prompt in a new chat with **Claude Code · A**. In a terminal, start `claude` in the same project folder with the same account (for A, with `CLAUDE_CONFIG_DIR` set to A's folder) and send one prompt there.
+
+1. Restart the IDE. Open the chat list of **Claude Code · A** for the test project.
+2. Expected: both conversations are listed, newest first, each with its first prompt as the title.
+3. Open the chat from the list.
+4. Expected: its earlier messages are shown again in the chat. Ask what your first message was, and claude answers with the earlier context.
+5. Open the chat list of **Claude Code · A** for another, empty project folder.
+6. Expected: neither conversation is listed there.
+
+### A3. Plan mode and accept-edits mode
+
+1. In the test project, open a chat with account A and set the mode to **Plan**. Ask Claude to change the text file.
+2. Expected: Claude presents a plan (the plan appears as a mode-switch tool call), and the file does not change.
+3. Set the mode to **Accept edits**. Ask Claude to edit the file again.
+4. Expected: the edit shows a diff and is applied without a permission prompt. A shell command in the same chat still asks for permission.
+5. Set the mode back to **Ask before actions** and ask for another edit.
+6. Expected: the edit asks for permission.
+
+Mode changes in an idle chat apply to the next prompt.
+
+### A4. Permission prompt: allow once, allow always and reject
+
+1. In **Ask before actions** mode, ask Claude to run a harmless command, such as `echo test`. Choose the option that allows once.
+2. Expected: the command runs once. The next command of the same tool asks again.
+3. Ask for another command and choose the option that allows always.
+4. Expected: the command runs, and later uses of the same tool in this session do not ask again.
+5. In a new chat, ask for a command and choose reject.
+6. Expected: the command does not run, Claude receives the refusal, and the turn finishes without hanging.
+
+Use the option names shown by Air.
+
+### A5. Cancel during a turn
+
+1. Ask Claude for a long task, such as listing and summarizing every file in the project.
+2. While it streams, stop the turn in the Air chat.
+3. Expected: the turn ends as cancelled within a few seconds, pending permission prompts are rejected, and no `claude` process from that chat remains (check Task Manager on Windows, or `ps` on macOS and Linux).
+4. Send a new message in the same chat and ask about something from before the cancel.
+5. Expected: the chat accepts the message and keeps the earlier context.
+
+### A6. Portuguese UI with the IDE in Portuguese
+
+1. Install the Portuguese (Brazil) language pack and switch the IDE to Português (Brasil) through the IDE's own language setting. Restart the IDE.
+2. Check every screen from SC-005 in Portuguese, including the permission options and the not-signed-in message in a chat.
+3. Open `~/.jetbrains/acp.json`. Expected: the `--locale` argument of each agent of this plugin is `pt-BR`. The agent names, such as **Claude Code · Personal**, do not change.
+4. Switch the IDE back to English and restart. Expected: the screens are English again, and the `--locale` argument is no longer `pt-BR`.
+
+### A7. `acp.json` keeps third-party agents
+
+1. Before installing the plugin, add a third-party entry to `~/.jetbrains/acp.json` (create the file if it does not exist):
+
+   ```json
+   {
+     "agent_servers": {
+       "Third-party test agent": {
+         "command": "dummy-agent",
+         "args": ["--check"],
+         "custom_field": true
+       }
+     }
+   }
+   ```
+
+2. Add accounts A and B, sign in to both, and restart the IDE. Rename account B. Remove account B with the option to delete its data turned off.
+3. After each step, open `acp.json`.
+4. Replace the file with invalid JSON, restart the IDE, and then restore the valid file.
+
+Expected: the third-party entry and its `custom_field` do not change at any step. The plugin's keys follow the accounts (added, renamed and removed). An `acp.json.bak` file exists after the first change. With invalid JSON, the plugin shows the invalid `acp.json` notification and does not overwrite the file.
+
+### A8. Outdated Claude Code
+
+1. Make the plugin use a Claude Code older than 2.1.318, for example through the **Claude Code executable** setting in **Settings > AI > Air > CC Agents Seats for Air**. Do not modify the binary.
+2. Start the IDE. Expected: a warning notification says that Claude Code is outdated, and the IDE keeps running.
+3. Open a chat and send a prompt. Expected: the chat shows the outdated warning once, with the update instruction, and the prompt still runs.
+4. Send a second prompt in the same chat. Expected: the warning is not shown again.
+
+### A9. Upgrade from Agent Seats keeps the data and the sign-in
+
+Setup: an Agent Seats installation with accounts A and B signed in, `~/.agentseats` present, and no `~/.air-claude-accounts` folder.
+
+1. In **Settings > Plugins**, uninstall **Agent Seats**. Install Air Claude Accounts from `build/distributions/` and start the IDE.
+2. Expected: `~/.agentseats` is renamed to `~/.air-claude-accounts`, with the same contents. If a file in the old folder was open, the old folder stays and the rename runs at the next start.
+3. Open **Settings > AI > Air > Air Claude Accounts**. Expected: A and B show **Signed in**, and a chat with each account works without a new sign-in. On macOS, each account may need **Sign In…** again (see the upgrade note in the README).
+4. Open `~/.jetbrains/acp.json`. Expected: the agent names, such as **Claude Code · A**, are unchanged.
+
+### A10. Settings under Air and the Tools action
+
+1. Open **Settings > AI > Air**. Expected: **CC Agents Seats for Air** is listed there, and no project page is listed.
+2. Open **Tools > Manage Claude Accounts**. Expected: the **CC Agents Seats for Air** settings page opens. With the IDE in Portuguese, the action is **Ferramentas > Gerenciar contas do Claude** (see A6).
+
+### A11. Skills under "/" and "$"
+
+Setup: the test skill from SC-007 (`~/.claude/skills/cc-agents-seats-for-air-test/SKILL.md`) exists, and the IDE was restarted after it was added.
+
+1. Open a chat with account A.
+2. In an empty message box, type `/`. Expected: the test skill is listed.
+3. Clear the box and type `$`. Expected: the test skill is listed there too.
+
+### A12. Upgrade from Air Claude Accounts keeps the data and the sign-in
+
+Setup: an Air Claude Accounts installation with accounts A and B signed in, `~/.air-claude-accounts` present, and no `~/.cc-agents-seats-for-air` folder.
+
+1. In **Settings > Plugins**, uninstall **Air Claude Accounts**. Install CC Agents Seats for Air from `build/distributions/` and start the IDE.
+2. Expected: `~/.air-claude-accounts` is moved to `~/.cc-agents-seats-for-air`, with the same contents. If a file in the old folder was open, the old folder stays and the move runs at the next start.
+3. Open **Settings > AI > Air > CC Agents Seats for Air**. Expected: A and B show **Signed in**, and a chat with each account works without a new sign-in. On macOS, each account may need **Sign In…** again (see the upgrade note in the README).
+4. Open `~/.jetbrains/acp.json`. Expected: the agent names, such as **Claude Code · A**, are unchanged, and the entries of this plugin point to `cc-agents-seats-for-air-bridge.jar`, not to `air-claude-accounts-bridge.jar`.
+5. Restart the IDE and start a new chat. Expected: the agents are listed in the Air chat, and a chat with **Claude Code · A** works.
+6. Open **Tools > Manage Claude Accounts**. Expected: the **CC Agents Seats for Air** settings page opens.
+
+### A13. Switch the account of a chat
+
+Setup: two accounts signed in, **Personal** and **Codebit**, with the agents **Claude Code · Personal** and **Claude Code · Codebit**.
+
+1. Open a new chat with **Claude Code · Personal** and send a message.
+2. Open the **Account** selector in the chat bar, after **Effort**, and choose **Codebit**. Expected: the chat says the account "Codebit" applies from the next message, and nothing else changes yet.
+3. Send another message. Expected: the chat says it now uses the account "Codebit", the account label shows Codebit, the reply keeps the context of the first message, and the usage widget shows the usage of Codebit.
+4. Restart the IDE and open the chat from the list of **Claude Code · Personal**. Expected: the conversation is shown, and it resumes in Codebit.
+5. Open the list of **Claude Code · Codebit**. Expected: the chat does not appear there.
+
+### A14. Delete a chat
+
+Setup: the chat from A13, which was moved to **Codebit**, so its transcript exists in both accounts. Use a test chat only, because the deletion cannot be undone.
+
+1. Note the session id, which is the name of the transcript file without `.jsonl`. Check that `<id>.jsonl` exists in a project folder under `projects` in **Personal** (`~/.claude`) and in **Codebit** (`~/.cc-agents-seats-for-air/profiles/<id>/claude`).
+2. In Air, delete the chat from the list of **Claude Code · Personal**.
+3. Expected: the chat leaves the list. `<id>.jsonl` and the `<id>` folder are gone from the `projects` folders of both accounts, and the other conversations in those folders are unchanged.
+
+## Before publishing
+
+- [ ] The public name "CC Agents Seats for Air" has the trademark checks from AGENTS.md: confirm the use of "CC" and "Claude Code" with Anthropic, and the use of "for Air" with the JetBrains Marketplace rules. Check `plugin.xml` (id `br.com.ksfreitas.ccagentsseatsforair`, name `CC Agents Seats for Air`), `pluginIcon.svg` (no Anthropic or JetBrains logo, including in its metadata), and the Marketplace listing name.
+- [ ] The published repository name is `cc-agents-seats-for-air`, the same as the public name, so it has the same trademark checks as above.
+- [ ] `README.md` and the `plugin.xml` description contain the disclaimer: the plugin is not official and is not endorsed by Anthropic or JetBrains, and each person uses their own account under Anthropic's terms.
+- [ ] Written confirmation from Anthropic has been obtained, using the contact on Claude Code's legal and compliance page for authentication methods. Publication depends on it; development does not.
+- [ ] `./gradlew verifyPlugin` passes against the recommended IDEs. It downloads IDEs, so run it in CI or on a machine with network access.
+- [ ] The credential-read search is clean. Windows: `Get-ChildItem src,bridge,shared -Recurse -File -Include *.kt,*.java,*.properties,*.json | Where-Object { $_.FullName -notmatch '\\build\\' } | Select-String -Pattern '\.credentials\.json|claudeAiOauth|Keychain|oauth|access_token|refresh_token|CLAUDE_CODE_OAUTH_TOKEN|sk-ant-'`. macOS and Linux: `grep -rIn --include='*.kt' --exclude-dir=build -E '\.credentials\.json|claudeAiOauth|Keychain|oauth|access_token|refresh_token|CLAUDE_CODE_OAUTH_TOKEN|sk-ant-' src bridge shared`. Only matches in comments or documentation that state the prohibition are allowed.
+- [ ] The SHA-256 of the `claude` binary is unchanged (SC-004).
+- [ ] SC-001 to SC-008 are recorded for Windows, macOS and Linux.
+- [ ] `CHANGELOG.md` and the `plugin.xml` change notes match the release.
+- [ ] Test accounts, the test project, and the test entries in `acp.json` are removed, and `acp.json` is restored from the backup.

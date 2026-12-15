@@ -1,0 +1,548 @@
+package br.com.ksfreitas.ccagentsseatsforair.settings
+
+import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
+import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
+import br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconPatch
+import br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconSetting
+import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
+import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
+import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
+import br.com.ksfreitas.ccagentsseatsforair.shared.CorruptJsonException
+import br.com.ksfreitas.ccagentsseatsforair.shared.NameError
+import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
+import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
+import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileValidationException
+import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
+import com.intellij.icons.AllIcons
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.options.BoundConfigurable
+import com.intellij.openapi.project.DumbAwareAction
+import com.intellij.openapi.ui.DialogPanel
+import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.InputValidatorEx
+import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.ui.ToolbarDecorator
+import com.intellij.ui.components.JBCheckBox
+import com.intellij.ui.components.JBLabel
+import com.intellij.ui.dsl.builder.Align
+import com.intellij.ui.dsl.builder.AlignX
+import com.intellij.ui.dsl.builder.bindSelected
+import com.intellij.ui.dsl.builder.bindText
+import com.intellij.ui.dsl.builder.panel
+import com.intellij.ui.table.JBTable
+import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.util.ui.ColumnInfo
+import com.intellij.util.ui.ListTableModel
+import java.awt.Component
+import java.nio.file.Path
+import javax.swing.Icon
+import javax.swing.JComponent
+import javax.swing.ListSelectionModel
+
+/**
+ * Settings > Tools > CC Agents Seats for Air: the Claude accounts (add, rename, remove, sign in, sign out,
+ * refresh, repair sharing), the claude executable path and the IDE MCP option.
+ *
+ * Account actions take effect at once. The executable path and the MCP option are saved with Apply. Service, process and locator calls run on pooled threads; the UI
+ * is updated on the EDT.
+ */
+class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBundle.message("settings.displayName")) {
+    /** One row of the accounts table; [state] and [method] are filled after the status check. */
+    data class Row(val profile: Profile, var state: String, var method: String)
+
+    private val nameColumn = object : ColumnInfo<Row, String>(CcAgentsSeatsForAirBundle.message("settings.column.name")) {
+        override fun valueOf(item: Row): String = item.profile.name
+    }
+
+    private val stateColumn = object : ColumnInfo<Row, String>(CcAgentsSeatsForAirBundle.message("settings.column.state")) {
+        override fun valueOf(item: Row): String = item.state
+    }
+
+    private val methodColumn = object : ColumnInfo<Row, String>(CcAgentsSeatsForAirBundle.message("settings.column.method")) {
+        override fun valueOf(item: Row): String = item.method
+    }
+
+    private val tableModel = ListTableModel<Row>(nameColumn, stateColumn, methodColumn)
+    private val table = JBTable(tableModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION) }
+
+    /** Profiles of the last load; used by the name check. */
+    private var profiles: List<Profile> = emptyList()
+
+    private val claudeField = TextFieldWithBrowseButton().apply {
+        addBrowseFolderListener(
+            null,
+            FileChooserDescriptorFactory.singleFile().withTitle(CcAgentsSeatsForAirBundle.message("settings.claudePath.label")),
+        )
+    }
+
+    /** Result of the last check of the claude path field, shown under the field. */
+    private val claudeInfo = JBLabel()
+
+    // Values bound to the page controls. They change only on reset (taken from profiles.json) and
+    // on apply (taken from the controls); the saved* fields hold what profiles.json has.
+    private var claudePathText = ""
+    private var useIdeMcpValue = true
+    private var savedClaudePath = ""
+    private var savedUseIdeMcp = true
+
+    /** Claude icon setting as of the last reset or apply; a change from on to off needs an IDE restart. */
+    private var claudeIconWasOn = false
+
+    /**
+     * Counts the reloads. A reload, or a status check queued by an older reload, that finds a newer
+     * one started is dropped.
+     */
+    @Volatile
+    private var reloadGeneration = 0
+
+    /** Runs the sign-in status checks, at most 4 at a time, so repeated reloads do not stack processes. */
+    private val statusExecutor = AppExecutorUtil.createBoundedApplicationPoolExecutor("CC Agents Seats for Air status", 4)
+
+    private lateinit var dialogPanel: DialogPanel
+
+    /** Builds the page. The accounts and the bound values are filled by [reset]. */
+    override fun createPanel(): DialogPanel {
+        val decorator = ToolbarDecorator.createDecorator(table)
+            .setAddAction { addAccount() }
+            .setAddActionName(CcAgentsSeatsForAirBundle.message("settings.action.add"))
+            .setEditAction { renameAccount() }
+            .setEditActionName(CcAgentsSeatsForAirBundle.message("settings.action.rename"))
+            .setRemoveAction { removeAccount() }
+            .setRemoveActionName(CcAgentsSeatsForAirBundle.message("settings.action.remove"))
+            .disableUpDownActions()
+            .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.login"), AllIcons.Actions.Execute) { signIn() })
+            .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.logout"), AllIcons.Actions.Exit) { signOut() })
+            .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.refresh"), AllIcons.Actions.Refresh) { reload(bindValues = false) })
+            .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.repair"), AllIcons.Actions.Checked) { repairSharing() })
+
+        dialogPanel = panel {
+            group(CcAgentsSeatsForAirBundle.message("settings.profiles.title")) {
+                row { cell(decorator.createPanel()).align(Align.FILL) }.resizableRow()
+            }
+            row(CcAgentsSeatsForAirBundle.message("settings.claudePath.label")) {
+                cell(claudeField)
+                    .align(AlignX.FILL)
+                    .bindText({ claudePathText }, { claudePathText = it })
+                button(CcAgentsSeatsForAirBundle.message("settings.claudePath.detect")) { detectClaude() }
+            }
+            row { cell(claudeInfo) }
+            row {
+                checkBox(CcAgentsSeatsForAirBundle.message("settings.useIdeMcp"))
+                    .comment(CcAgentsSeatsForAirBundle.message("settings.useIdeMcp.comment"))
+                    .bindSelected({ useIdeMcpValue }, { useIdeMcpValue = it })
+            }
+            row {
+                checkBox(CcAgentsSeatsForAirBundle.message("settings.claudeIcon"))
+                    .bindSelected(ClaudeIconSetting::enabled)
+                    .comment(CcAgentsSeatsForAirBundle.message("settings.claudeIcon.comment"))
+            }
+            onApply { applyClaudeIcon() }
+        }
+        return dialogPanel
+    }
+
+    /** Reloads the bound values and the accounts; the framework calls this when the page opens. */
+    override fun reset() {
+        super.reset()
+        claudeIconWasOn = ClaudeIconSetting.enabled
+        reload(bindValues = true)
+    }
+
+    /**
+     * Applies the Claude icon when it is on. Turning it off does not remove the patch from the running
+     * IDE, so the user is told to restart. The notice is shown only on the change from on to off.
+     */
+    private fun applyClaudeIcon() {
+        val enabled = ClaudeIconSetting.enabled
+        if (enabled) {
+            ClaudeIconPatch.apply()
+        } else if (claudeIconWasOn) {
+            ApplicationManager.getApplication().invokeLater(Runnable {
+                Messages.showInfoMessage(
+                    CcAgentsSeatsForAirBundle.message("settings.claudeIcon.restart"),
+                    CcAgentsSeatsForAirBundle.message("settings.displayName"),
+                )
+            }, ModalityState.any())
+        }
+        claudeIconWasOn = enabled
+    }
+
+    /** Makes the status checks still queued skip their work when the page is closed. */
+    override fun disposeUIResources() {
+        ++reloadGeneration
+        super.disposeUIResources()
+    }
+
+    /**
+     * The DSL bindings compare the controls with the bound values, so the base check covers the
+     * executable path and the MCP option.
+     */
+    override fun isModified(): Boolean = super.isModified()
+
+    /**
+     * Saves the changed executable path and MCP option. Each changed save has its own runCatching,
+     * all on one pooled thread task, so the writes keep their order. The saved* fields move on the
+     * EDT only for the saves that succeeded; a failed save is reported.
+     */
+    override fun apply() {
+        super.apply()
+        val path = claudePathText.trim()
+        val mcp = useIdeMcpValue
+        val pathChanged = path != savedClaudePath
+        val mcpChanged = mcp != savedUseIdeMcp
+        if (!pathChanged && !mcpChanged) return
+
+        val app = ApplicationManager.getApplication()
+        app.executeOnPooledThread(Runnable {
+            val service = ProfileService.getInstance()
+            val failures = mutableListOf<String>()
+            val pathSaved = pathChanged && runSave(failures) { service.setClaudePath(path.takeIf { it.isNotEmpty() }) }
+            val mcpSaved = mcpChanged && runSave(failures) { service.setUseIdeMcp(mcp) }
+            app.invokeLater(Runnable {
+                if (pathSaved) savedClaudePath = path
+                if (mcpSaved) savedUseIdeMcp = mcp
+                if (failures.isNotEmpty()) {
+                    Messages.showErrorDialog(
+                        CcAgentsSeatsForAirBundle.message("settings.saveFailed", failures.joinToString("; ")),
+                        CcAgentsSeatsForAirBundle.message("settings.displayName"),
+                    )
+                }
+            }, ModalityState.any())
+        })
+        if (pathChanged) refreshClaudeInfo()
+    }
+
+    /**
+     * Runs one save on the pooled thread. Returns true when it succeeded; a failure is logged and
+     * its reason is added to [failures].
+     */
+    private fun runSave(failures: MutableList<String>, write: () -> Unit): Boolean =
+        runCatching(write)
+            .onFailure { error ->
+                thisLogger().warn("Could not save the CC Agents Seats for Air settings: ${error.javaClass.simpleName}")
+                failures.add(error.message ?: error.javaClass.simpleName)
+            }
+            .isSuccess
+
+    /** Adds an account after asking for its name. */
+    private fun addAccount() {
+        val title = CcAgentsSeatsForAirBundle.message("settings.add.title")
+        val name = askName(title, "", null) ?: return
+        runProfileChange(title) { it.add(name).second.notShared }
+    }
+
+    /** Renames the selected account after asking for its new name. */
+    private fun renameAccount() {
+        val profile = selectedRow()?.profile ?: return
+        val title = CcAgentsSeatsForAirBundle.message("settings.rename.title")
+        val name = askName(title, profile.name, profile.id) ?: return
+        runProfileChange(title) {
+            it.rename(profile.id, name)
+            emptyList()
+        }
+    }
+
+    /** Removes the selected account. The default account cannot be removed. */
+    private fun removeAccount() {
+        val profile = selectedRow()?.profile ?: return
+        if (profile.isDefault) {
+            Messages.showInfoMessage(
+                CcAgentsSeatsForAirBundle.message("settings.remove.defaultNotAllowed"),
+                CcAgentsSeatsForAirBundle.message("settings.remove.title"),
+            )
+            return
+        }
+        val dialog = RemoveAccountDialog(dialogPanel, profile.name)
+        if (!dialog.showAndGet()) return
+        val deleteData = dialog.deleteData
+        runProfileChange(CcAgentsSeatsForAirBundle.message("settings.remove.title")) {
+            it.remove(profile.id, deleteData)
+            emptyList()
+        }
+    }
+
+    /** Opens the sign-in dialog for the selected account. claude is located off the EDT. */
+    private fun signIn() {
+        val profile = selectedRow()?.profile ?: return
+        val title = CcAgentsSeatsForAirBundle.message("settings.action.login")
+        val app = ApplicationManager.getApplication()
+        app.executeOnPooledThread(Runnable {
+            val claude = ClaudeCli.locate()
+            app.invokeLater(Runnable {
+                if (claude == null) {
+                    Messages.showErrorDialog(CcAgentsSeatsForAirBundle.message("settings.claudePath.notFound"), title)
+                    return@Runnable
+                }
+                LoginDialog(null, claude, profile).show()
+                reload(bindValues = false)
+            }, ModalityState.any())
+        })
+    }
+
+    /**
+     * Signs the selected account out. claude runs off the EDT. A failure, including an exception
+     * from the sign-out call, is shown as an error; the accounts reload in every case.
+     */
+    private fun signOut() {
+        val profile = selectedRow()?.profile ?: return
+        val title = CcAgentsSeatsForAirBundle.message("settings.action.logout")
+        val app = ApplicationManager.getApplication()
+        app.executeOnPooledThread(Runnable {
+            val claude = ClaudeCli.locate()
+            val failure: String? = try {
+                val exitCode = claude?.let { ClaudeCli.logout(it, profile) }?.exitCode
+                if (exitCode != null && exitCode != 0) CcAgentsSeatsForAirBundle.message("logout.failed", exitCode) else null
+            } catch (e: Exception) {
+                thisLogger().warn("CC Agents Seats for Air sign-out failed: ${e.javaClass.simpleName}")
+                CcAgentsSeatsForAirBundle.message("logout.failed", -1)
+            }
+            app.invokeLater(Runnable {
+                when {
+                    claude == null -> Messages.showErrorDialog(CcAgentsSeatsForAirBundle.message("settings.claudePath.notFound"), title)
+                    failure != null -> Messages.showErrorDialog(failure, title)
+                }
+                reload(bindValues = false)
+            }, ModalityState.any())
+        })
+    }
+
+    /**
+     * Re-applies the shared links and reports the items that still are not shared. A corrupt
+     * profiles.json is shown as an error instead.
+     */
+    private fun repairSharing() {
+        val app = ApplicationManager.getApplication()
+        app.executeOnPooledThread(Runnable {
+            val notShared = try {
+                ProfileService.getInstance().repairSharing()
+            } catch (e: CorruptJsonException) {
+                app.invokeLater(Runnable {
+                    Messages.showErrorDialog(
+                        CcAgentsSeatsForAirBundle.message("profiles.corrupt", e.path.toString()),
+                        CcAgentsSeatsForAirBundle.message("settings.action.repair"),
+                    )
+                }, ModalityState.any())
+                return@Runnable
+            }
+            val lines = notShared.values
+                .filter { it.isNotEmpty() }
+                .map { items -> CcAgentsSeatsForAirBundle.message("settings.notShared", items.joinToString(", ")) }
+            app.invokeLater(Runnable {
+                val message = if (lines.isEmpty()) {
+                    CcAgentsSeatsForAirBundle.message("settings.sharing.ok")
+                } else {
+                    lines.joinToString("\n")
+                }
+                Messages.showInfoMessage(message, CcAgentsSeatsForAirBundle.message("settings.action.repair"))
+                reload(bindValues = false)
+            }, ModalityState.any())
+        })
+    }
+
+    /** Fills the path field with the claude found by automatic detection. The search runs off the EDT. */
+    private fun detectClaude() {
+        val app = ApplicationManager.getApplication()
+        app.executeOnPooledThread(Runnable {
+            val located = ClaudeLocator.locate(null)?.toString() ?: ""
+            app.invokeLater(Runnable {
+                claudeField.text = located
+                refreshClaudeInfo()
+            }, ModalityState.any())
+        })
+    }
+
+    /**
+     * Runs a profile change on a pooled thread, then reloads the accounts on the EDT. [work] returns
+     * the items that could not be shared (empty when none). A rejected name and a corrupt
+     * profiles.json are shown as their messages, any other failure as its message; the reload runs
+     * in every case. Items that could not be shared are shown as a warning.
+     */
+    private fun runProfileChange(errorTitle: String, work: (ProfileService) -> List<String>) {
+        val app = ApplicationManager.getApplication()
+        app.executeOnPooledThread(Runnable {
+            var error: String? = null
+            var notShared: List<String> = emptyList()
+            try {
+                notShared = work(ProfileService.getInstance())
+            } catch (e: ProfileValidationException) {
+                error = nameErrorText(e.error)
+            } catch (e: CorruptJsonException) {
+                error = CcAgentsSeatsForAirBundle.message("profiles.corrupt", e.path.toString())
+            } catch (e: Exception) {
+                thisLogger().warn("CC Agents Seats for Air account change failed: ${e.javaClass.simpleName}")
+                error = e.message ?: e.javaClass.simpleName
+            }
+            app.invokeLater(Runnable {
+                error?.let { Messages.showErrorDialog(it, errorTitle) }
+                if (notShared.isNotEmpty()) {
+                    Messages.showWarningDialog(
+                        CcAgentsSeatsForAirBundle.message("settings.notShared", notShared.joinToString(", ")),
+                        errorTitle,
+                    )
+                }
+                reload(bindValues = false)
+            }, ModalityState.any())
+        })
+    }
+
+    /**
+     * Reloads the accounts and their status. The list is shown at once with the "checking" state,
+     * then each status is checked on the bounded [statusExecutor] and its row is replaced as it
+     * arrives. A corrupt profiles.json is shown as an error and stops the reload. With [bindValues]
+     * the bound values are also taken from profiles.json (page open and reset); otherwise unsaved
+     * edits are kept.
+     */
+    private fun reload(bindValues: Boolean) {
+        val generation = ++reloadGeneration
+        val app = ApplicationManager.getApplication()
+        app.executeOnPooledThread(Runnable {
+            val config = try {
+                ProfileService.getInstance().load()
+            } catch (e: CorruptJsonException) {
+                app.invokeLater(Runnable {
+                    Messages.showErrorDialog(
+                        CcAgentsSeatsForAirBundle.message("profiles.corrupt", e.path.toString()),
+                        CcAgentsSeatsForAirBundle.message("settings.displayName"),
+                    )
+                }, ModalityState.any())
+                return@Runnable
+            }
+            app.invokeLater(Runnable {
+                if (generation == reloadGeneration) showChecking(config, bindValues)
+            }, ModalityState.any())
+
+            // claude is located once per reload, before the status checks are queued.
+            val claude = ClaudeCli.locate()
+            for (profile in config.profiles) {
+                statusExecutor.execute(Runnable {
+                    if (generation != reloadGeneration) return@Runnable
+                    val status = claude?.let { ClaudeCli.status(it, profile) }
+                    val row = Row(profile, stateText(status?.state), status?.authMethod ?: "")
+                    app.invokeLater(Runnable {
+                        if (generation == reloadGeneration) replaceRow(row)
+                    }, ModalityState.any())
+                })
+            }
+        })
+    }
+
+    /** EDT: replaces the row of the same profile id in the table; the rows of the other profiles are kept. */
+    private fun replaceRow(row: Row) {
+        val index = tableModel.items.indexOfFirst { it.profile.id == row.profile.id }
+        if (index >= 0) tableModel.setItem(index, row)
+    }
+
+    /** EDT: shows the profile list in the table and takes the bound values when asked. */
+    private fun showChecking(config: ProfilesConfig, bindValues: Boolean) {
+        if (bindValues) {
+            claudePathText = config.claudePath.orEmpty()
+            useIdeMcpValue = config.useIdeMcp
+            savedClaudePath = claudePathText
+            savedUseIdeMcp = useIdeMcpValue
+        }
+        profiles = config.profiles
+        tableModel.items = config.profiles.map { Row(it, CcAgentsSeatsForAirBundle.message("settings.state.checking"), "") }
+        if (bindValues) {
+            if (::dialogPanel.isInitialized) dialogPanel.reset()
+            refreshClaudeInfo()
+        }
+    }
+
+    /** Refreshes the line under the path field from the path typed there. The check runs off the EDT. */
+    private fun refreshClaudeInfo() {
+        val typed = claudeField.text.trim().takeIf { it.isNotEmpty() }
+        val app = ApplicationManager.getApplication()
+        app.executeOnPooledThread(Runnable {
+            val text = describeClaude(ClaudeLocator.locate(typed))
+            app.invokeLater(Runnable { claudeInfo.text = text }, ModalityState.any())
+        })
+    }
+
+    /** Text for the claude line: found with its version, too old, or not found. Call off the EDT. */
+    private fun describeClaude(claude: Path?): String {
+        val version = claude?.let { ClaudeCli.version(it) }
+        return when {
+            version == null -> CcAgentsSeatsForAirBundle.message("settings.claudePath.notFound")
+            !ClaudeCli.isSupported(version) ->
+                CcAgentsSeatsForAirBundle.message("settings.claudePath.tooOld", version, ClaudeLocator.MIN_VERSION)
+            else -> CcAgentsSeatsForAirBundle.message("settings.claudePath.found", version)
+        }
+    }
+
+    /** Localized text of an account state. A null state (claude not found) is unknown. */
+    private fun stateText(state: AuthState?): String = when (state) {
+        AuthState.CONNECTED -> CcAgentsSeatsForAirBundle.message("settings.state.connected")
+        AuthState.DISCONNECTED -> CcAgentsSeatsForAirBundle.message("settings.state.disconnected")
+        AuthState.EXPIRED -> CcAgentsSeatsForAirBundle.message("settings.state.expired")
+        AuthState.UNKNOWN, null -> CcAgentsSeatsForAirBundle.message("settings.state.unknown")
+    }
+
+    /** Localized text for a rejected profile name. */
+    private fun nameErrorText(error: NameError): String = when (error) {
+        NameError.EMPTY -> CcAgentsSeatsForAirBundle.message("settings.name.empty")
+        NameError.TOO_LONG -> CcAgentsSeatsForAirBundle.message("settings.name.tooLong", ProfileStore.MAX_NAME)
+        NameError.INVALID_CHAR -> CcAgentsSeatsForAirBundle.message("settings.name.invalidChar")
+        NameError.DUPLICATE -> CcAgentsSeatsForAirBundle.message("settings.name.duplicate")
+    }
+
+    /** Asks for an account name. [exceptId] is the account being renamed, excluded from the duplicate check. */
+    private fun askName(title: String, initial: String, exceptId: String?): String? =
+        Messages.showInputDialog(
+            CcAgentsSeatsForAirBundle.message("settings.add.prompt"),
+            title,
+            null,
+            initial,
+            nameValidator(exceptId),
+        )
+
+    /**
+     * Name check of the input dialog. It is pure (no IO), so it can run on the EDT with the cached
+     * list; the service checks the name again when it saves.
+     */
+    private fun nameValidator(exceptId: String?): InputValidatorEx = object : InputValidatorEx {
+        override fun getErrorText(inputString: String?): String? =
+            ProfileStore.validateName(inputString.orEmpty(), profiles, exceptId)?.let { nameErrorText(it) }
+
+        override fun checkInput(inputString: String?): Boolean = getErrorText(inputString) == null
+
+        override fun canClose(inputString: String?): Boolean = checkInput(inputString)
+    }
+
+    /** The account selected in the table, or null. */
+    private fun selectedRow(): Row? = tableModel.items.getOrNull(table.selectedRow)
+
+    /** An extra toolbar button of the accounts table. [text] is its tooltip. */
+    private fun extraAction(text: String, icon: Icon, action: () -> Unit): AnAction =
+        object : DumbAwareAction(text, null, icon) {
+            override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+            override fun actionPerformed(e: AnActionEvent) {
+                action()
+            }
+        }
+}
+
+/** Confirms the removal of one account; the option to also delete its data is unchecked by default. */
+private class RemoveAccountDialog(parent: Component, accountName: String) : DialogWrapper(parent, true) {
+    private val question = CcAgentsSeatsForAirBundle.message("settings.remove.message", accountName)
+    private val deleteDataBox = JBCheckBox(CcAgentsSeatsForAirBundle.message("settings.remove.deleteData"), false)
+
+    /** True when the user also asked to delete the account's data. */
+    val deleteData: Boolean get() = deleteDataBox.isSelected
+
+    init {
+        title = CcAgentsSeatsForAirBundle.message("settings.remove.title")
+        init()
+    }
+
+    override fun createCenterPanel(): JComponent = panel {
+        row { text(question) }
+        row { cell(deleteDataBox) }
+    }
+}

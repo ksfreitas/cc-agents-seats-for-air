@@ -1,0 +1,155 @@
+package br.com.ksfreitas.ccagentsseatsforair.acp
+
+import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
+import br.com.ksfreitas.ccagentsseatsforair.shared.JsonFiles
+import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
+import br.com.ksfreitas.ccagentsseatsforair.shared.arr
+import br.com.ksfreitas.ccagentsseatsforair.shared.jsonOf
+import br.com.ksfreitas.ccagentsseatsforair.shared.obj
+import br.com.ksfreitas.ccagentsseatsforair.shared.with
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+
+/** One agent server written to `agent_servers` in acp.json. */
+data class AcpAgentEntry(
+    /** Key in `agent_servers`, shown as the agent name. */
+    val key: String,
+    val command: String,
+    val args: List<String>,
+    val useIdeMcp: Boolean,
+) {
+    /** The fields this plugin owns in an `agent_servers` entry. */
+    fun toJson(): JsonObject = jsonOf(
+        "command" to command,
+        "args" to args,
+        "use_idea_mcp" to useIdeMcp,
+        "use_custom_mcp" to true,
+    )
+}
+
+/** Thrown when acp.json cannot be updated safely; the file is left untouched. */
+class AcpJsonException(message: String) : Exception(message)
+
+/** Outcome of [AcpJsonSync.sync]: whether acp.json changed and the keys this plugin manages. */
+data class SyncResult(val changed: Boolean, val keys: List<String>)
+
+/** Keeps the plugin's agents in `~/.jetbrains/acp.json` in line with the profiles. */
+class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
+
+    /**
+     * Writes [entries] into acp.json. Only keys this plugin wrote in the previous sync (state.json
+     * `acpKeys`) are removed when no longer wanted; other servers and fields are kept.
+     * Throws [AcpJsonException] and writes nothing when acp.json is not a JSON object, or when
+     * `agent_servers` exists but is not an object. Syncs run one at a time within the JVM.
+     */
+    fun sync(entries: List<AcpAgentEntry>): SyncResult = synchronized(LOCK) {
+        val file = paths.acpJsonFile
+        val existed = Files.exists(file)
+        val root = if (existed) readRoot(file) else JsonObject(emptyMap())
+        if (root["agent_servers"].let { it != null && it !is JsonObject }) {
+            throw AcpJsonException("agent_servers is not an object")
+        }
+        val keys = entries.map { it.key }
+        val previous = previousKeys()
+
+        val servers = root.obj("agent_servers") ?: JsonObject(emptyMap())
+        val merged = LinkedHashMap<String, JsonElement>(
+            servers.filterKeys { key -> key in keys || key !in previous },
+        )
+        for (entry in entries) {
+            // Keep unknown fields of an existing entry (for example "env"); overwrite only our fields.
+            val existing = merged[entry.key] as? JsonObject
+            merged[entry.key] = if (existing != null) JsonObject(existing + entry.toJson()) else entry.toJson()
+        }
+
+        val newRoot = root.with("agent_servers", JsonObject(merged))
+        val changed = newRoot != root
+        if (changed) {
+            if (existed) {
+                Files.copy(
+                    file,
+                    file.resolveSibling("acp.json.bak"),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.COPY_ATTRIBUTES,
+                )
+            }
+            JsonFiles.writeObject(file, newRoot)
+        }
+        JsonFiles.update(paths.stateFile, { emptyState() }) { old ->
+            JsonObject(old + jsonOf("version" to 1, "acpKeys" to keys))
+        }
+        SyncResult(changed, keys)
+    }
+
+    /** Parses acp.json as a JSON object, skipping one leading byte-order mark. Never renames or repairs the file. */
+    private fun readRoot(file: Path): JsonObject {
+        val parsed = try {
+            val text = Files.readString(file, StandardCharsets.UTF_8)
+            val body = if (text.startsWith(BYTE_ORDER_MARK)) text.substring(1) else text
+            JsonFiles.compact.parseToJsonElement(body)
+        } catch (e: SerializationException) {
+            null
+        } catch (e: IllegalArgumentException) {
+            null
+        } catch (e: CharacterCodingException) {
+            null
+        }
+        return parsed as? JsonObject ?: throw AcpJsonException("acp.json is not valid JSON")
+    }
+
+    /** Keys this plugin wrote in the previous sync, read from state.json. */
+    private fun previousKeys(): Set<String> {
+        val state = JsonFiles.readObject(paths.stateFile) { emptyState() }
+        val keys = state.arr("acpKeys") ?: return emptySet()
+        return keys.mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content }.toSet()
+    }
+
+    /** Default state.json content. */
+    private fun emptyState(): JsonObject = jsonOf("version" to 1, "acpKeys" to emptyList<String>())
+
+    companion object {
+        /** Prefix of every agent name this plugin writes. */
+        const val NAME_PREFIX = "Claude Code · "
+
+        /** Serializes [sync] calls, so the read, backup and write of acp.json never interleave. */
+        private val LOCK = Any()
+
+        /** UTF-8 byte-order mark (U+FEFF) that some editors and Windows PowerShell 5.1 write at the start of a file. */
+        private val BYTE_ORDER_MARK = Char(0xFEFF)
+
+        /**
+         * Desired entries: one per profile in config order, keyed "Claude Code · <profile name>". Each
+         * entry runs the bridge jar with the profile id, so the agent always uses that profile's account.
+         * Agents of profiles removed since the last sync are dropped by [AcpJsonSync.sync] through
+         * state.json `acpKeys`, which also clears the entry of the retired automatic agent.
+         */
+        fun desiredEntries(
+            config: ProfilesConfig,
+            javaPath: String,
+            bridgeJar: String,
+            localeTag: String,
+        ): List<AcpAgentEntry> = config.profiles.map { profile ->
+            AcpAgentEntry(
+                key = NAME_PREFIX + profile.name,
+                command = javaPath,
+                args = listOf(
+                    "-Dfile.encoding=UTF-8",
+                    "-jar",
+                    bridgeJar,
+                    "--profile",
+                    profile.id,
+                    "--locale",
+                    localeTag,
+                ),
+                useIdeMcp = config.useIdeMcp,
+            )
+        }
+    }
+}

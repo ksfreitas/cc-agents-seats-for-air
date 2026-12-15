@@ -1,0 +1,59 @@
+package br.com.ksfreitas.ccagentsseatsforair.shared
+
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/** A Claude Code account profile as stored in profiles.json. */
+data class Profile(
+    val id: String,
+    val name: String,
+    val configDir: String?,
+    val createdAt: String,
+) {
+    /** True for the built-in profile that uses ~/.claude. */
+    val isDefault: Boolean get() = id == DEFAULT_ID
+
+    /** Serializes this profile to its profiles.json shape. */
+    fun toJson(): JsonObject = JsonObject(
+        mapOf(
+            "id" to JsonPrimitive(id),
+            "name" to JsonPrimitive(name),
+            "configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull),
+            "createdAt" to JsonPrimitive(createdAt),
+        )
+    )
+
+    companion object {
+        /** Id of the built-in profile that uses ~/.claude. */
+        const val DEFAULT_ID = "default"
+
+        /** Parses a profile object; returns null when id or name is missing. */
+        fun fromJson(o: JsonObject): Profile? {
+            val id = o.string("id") ?: return null
+            val name = o.string("name") ?: return null
+            return Profile(
+                id = id,
+                name = name,
+                configDir = o.string("configDir"),
+                createdAt = o.string("createdAt").orEmpty(),
+            )
+        }
+    }
+}
+
+/** Global settings and the profile list read from profiles.json. */
+data class ProfilesConfig(
+    val claudePath: String?,
+    val useIdeMcp: Boolean,
+    val profiles: List<Profile>,
+) {
+    /** Returns the profile with the given id, or null. */
+    fun find(id: String): Profile? = profiles.firstOrNull { it.id == id }
+}
+
+/** Reasons a profile name is rejected. */
+enum class NameError { EMPTY, TOO_LONG, INVALID_CHAR, DUPLICATE }
+
+/** Thrown when a profile name fails validation; [error] says why. */
+class ProfileValidationException(val error: NameError) : IllegalArgumentException(error.name)

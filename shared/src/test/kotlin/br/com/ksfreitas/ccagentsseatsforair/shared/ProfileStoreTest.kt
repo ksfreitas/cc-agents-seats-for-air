@@ -1,0 +1,249 @@
+package br.com.ksfreitas.ccagentsseatsforair.shared
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Instant
+import java.util.Random
+
+class ProfileStoreTest {
+    private val fixedNow: Instant = Instant.parse("2026-12-13T12:00:00Z")
+
+    /** Paths rooted at [dir], with the home folder created. */
+    private fun pathsIn(dir: Path): CcAgentsSeatsForAirPaths {
+        val paths = CcAgentsSeatsForAirPaths(userHome = dir)
+        Files.createDirectories(paths.profilesFile.parent)
+        return paths
+    }
+
+    /** Store with a fixed clock and a seeded random source, so generated ids are predictable. */
+    private fun storeIn(paths: CcAgentsSeatsForAirPaths): ProfileStore =
+        ProfileStore(paths, clock = { fixedNow }, random = Random(1L))
+
+    /** Runs [block] and returns the NameError of the ProfileValidationException it throws. */
+    private fun nameErrorOf(block: () -> Unit): NameError =
+        assertThrows(ProfileValidationException::class.java) { block() }.error
+
+    @Test
+    fun `load on an empty folder creates the default profile and persists it`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+
+        val config = storeIn(paths).load("Pessoal")
+
+        assertEquals(1, config.profiles.size)
+        val default = config.profiles[0]
+        assertEquals("default", default.id)
+        assertEquals("Pessoal", default.name)
+        assertNull(default.configDir)
+        assertTrue(default.isDefault)
+        assertTrue(Files.exists(paths.profilesFile))
+
+        // A later load reads the persisted profile instead of creating another one.
+        val reloaded = storeIn(paths).load("Outro nome")
+        assertEquals("Pessoal", reloaded.find("default")?.name)
+        assertEquals(1, reloaded.profiles.size)
+    }
+
+    @Test
+    fun `load keeps an unknown top-level field written beforehand`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        // No default profile here, so load() has to rewrite the file.
+        Files.writeString(paths.profilesFile, """{"version":1,"x-extra":{"keep":true},"profiles":[]}""")
+
+        storeIn(paths).load()
+
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("""{"keep":true}""", written["x-extra"].toString())
+        assertEquals(1, written["profiles"]?.jsonArray?.size)
+    }
+
+    @Test
+    fun `add generates an id from the slug plus 4 hex digits`(@TempDir dir: Path) {
+        val store = storeIn(pathsIn(dir))
+        store.load("Pessoal")
+
+        val added = store.add("Café KSFREITAS")
+
+        assertTrue(Regex("^[a-z0-9-]{1,48}$").matches(added.id))
+        assertTrue(Regex("^cafe-ksfreitas-[0-9a-f]{4}$").matches(added.id))
+        assertEquals("Café KSFREITAS", added.name)
+        assertEquals(fixedNow.toString(), added.createdAt)
+        val configDir = added.configDir ?: error("configDir is missing")
+        assertTrue(configDir.endsWith("/profiles/${added.id}/claude"))
+        assertFalse(configDir.contains('\\'))
+    }
+
+    @Test
+    fun `add rejects empty, blank, too long, middle-dot and duplicate names`(@TempDir dir: Path) {
+        val store = storeIn(pathsIn(dir))
+        store.load("Pessoal")
+
+        assertEquals(NameError.EMPTY, nameErrorOf { store.add("") })
+        assertEquals(NameError.EMPTY, nameErrorOf { store.add("   ") })
+        assertEquals(NameError.TOO_LONG, nameErrorOf { store.add("a".repeat(41)) })
+        assertEquals(NameError.INVALID_CHAR, nameErrorOf { store.add("a·b") })
+        assertEquals(NameError.DUPLICATE, nameErrorOf { store.add("pessoal") })
+        assertEquals(40, store.add("a".repeat(40)).name.length)
+    }
+
+    @Test
+    fun `rename changes the name, rejects duplicates and allows its own name in another case`(@TempDir dir: Path) {
+        val store = storeIn(pathsIn(dir))
+        store.load("Pessoal")
+        val work = store.add("Trabalho")
+
+        val renamed = store.rename(work.id, "  Trabalho 2 ")
+
+        assertEquals(work.id, renamed.id)
+        assertEquals("Trabalho 2", renamed.name)
+        assertEquals("Trabalho 2", store.load().find(work.id)?.name)
+        assertEquals(NameError.DUPLICATE, nameErrorOf { store.rename(work.id, "PESSOAL") })
+        assertEquals("TRABALHO 2", store.rename(work.id, "TRABALHO 2").name)
+    }
+
+    @Test
+    fun `rename throws for an unknown id`(@TempDir dir: Path) {
+        val store = storeIn(pathsIn(dir))
+        store.load("Pessoal")
+
+        assertThrows(IllegalArgumentException::class.java) { store.rename("missing", "Novo") }
+    }
+
+    @Test
+    fun `remove refuses the default profile`(@TempDir dir: Path) {
+        val store = storeIn(pathsIn(dir))
+        store.load("Pessoal")
+
+        assertThrows(IllegalArgumentException::class.java) { store.remove("default") }
+    }
+
+    @Test
+    fun `remove drops the profile from the list`(@TempDir dir: Path) {
+        val store = storeIn(pathsIn(dir))
+        store.load("Pessoal")
+        val work = store.add("Trabalho")
+
+        store.remove(work.id)
+
+        assertNull(store.load().find(work.id))
+    }
+
+    @Test
+    fun `setClaudePath stores null for a blank path`(@TempDir dir: Path) {
+        val store = storeIn(pathsIn(dir))
+        store.load("Pessoal")
+
+        store.setClaudePath("/opt/claude")
+        assertEquals("/opt/claude", store.load().claudePath)
+
+        store.setClaudePath("  ")
+        assertNull(store.load().claudePath)
+    }
+
+    /** Names of the files directly inside [dir]. */
+    private fun namesIn(dir: Path): List<String> =
+        Files.newDirectoryStream(dir).use { stream -> stream.map { it.fileName.toString() } }
+
+    @Test
+    fun `load throws on a corrupt profiles file and keeps it`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(paths.profilesFile, "{\"profiles\": [")
+        val before = Files.readAllBytes(paths.profilesFile)
+
+        assertThrows(CorruptJsonException::class.java) { storeIn(paths).load() }
+
+        assertTrue(Files.readAllBytes(paths.profilesFile).contentEquals(before))
+        assertEquals(0, namesIn(paths.profilesFile.parent).count { it.contains(".corrupt-") })
+    }
+
+    @Test
+    fun `load throws when profiles is not an array`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(paths.profilesFile, """{"profiles": {}}""")
+
+        assertThrows(CorruptJsonException::class.java) { storeIn(paths).load() }
+
+        assertEquals("""{"profiles": {}}""", Files.readString(paths.profilesFile))
+    }
+
+    @Test
+    fun `add throws on a corrupt profiles file`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(paths.profilesFile, "{\"profiles\": [")
+
+        assertThrows(CorruptJsonException::class.java) { storeIn(paths).add("Trabalho") }
+
+        assertEquals("{\"profiles\": [", Files.readString(paths.profilesFile))
+    }
+
+    @Test
+    fun `legacy defaultProfileId field loads fine and is kept when the file is rewritten`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"defaultProfileId":"work","profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
+        val store = storeIn(paths)
+
+        val loaded = store.load()
+        assertEquals(listOf("default"), loaded.profiles.map { it.id })
+        assertTrue(loaded.useIdeMcp)
+
+        store.setUseIdeMcp(false)
+
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("\"work\"", written["defaultProfileId"].toString())
+        assertFalse(store.load().useIdeMcp)
+    }
+
+    @Test
+    fun `load moves a configDir under a legacy home to the current home and persists it`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val legacyConfigDir = CcAgentsSeatsForAirPaths.toPortable(
+            dir.resolve(".air-claude-accounts").resolve("profiles").resolve("codebit-5770").resolve("claude"),
+        )
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"codebit-5770","name":"Codebit","configDir":"$legacyConfigDir","createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
+        val expected = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir("codebit-5770"))
+
+        val loaded = storeIn(paths).load()
+
+        assertEquals(expected, loaded.find("codebit-5770")?.configDir)
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("\"$expected\"", written["profiles"]?.jsonArray?.get(1)?.jsonObject?.get("configDir").toString())
+    }
+
+    @Test
+    fun `load leaves a configDir outside the legacy homes and a null configDir untouched`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val outside = CcAgentsSeatsForAirPaths.toPortable(dir.resolve("elsewhere").resolve("claude"))
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"fora-1234","name":"Fora","configDir":"$outside","createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
+        val before = Files.readString(paths.profilesFile)
+
+        val loaded = storeIn(paths).load()
+
+        assertNull(loaded.find("default")?.configDir)
+        assertEquals(outside, loaded.find("fora-1234")?.configDir)
+        assertEquals(before, Files.readString(paths.profilesFile))
+    }
+
+    @Test
+    fun `slugify removes accents and symbols and falls back to profile`() {
+        assertEquals("acao-co", ProfileStore.slugify("Ação & Co"))
+        assertEquals("profile", ProfileStore.slugify("***"))
+    }
+}

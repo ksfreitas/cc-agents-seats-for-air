@@ -1,0 +1,345 @@
+# CC Agents Seats for Air
+
+Chat with Claude Code in the JetBrains Air chat using your own Claude accounts. Each account gets its own agent, and sessions from different accounts run side by side.
+
+**Status: early development (0.1.13), not yet published.**
+
+Read in: English · [Português](#português)
+
+## What it is
+
+CC Agents Seats for Air adds Claude Code to the JetBrains Air chat. It registers one agent per Claude account you set up, such as "Claude Code · Personal" and "Claude Code · Work". Chats for different accounts can stay open at the same time, and each chat shows which account it uses.
+
+## Requirements
+
+- An IntelliJ-based IDE, version 2026.2 or later, with JetBrains Air.
+- Claude Code 2.1.318 or later, installed by you and available on your `PATH` (or set its path in the CC Agents Seats for Air settings). The plugin does not install Claude Code.
+- A Java runtime: the one bundled with the IDE is used, so you do not need to install Java separately.
+
+## Installation
+
+### From disk
+
+Until the plugin is on the JetBrains Marketplace:
+
+1. Build the plugin (see [Building from source](#building-from-source)). The archive is created in `build/distributions/` as `cc-agents-seats-for-air-<version>.zip`.
+2. In the IDE, open **Settings > Plugins**, click the gear icon, choose **Install Plugin from Disk...**, and select the `.zip` file from `build/distributions/`.
+3. Restart the IDE.
+
+### Receiving updates
+
+A plugin installed from disk shows "Cannot update plugin". To get each new build as a normal update, add the build folder as a plugin repository once: open **Settings > Plugins**, click the gear icon, choose **Manage Plugin Repositories...**, add `file:///<repo>/build/distributions/updatePlugins.xml` (for example `file:///C:/Users/<you>/GitHub/air-claude-accounts/build/distributions/updatePlugins.xml`) and click OK. Then, on the plugin, choose this repository where the IDE asks where it was installed from. Every `buildPlugin` rewrites `updatePlugins.xml` with the new version.
+
+### JetBrains Marketplace
+
+A Marketplace listing is planned for later. It is not available yet.
+
+## Upgrading from Air Claude Accounts
+
+CC Agents Seats for Air replaces the Air Claude Accounts plugin. The plugin id changed from `br.com.ksfreitas.airclaudeaccounts` to `br.com.ksfreitas.ccagentsseatsforair`, so uninstall Air Claude Accounts first.
+
+1. In **Settings > Plugins**, uninstall **Air Claude Accounts**, then install CC Agents Seats for Air.
+2. On the first start, the data folder `~/.air-claude-accounts` is moved to `~/.cc-agents-seats-for-air`. This happens only when `~/.cc-agents-seats-for-air` does not exist yet, and the contents are never read. If a file in the old folder is open, the old folder keeps being used and the move is tried again at the next start, so close the Claude sessions of those profiles first.
+3. The saved state of the experimental **Show the Claude icon for these agents (experimental)** option resets once to its default (on). If you had turned it off, turn it off again.
+4. Settings are now at **Settings > AI > Air > CC Agents Seats for Air**. The **Tools > Manage Claude Accounts** action also opens them.
+5. The build-time environment variable `AIR_CLAUDE_ACCOUNTS_IDE_PATH` is now `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`. If you set it as a Windows user variable, set the new name with the same value and delete the old one.
+
+## Upgrading from Agent Seats
+
+Air Claude Accounts replaces the Agent Seats plugin. The two plugins have different ids, so uninstall Agent Seats first.
+
+1. In **Settings > Plugins**, uninstall **Agent Seats**, then install Air Claude Accounts.
+2. On the first start, the data folder `~/.agentseats` is renamed to `~/.air-claude-accounts`. This happens only when `~/.air-claude-accounts` does not exist yet, and the contents are never read. If a file in the old folder is open, the old folder is used and the rename is tried again at the next start.
+3. On Windows and Linux, the sign-in moves with the folder, so the accounts stay signed in. On macOS, Claude Code may keep the sign-in in the Keychain under the path of its configuration folder, so each account may need to sign in again with **Sign In…**.
+4. The agent names in `~/.jetbrains/acp.json`, such as **Claude Code · Personal**, do not change.
+5. Settings are now at **Settings > AI > Air > Air Claude Accounts**. The **Tools > Manage Claude Accounts** action also opens them.
+
+## Getting started
+
+1. Open **Settings > AI > Air > CC Agents Seats for Air**, or choose **Tools > Manage Claude Accounts**. The default account, **Personal**, is already there and uses the Claude Code sign-in you already have in `~/.claude`.
+2. To add another account, click **Add Account…**, type a name, select the account and click **Sign In…**. The sign-in dialog runs Claude Code's own login (`claude auth login`), and its **Open Sign-In Page** button opens Anthropic's sign-in flow in the browser.
+3. Restart the IDE so that Air lists the new agents.
+4. In the Air chat, start a new chat and choose **Claude Code · <account>**, for example **Claude Code · Work**.
+## Chat modes
+
+The chat mode picker offers all Claude Code permission modes:
+
+- **Ask before actions** (default): Claude Code asks before it acts.
+- **Accept edits**: file edits are accepted without asking.
+- **Auto**: Claude Code decides what is safe. The account's Claude plan must include auto mode.
+- **Don't ask**: anything your permission rules do not already allow is denied.
+- **Plan**: Claude Code plans the work before making changes.
+- **Bypass permissions**: runs everything without asking. Use it only in sandboxes or fully trusted projects.
+
+The chat also has selectors for these options. Each one is passed to `claude` as the flag shown, and a change applies after the current reply:
+
+- **Model** (`--model`): the account's default, Fable, Opus, Sonnet or Haiku.
+- **Effort** (`--effort`): default, or from `low` to `max`.
+- **Account**: moves the chat to another account. The conversation (`<id>.jsonl` and its `<id>/` folder) is copied to the new account's `projects` folder, and the next message resumes it there with that account's sign-in. Credentials are never read or copied. The chat stays listed under its original agent in Air.
+- **Auto-compact** (`--autocompact`): automatic, or a fixed value from 100k to 1M tokens.
+- **Fallback model** (`--fallback-model`).
+- **Claude in Chrome** (`--chrome` or `--no-chrome`).
+- **Safe mode** (`--safe-mode`).
+- **Spending limit** (`--max-budget-usd`), in USD.
+
+## Chat list, history and delete
+
+- The chat list in Air shows the saved Claude Code conversations of the project folder for the agent's account, newest first, with the first prompt as the title. It includes conversations started in a terminal with that same account.
+- A conversation moved to another account with the **Account** selector is listed only under its original agent.
+- Reopening a conversation from the list shows its saved history in the chat, and the next message continues it.
+- Deleting a conversation in Air removes its transcript (`<id>.jsonl` and its `<id>/` folder) from every account that holds it, including the copies made by the **Account** selector. The deletion cannot be undone.
+
+## Usage and plan limits
+
+- The status bar shows the widget **Claude 5h X% left · week Y% left**, with the 5-hour and weekly plan limits. Its tooltip shows the limits of each account.
+- The weekly Opus and Sonnet limits are also recorded per account when claude reports them.
+- The chat shows a warning when a limit is close or reached.
+- In Air, the context ring and the session cost update while you chat, and each turn reports its token usage.
+- The figures come only from claude's own replies. The plugin never reads your OAuth tokens or credentials, so a freshly signed-in account shows "—" until its first reply.
+
+## How it works
+
+- The plugin writes one agent entry per account into `~/.jetbrains/acp.json`, keeping any other agents you already have there. Air reads this file, so restart the IDE after you add or remove an account.
+- Each agent starts a small bridge that speaks the Agent Client Protocol (ACP) with Air. The bridge ships with the plugin and runs on the IDE's Java runtime.
+- For each chat, the bridge runs the official `claude` command in headless mode (`claude -p`, with stream-JSON input and output), using the configuration folder of the chat's account. It does not use the Claude Agent SDK or any third-party adapter.
+- Text, thinking, tool calls and edit diffs appear in the Air chat. Tool permission requests appear as Air's own permission prompts.
+
+## Accounts and sharing
+
+- Each account has its own Claude Code configuration folder, set with `CLAUDE_CONFIG_DIR`, under `~/.cc-agents-seats-for-air/profiles/<id>/claude`. Sign-in, `.claude.json`, projects and session history stay in that folder, so signing in or out of one account does not affect the others.
+- The default account uses `~/.claude` and does not set `CLAUDE_CONFIG_DIR`, so its existing sign-in is reused.
+- To manage accounts, open **Settings > AI > Air > CC Agents Seats for Air**, or choose **Tools > Manage Claude Accounts**. The accounts table has these actions:
+  - **Add Account…** creates an account with the name you type.
+  - **Rename…** changes the name of an account.
+  - **Remove…** removes an account from CC Agents Seats for Air. The dialog has the option **Also delete this account’s data (signs out and deletes its folder)**. The default account, **Personal**, cannot be removed.
+  - **Sign In…** opens the sign-in dialog. It shows numbered steps with the account name, and a hint about a browser already signed in to another Claude account (sign out, or use a private window). The **Open Sign-In Page** and **Copy Link** buttons are in the dialog, and Claude Code's output appears in a monospace box. If Claude Code asks for a code, paste it in the wide **Code** field and press Enter to send it. The **Sign in from a terminal instead** link copies the command to run in a terminal.
+  - **Sign Out** signs out that account. The other accounts are not affected.
+  - **Refresh Status** updates the status shown in the table.
+  - **Repair Sharing** links the shared items again and reports any item that could not be shared.
+- The option **Give the agent the IDE’s MCP tools** applies to new chats after the IDE restarts.
+- The option **Show the Claude icon for these agents (experimental)** is on by default. You can turn it off in **Settings > AI > Air > CC Agents Seats for Air**. When it is on, the plugin replaces a private icon map in JetBrains Air at IDE start, so this plugin's agents show Air's own Claude icon in the session picker. Restart the IDE after turning it on. It may stop working after any Air update; on failure the generic icon stays.
+- Shared by every account, with no extra step. Items already in `~/.claude` are shared when the account is added. Items added to `~/.claude` later are linked at the next IDE start, or right away with **Repair Sharing**. The shared items are:
+  - your global `CLAUDE.md`, imported from `~/.claude/CLAUDE.md`;
+  - the `skills/`, `agents/`, `commands/` and `plugins/` folders, linked from `~/.claude` (junctions on Windows, symlinks on macOS and Linux);
+  - the settings in `~/.claude/settings.json`, including enabled plugins. The default account reads them from `~/.claude` as usual. Each other account gets them through `--settings ~/.claude/settings.json` each time claude starts for a chat, when that file exists; the account's own folder does not get a copy.
+- A chat uses the account of its agent unless you switch it with the **Account** selector.
+
+## Known limitations
+
+- By default, the plugin tries to show the Claude icon in the Air agent picker (experimental; if Air changes, it falls back to the generic icon silently), and you can turn it off in **Settings > AI > Air > CC Agents Seats for Air**. Agents also have no card on Air's Agents page. Air exposes no public API for either. The experimental option **Show the Claude icon for these agents (experimental)** may show the Claude icon, but it uses Air's private internals and can break with Air updates; on failure the generic icon stays. A supported fix needs JetBrains to add an icon field to `~/.jetbrains/acp.json` or a public API.
+
+## Privacy and security
+
+- CC Agents Seats for Air never reads, copies, stores, logs or transmits your Claude credentials or tokens, such as `.credentials.json`, Keychain entries or OAuth tokens.
+- Sign-in happens only through `claude auth login`, Anthropic's own flow. CC Agents Seats for Air does not collect or relay your login.
+- The local permission server listens only on `127.0.0.1` and requires a random token.
+- Log files in `~/.cc-agents-seats-for-air/logs` are written without credentials, and the permission token is redacted.
+- The plugin runs only the `claude` binary you installed, unmodified, and does not disable any of its sign-in methods.
+
+## Disclaimer
+
+CC Agents Seats for Air is an independent project. It is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each person uses their own Claude account, and that use is subject to Anthropic's terms for that account.
+
+## Building from source
+
+You need JDK 25. The JetBrains Runtime (JBR) bundled with the IDE works. Build against a local IDE installation with `-PplatformLocalPath`. Without it, Gradle downloads the platform set by `platformVersion` in `gradle.properties`.
+
+Windows (PowerShell):
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\JetBrains\IntelliJ IDEA 2026.2\jbr"
+.\gradlew.bat buildPlugin -PplatformLocalPath="C:\Program Files\JetBrains\IntelliJ IDEA 2026.2"
+```
+
+macOS and Linux:
+
+```bash
+export JAVA_HOME="<IDE install dir>/jbr"
+./gradlew buildPlugin -PplatformLocalPath="<IDE install dir>"
+```
+
+On macOS, use the `jbr` folder and the install folder inside the IDE's `.app` bundle.
+
+Tests (use `.\gradlew.bat` on Windows):
+
+```bash
+./gradlew test :shared:test :bridge:test
+```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE). Release notes are in [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+# Português
+
+Converse com o Claude Code no chat do JetBrains Air usando suas próprias contas do Claude. Cada conta ganha um agente próprio, e as sessões de contas diferentes funcionam lado a lado.
+
+**Status: desenvolvimento inicial (0.1.13), ainda não publicado.**
+
+Leia em: [English](#cc-agents-seats-for-air) · Português
+
+## O que é
+
+O CC Agents Seats for Air adiciona o Claude Code ao chat do JetBrains Air. Ele registra um agente por conta do Claude que você configurar, como "Claude Code · Pessoal" e "Claude Code · Trabalho". Chats de contas diferentes podem ficar abertos ao mesmo tempo, e cada chat mostra qual conta está usando.
+
+## Requisitos
+
+- Uma IDE baseada em IntelliJ, versão 2026.2 ou posterior, com o JetBrains Air.
+- Claude Code 2.1.318 ou posterior, instalado por você e disponível no `PATH` (ou informe o caminho nas configurações do CC Agents Seats for Air). O plugin não instala o Claude Code.
+- Um runtime Java: é usado o que vem com a IDE, então você não precisa instalar Java separadamente.
+
+## Instalação
+
+### Pelo disco
+
+Enquanto o plugin não estiver no JetBrains Marketplace:
+
+1. Compile o plugin (veja [Compilação a partir do código-fonte](#compilação-a-partir-do-código-fonte)). O arquivo é gerado em `build/distributions/` como `cc-agents-seats-for-air-<version>.zip`.
+2. Na IDE, abra **Configurações > Plugins**, clique no ícone de engrenagem, escolha **Install Plugin from Disk...** (instalar plugin do disco) e selecione o `.zip` de `build/distributions/`.
+3. Reinicie a IDE.
+
+### Receber atualizações
+
+Um plugin instalado do disco mostra "Cannot update plugin". Para receber cada build novo como uma atualização normal, cadastre a pasta do build como repositório de plugins uma vez: abra **Configurações > Plugins**, clique no ícone de engrenagem, escolha **Manage Plugin Repositories...**, adicione `file:///<repo>/build/distributions/updatePlugins.xml` (por exemplo `file:///C:/Users/<você>/GitHub/air-claude-accounts/build/distributions/updatePlugins.xml`) e clique em OK. Depois, no plugin, escolha esse repositório quando a IDE perguntar de onde ele foi instalado. Cada `buildPlugin` regrava o `updatePlugins.xml` com a versão nova.
+
+### JetBrains Marketplace
+
+A publicação no Marketplace está prevista para depois. Ainda não está disponível.
+
+## Atualizando a partir do Air Claude Accounts
+
+O CC Agents Seats for Air substitui o plugin Air Claude Accounts. O id do plugin mudou de `br.com.ksfreitas.airclaudeaccounts` para `br.com.ksfreitas.ccagentsseatsforair`, então desinstale o Air Claude Accounts primeiro.
+
+1. Em **Configurações > Plugins**, desinstale o **Air Claude Accounts** e instale o CC Agents Seats for Air.
+2. No primeiro início, a pasta de dados `~/.air-claude-accounts` é movida para `~/.cc-agents-seats-for-air`. Isso acontece somente quando `~/.cc-agents-seats-for-air` ainda não existe, e o conteúdo nunca é lido. Se algum arquivo da pasta antiga estiver aberto, a pasta antiga continua sendo usada e a movimentação é tentada de novo no próximo início, então feche antes as sessões do Claude que usam esses perfis.
+3. O estado salvo da opção experimental **Mostrar o ícone do Claude para estes agentes (experimental)** volta ao padrão (ligada) uma única vez. Se você a tinha desligado, desligue de novo.
+4. As configurações agora ficam em **Configurações > AI > Air > CC Agents Seats for Air**. A ação **Ferramentas > Gerenciar contas do Claude** também as abre.
+5. A variável de ambiente usada no build, `AIR_CLAUDE_ACCOUNTS_IDE_PATH`, agora é `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`. Se você a definiu como variável de usuário do Windows, defina o novo nome com o mesmo valor e apague o antigo.
+
+## Atualizando a partir do Agent Seats
+
+O Air Claude Accounts substitui o plugin Agent Seats. Os dois plugins têm ids diferentes, então desinstale o Agent Seats primeiro.
+
+1. Em **Configurações > Plugins**, desinstale o **Agent Seats** e instale o Air Claude Accounts.
+2. No primeiro início, a pasta de dados `~/.agentseats` é renomeada para `~/.air-claude-accounts`. Isso acontece somente quando `~/.air-claude-accounts` ainda não existe, e o conteúdo nunca é lido. Se algum arquivo da pasta antiga estiver aberto, a pasta antiga continua sendo usada e a renomeação é tentada de novo no próximo início.
+3. No Windows e no Linux, o login acompanha a pasta, então as contas continuam conectadas. No macOS, o Claude Code pode guardar o login no Keychain, vinculado ao caminho da pasta de configuração, então cada conta pode precisar entrar de novo com **Entrar…**.
+4. Os nomes dos agentes em `~/.jetbrains/acp.json`, como **Claude Code · Pessoal**, não mudam.
+5. As configurações agora ficam em **Configurações > AI > Air > Air Claude Accounts**. A ação **Ferramentas > Gerenciar contas do Claude** também as abre.
+
+## Primeiros passos
+
+1. Abra **Configurações > AI > Air > CC Agents Seats for Air**, ou escolha **Ferramentas > Gerenciar contas do Claude**. A conta padrão, **Pessoal**, já está lá e usa o login do Claude Code que você já tem em `~/.claude`.
+2. Para adicionar outra conta, clique em **Adicionar conta…**, digite um nome, selecione a conta e clique em **Entrar…**. A janela de login executa o login oficial do Claude Code (`claude auth login`), e o botão **Abrir página de login** abre no navegador o fluxo de login da Anthropic.
+3. Reinicie a IDE para que o Air liste os novos agentes.
+4. No chat do Air, abra um novo chat e escolha **Claude Code · <conta>**, por exemplo **Claude Code · Trabalho**.
+## Modos do chat
+
+O seletor de modo do chat oferece todos os modos de permissão do Claude Code:
+
+- **Perguntar antes de agir** (padrão): o Claude Code pergunta antes de agir.
+- **Aceitar edições**: as edições de arquivos são aceitas sem perguntar.
+- **Auto**: o Claude Code decide o que é seguro. O plano do Claude da conta precisa incluir o modo Auto.
+- **Não perguntar**: o que as suas regras de permissão não permitirem já é negado.
+- **Plano**: o Claude Code planeja o trabalho antes de fazer alterações.
+- **Ignorar permissões**: executa tudo sem perguntar. Use somente em sandboxes ou projetos totalmente confiáveis.
+
+O chat também tem seletores para estas opções. Cada uma é passada ao `claude` pela flag indicada, e uma mudança vale depois da resposta atual:
+
+- **Modelo** (`--model`): o padrão da conta, Fable, Opus, Sonnet ou Haiku.
+- **Esforço** (`--effort`): padrão, ou de `low` a `max`.
+- **Conta**: move o chat para outra conta. A conversa (`<id>.jsonl` e a pasta `<id>/`) é copiada para a pasta `projects` da conta nova, e a próxima mensagem a retoma lá com o login dessa conta. Credenciais nunca são lidas nem copiadas. O chat continua listado sob o agente original no Air.
+- **Compactação automática** (`--autocompact`): automática, ou um valor fixo de 100k a 1M tokens.
+- **Modelo de fallback** (`--fallback-model`).
+- **Claude no Chrome** (`--chrome` ou `--no-chrome`).
+- **Modo seguro** (`--safe-mode`).
+- **Limite de gasto** (`--max-budget-usd`), em USD.
+
+## Lista de chats, histórico e exclusão
+
+- A lista de chats do Air mostra as conversas salvas do Claude Code na pasta do projeto, da mais recente para a mais antiga, com o primeiro prompt como título. Ela lista as conversas da conta do agente, inclusive as iniciadas em um terminal com a mesma conta.
+- Uma conversa movida para outra conta pelo seletor **Conta** aparece somente sob o agente original.
+- Ao reabrir uma conversa da lista, o histórico salvo aparece de novo no chat, e a próxima mensagem continua a conversa.
+- Ao excluir uma conversa no Air, o transcrito (`<id>.jsonl` e a pasta `<id>/`) é removido de todas as contas que o têm, inclusive das cópias feitas pelo seletor **Conta**. A exclusão não pode ser desfeita.
+
+## Consumo e limites do plano
+
+- A barra de status mostra o widget **Claude 5h X% restante · semana Y% restante**, com os limites do plano de 5 horas e semanal. Ao passar o mouse sobre ele, a dica mostra os limites de cada conta.
+- Os limites semanais de Opus e Sonnet também são registrados por conta, quando o claude os informa.
+- O chat mostra um aviso quando um limite está perto de ser atingido ou já foi atingido.
+- No Air, o anel de contexto e o custo da sessão são atualizados enquanto você conversa, e cada resposta informa o uso de tokens.
+- Os dados vêm somente das respostas do próprio claude. O plugin nunca lê seus tokens OAuth nem suas credenciais, então uma conta recém-conectada mostra "—" até a primeira resposta dela.
+
+## Como funciona
+
+- O plugin grava uma entrada de agente por conta em `~/.jetbrains/acp.json`, mantendo os outros agentes que você já tiver ali. O Air lê esse arquivo, então reinicie a IDE depois de adicionar ou remover uma conta.
+- Cada agente inicia uma pequena bridge que fala o Agent Client Protocol (ACP) com o Air. A bridge vem com o plugin e roda no runtime Java da IDE.
+- Para cada chat, a bridge executa o comando oficial `claude` em modo programático (`claude -p`, com entrada e saída em stream-JSON), usando a pasta de configuração da conta do chat. Não são usados o Claude Agent SDK nem adaptadores de terceiros.
+- Texto, raciocínio, chamadas de ferramentas e diffs de edição aparecem no chat do Air. Os pedidos de permissão de ferramentas aparecem nas próprias janelas de permissão do Air.
+
+## Contas e compartilhamento
+
+- Cada conta tem sua própria pasta de configuração do Claude Code, definida por `CLAUDE_CONFIG_DIR`, em `~/.cc-agents-seats-for-air/profiles/<id>/claude`. Login, `.claude.json`, projetos e histórico de sessões ficam nessa pasta, então entrar ou sair de uma conta não afeta as outras.
+- A conta padrão usa `~/.claude` e não define `CLAUDE_CONFIG_DIR`, então o login que já existe ali é reaproveitado.
+- Para gerenciar as contas, abra **Configurações > AI > Air > CC Agents Seats for Air**, ou escolha **Ferramentas > Gerenciar contas do Claude**. A tabela de contas tem estas ações:
+  - **Adicionar conta…** cria uma conta com o nome que você digitar.
+  - **Renomear…** muda o nome de uma conta.
+  - **Remover…** remove uma conta do CC Agents Seats for Air. A janela tem a opção **Apagar também os dados desta conta (sai da conta e apaga a pasta dela)**. A conta padrão, **Pessoal**, não pode ser removida.
+  - **Entrar…** abre a janela de login, com etapas numeradas que mostram o nome da conta e uma dica sobre navegador já conectado a outra conta do Claude (saia dela, ou use uma janela privada). Os botões **Abrir página de login** e **Copiar link** ficam na janela, e a saída do Claude Code aparece em uma caixa monoespaçada. Se o Claude Code pedir um código, cole-o no campo **Código**, que é largo, e pressione Enter para enviar. O link **Entrar por um terminal** copia o comando para executar em um terminal.
+  - **Sair** desconecta essa conta. As outras contas não são afetadas.
+  - **Atualizar estado** atualiza o estado mostrado na tabela.
+  - **Reparar compartilhamento** liga novamente os itens compartilhados e mostra os que não puderam ser compartilhados.
+- A opção **Dar ao agente as ferramentas MCP da IDE** vale para novos chats depois de reiniciar a IDE.
+- A opção **Mostrar o ícone do Claude para estes agentes (experimental)** vem ligada por padrão e pode ser desligada em **Configurações > AI > Air > CC Agents Seats for Air**. Quando ligada, o plugin substitui, ao iniciar a IDE, um mapa privado de ícones do JetBrains Air, para que os agentes deste plugin mostrem o ícone próprio do Air para o Claude no seletor de sessões. Reinicie a IDE depois de ligar. Ela pode parar de funcionar após qualquer atualização do Air; nesse caso, o ícone genérico continua.
+- Compartilhados por todas as contas, sem nenhum passo extra. Os itens que já estão em `~/.claude` são compartilhados ao adicionar a conta. Os itens adicionados depois em `~/.claude` são ligados no próximo início da IDE, ou na hora com **Reparar compartilhamento**. Os itens compartilhados são:
+  - seu `CLAUDE.md` global, importado de `~/.claude/CLAUDE.md`;
+  - as pastas `skills/`, `agents/`, `commands/` e `plugins/`, ligadas a partir de `~/.claude` (junções no Windows, links simbólicos no macOS e no Linux);
+  - as configurações de `~/.claude/settings.json`, incluindo os plugins habilitados. A conta padrão as lê de `~/.claude`, como de costume. Cada uma das outras contas as recebe por `--settings ~/.claude/settings.json` sempre que o claude é iniciado para um chat, quando o arquivo existe; a pasta da conta não recebe uma cópia.
+- Um chat usa a conta do seu agente, a menos que você troque pelo seletor **Conta**.
+
+## Limitações conhecidas
+
+- Por padrão, o plugin tenta mostrar o ícone do Claude no seletor de agentes do Air (experimental; se o Air mudar, volta ao ícone genérico sem aviso), e você pode desligar em **Configurações > AI > Air > CC Agents Seats for Air**. Os agentes também não têm cartão na página Agents do Air. O Air não oferece API pública para nenhum dos dois. A opção experimental **Mostrar o ícone do Claude para estes agentes (experimental)** pode mostrar o ícone do Claude, mas usa partes internas e privadas do Air e pode parar de funcionar com atualizações do Air; nesse caso, o ícone genérico continua. Uma solução oficial exigiria que a JetBrains adicionasse um campo de ícone ao `~/.jetbrains/acp.json` ou uma API pública.
+
+## Privacidade e segurança
+
+- O CC Agents Seats for Air nunca lê, copia, guarda, registra em log nem transmite suas credenciais ou tokens do Claude, como `.credentials.json`, entradas do Keychain ou tokens OAuth.
+- O login acontece somente pelo `claude auth login`, o fluxo da própria Anthropic. O CC Agents Seats for Air não coleta nem repassa o seu login.
+- O servidor local de permissões escuta somente em `127.0.0.1` e exige um token aleatório.
+- Os logs em `~/.cc-agents-seats-for-air/logs` são gravados sem credenciais, e o token de permissão aparece mascarado.
+- O plugin executa somente o binário `claude` que você instalou, sem modificações, e não desativa nenhum dos métodos de login dele.
+
+## Aviso legal
+
+O CC Agents Seats for Air é um projeto independente. Não é afiliado, endossado nem patrocinado pela Anthropic ou pela JetBrains. Claude e Claude Code são marcas registradas da Anthropic. Cada pessoa usa a própria conta do Claude, e esse uso está sujeito aos termos da Anthropic para essa conta.
+
+## Compilação a partir do código-fonte
+
+É preciso JDK 25. O JetBrains Runtime (JBR) que vem com a IDE funciona. Compile com uma instalação local da IDE usando `-PplatformLocalPath`. Sem essa propriedade, o Gradle baixa a plataforma indicada por `platformVersion` em `gradle.properties`.
+
+Windows (PowerShell):
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\JetBrains\IntelliJ IDEA 2026.2\jbr"
+.\gradlew.bat buildPlugin -PplatformLocalPath="C:\Program Files\JetBrains\IntelliJ IDEA 2026.2"
+```
+
+macOS e Linux:
+
+```bash
+export JAVA_HOME="<pasta de instalação da IDE>/jbr"
+./gradlew buildPlugin -PplatformLocalPath="<pasta de instalação da IDE>"
+```
+
+No macOS, use a pasta `jbr` e a pasta de instalação dentro do pacote `.app` da IDE.
+
+Testes (use `.\gradlew.bat` no Windows):
+
+```bash
+./gradlew test :shared:test :bridge:test
+```
+
+## Licença
+
+Apache License 2.0. Veja [LICENSE](LICENSE). As notas de versão estão em [CHANGELOG.md](CHANGELOG.md).

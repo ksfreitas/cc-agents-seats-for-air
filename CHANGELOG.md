@@ -1,0 +1,117 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- The chat has an **Account** selector that moves an open conversation to another account: the bridge copies the conversation's transcript to that account and resumes it there from the next message. The chat stays listed under its original agent.
+- The chat lists the saved claude conversations of the project folder, including those started in a terminal. Reopening one replays its history, and deleting one removes its transcript from every account that holds it.
+
+### Changed
+
+- The usage widget shows the percentage left in the 5-hour and weekly windows, not the percentage used: **Claude 5h X% left · week Y% left**.
+- Correction to 0.1.5: reopening a saved chat now replays its history (`session/load`), so the note in 0.1.5 that the bridge does not replay history is out of date.
+
+### Removed
+
+- The **Automatic** agent, which chose the account for each project. Its entry in `~/.jetbrains/acp.json` is removed at the next start.
+- The project settings page, **Settings > AI > Air > CC Agents Seats for Air (Project)**, and the per-project account pin. The name **Automatic** is no longer reserved.
+
+### Fixed
+
+- The usage widget now reads the plan percentages that claude sends in `rate_limit_info.unifiedWindows`. Before, it showed "?%" while claude was under its warning threshold.
+- Accounts keep their sign-in after the data folder moves to `~/.cc-agents-seats-for-air`: the configuration folder of each account is moved to the new path.
+- Stopping the sign-in process no longer runs on the UI thread.
+- Diff reads are safer: files outside the project, and UNC or Windows device names, are no longer read.
+- Partial transcript copies are removed when a copy fails during an account switch.
+- Fixed races in the account switch of a chat.
+- Pending approvals and tool calls are closed when claude exits.
+- The usage widget treats a plan window whose reset time has passed as reset.
+- Removed accounts no longer appear in the status bar widget.
+- Logs no longer include file paths.
+
+## [0.1.13] - 2026-12-15
+
+### Changed
+
+- Renamed the project from Air Claude Accounts to CC Agents Seats for Air. The plugin id is now `br.com.ksfreitas.ccagentsseatsforair` (uninstall Air Claude Accounts first, because the id is different).
+- The data folder moves from `~/.air-claude-accounts` to `~/.cc-agents-seats-for-air` at the first start. If a file in the old folder is open, the old folder keeps being used and the move is retried at the next start.
+- The MCP permission server is now `cc-agents-seats-for-air`, and the bridge jar is `cc-agents-seats-for-air-bridge.jar`.
+- The saved value of the experimental Claude icon toggle is reset once, so the setting goes back to its default.
+- The build-time environment variable for the IDE path is now `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH` (it was `AIR_CLAUDE_ACCOUNTS_IDE_PATH`).
+
+## [0.1.6] - 2026-12-13
+
+### Added
+
+- The Air chat has selectors for the model (account default, Fable, Opus, Sonnet or Haiku), effort (default, or `low` to `max`), auto-compact (automatic, or 100k to 1M tokens), fallback model, Claude in Chrome, safe mode and spending limit. They are passed to `claude` as `--model`, `--effort`, `--autocompact`, `--fallback-model`, `--chrome` or `--no-chrome`, `--safe-mode` and `--max-budget-usd`. A change applies after the current reply.
+- Air's context ring and session cost now update (`usage_update`), and each turn reports its token usage.
+- Plan limits are recorded per account from claude's `rate_limit_event`: the 5-hour and weekly limits, plus the weekly Opus and Sonnet limits when claude reports them. They are shown in a new status bar widget, **Claude 5h X% · week Y%**, with a tooltip per account, and the chat shows a warning when a limit is close or reached. Limits are read only from claude's own stream output; the plugin never reads OAuth tokens, so figures appear after the first reply of each account.
+- Subagent tool calls now appear in Air, linked to their `Agent` or `Task` call.
+- Tool results are sent to Air as `rawOutput`.
+- The chat title comes from the first message.
+- Permission requests carry Air's presentation metadata.
+
+### Changed
+
+- The experimental Claude icon in the agent picker is now on by default. Turn it off in **Settings > AI > Air > Air Claude Accounts**.
+
+## [0.1.5] - 2026-12-13
+
+### Added
+
+- The permission mode selector now appears in the Air chat; the bridge sends the modes as an ACP `configOptions` entry of category `mode` and handles `session/set_config_option`.
+
+### Fixed
+
+- Reopening a saved chat no longer fails with "This agent cannot resume the saved session"; the bridge now supports `session/load` and `session/resume`, and the next prompt resumes the conversation with `claude --resume` when its transcript exists (otherwise a fresh claude session starts with the same id). History is not replayed by the bridge; Air shows its own saved transcript.
+
+## [0.1.4] - 2026-12-13
+
+### Added
+
+- The chat mode picker offers all Claude Code permission modes: Ask before actions (default), Accept edits, Auto (Claude Code decides what is safe; the account's Claude plan must include auto mode), Don't ask (denies anything your permission rules do not already allow), Plan, and Bypass permissions (runs everything without asking; only for sandboxes or fully trusted projects).
+- Experimental, off by default: the **Show the Claude icon for these agents (experimental)** setting in **Settings > AI > Air > Air Claude Accounts**. When it is on, the plugin replaces a private icon map in JetBrains Air at IDE start, so this plugin's agents show Air's own Claude icon in the session picker. Restart the IDE after turning it on. It may stop working after any Air update; on failure the generic icon stays.
+
+### Changed
+
+- The sign-in dialog is redesigned: numbered steps with the account name, a hint about a browser already signed in to another Claude account (sign out, or use a private window), **Open Sign-In Page** and **Copy Link** buttons, Claude Code output in a monospace box, a wide code field (Enter sends), and a **Sign in from a terminal instead** link that copies the command.
+- Messages now point to **Settings > AI > Air > Air Claude Accounts**.
+
+## [0.1.3] - 2026-12-13
+
+### Added
+
+- A new plugin icon: two overlapping people in orange, with light and dark variants.
+- Builds write `build/distributions/updatePlugins.xml`, so the build folder can be added as a custom plugin repository for local updates.
+
+## [0.1.2] - 2026-12-13
+
+### Changed
+
+- Renamed the plugin from Agent Seats to Air Claude Accounts. The plugin id is now `br.com.ksfreitas.airclaudeaccounts` (uninstall Agent Seats first, because the id is different), the packages are under `br.com.ksfreitas.airclaudeaccounts`, and the bridge jar is `air-claude-accounts-bridge.jar`.
+- The data folder is now `~/.air-claude-accounts`, with logs in `~/.air-claude-accounts/logs`. On the first start, `~/.agentseats` is moved to it automatically when the new folder does not exist yet. Its contents are never read.
+- The MCP permission server is now `air-claude-accounts`, and its tool is `mcp__air-claude-accounts__approve`.
+- Settings are under the Air settings group: **Settings > AI > Air > Air Claude Accounts** and **Air Claude Accounts (Project)**.
+
+### Added
+
+- The **Tools > Manage Claude Accounts** action opens the settings.
+- Skills are also listed under "/" in the chat.
+
+### Known limitations
+
+- Agents show Air's generic icon and have no card on Air's Agents page. Air exposes no public API for either, so the plugin cannot change this.
+
+## [0.1.0] - Unreleased
+
+### Added
+
+- One Claude Code agent per Claude account in the JetBrains Air chat, plus an Automatic agent that picks the account for each project.
+- Separate sign-in and session history per account, with global configuration (CLAUDE.md, skills, agents, commands and plugins) shared through `~/.claude`.
+- Native Air permission prompts, edit diffs and permission modes (ask, accept edits, plan).
+- English and Portuguese (Brazil) interface, following the language of the IDE.
