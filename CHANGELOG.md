@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-15
+
 ### Added
 
 - The chat has an **Account** selector that moves an open conversation to another account: the bridge copies the conversation's transcript to that account and resumes it there from the next message. The chat stays listed under its original agent.
