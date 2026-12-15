@@ -9,7 +9,7 @@ repositories {
 }
 
 kotlin {
-    jvmToolchain(25)
+    jvmToolchain(27)
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_21)
     }
