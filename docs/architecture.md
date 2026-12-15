@@ -54,3 +54,38 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Equal values and notices.** Setting the value already in use changes nothing. The "applies after this reply" notice is sent once per turn (`Session.takeDeferredNotice()`).
 - **Known gap.** With the default account (`~/.claude`), Air's own Claude Code integration registers every transcript as a second, terminal-type session of the same chat. The bridge cannot prevent it; the README warns against opening that copy.
 - Decision: [ADR-003](adr/003-background-agent-killed-and-duplicate-chat.md).
+
+## claude-chat-multi-account — 2026-12-15
+
+- **One bridge per account.** The plugin writes one `~/.jetbrains/acp.json` entry per account, named "Claude Code · <account>", that runs `java -jar cc-agents-seats-for-air-bridge.jar --profile <id> --locale <tag>`. Air starts it and speaks ACP v1 over stdio.
+- **One claude process per chat.** The bridge runs `claude -p` with stream-json in and out, `--session-id` on the first start and `--resume` after a cancel or a restart, with the account's `CLAUDE_CONFIG_DIR`. The default account uses `~/.claude` with no variable.
+- **Permissions.** A small MCP HTTP server inside the bridge (127.0.0.1, random port and token) offers the `approve` tool, passed as `--permission-prompt-tool`. Each call becomes a `session/request_permission` in Air.
+- **What is shared between accounts.** Accounts other than the default have `<data folder>/profiles/<id>/claude` with a `CLAUDE.md` that imports `@~/.claude/CLAUDE.md`, links to `skills`, `agents`, `commands` and `plugins`, and `--settings ~/.claude/settings.json`. Login, `.claude.json` and history stay per account.
+- **Login.** `claude auth login|logout|status` run with the account's environment. The plugin never sees credentials.
+- **Data folder.** `~/.cc-agents-seats-for-air/` holds `profiles.json`, `state.json`, `session-accounts.json`, `usage/`, `logs/` and `run/`.
+- **Changed since the spec.** The "Automatic" agent and the per-project account pin were removed. The bridge now advertises `loadSession`, `session/list` and `session/delete`, and replays saved chats.
+- Decision: [ADR-004](adr/004-claude-chat-multi-account.md).
+
+## air-agent-connector — 2026-12-15
+
+- **No native card.** A third-party plugin cannot register an Air agent (the needed modules are internal to the `jetbrains` namespace), so the agents stay in `~/.jetbrains/acp.json` with Air's generic icon.
+- **Settings.** The application and project settings pages sit under Air's settings group (`parentId="com.intellij.air.settings"`, a string reference only). `ManageAccountsAction` (Tools menu and Find Action) opens them from anywhere.
+- **Icon.** `ClaudeIconPatch` replaces Air's private icon map by reflection, as described in the wrong-icons-after-adding-profile section.
+- **Data folder move.** `resolveHome` moves an old data folder to the current one with a plain rename, so no credential file is opened. It retries at the next start if a file is open.
+- **Known gap.** No card on the Agents screen and no on/off switch, until JetBrains offers a public API.
+- Decision: [ADR-005](adr/005-air-agent-connector.md).
+
+## rename-to-cc-agents-seats-for-air — 2026-12-15
+
+- **One name everywhere.** Display name "CC Agents Seats for Air", kebab name `cc-agents-seats-for-air`, plugin id and package root `br.com.ksfreitas.ccagentsseatsforair`, class prefix `CcAgentsSeatsForAir`, environment variable prefix `CC_AGENTS_SEATS_FOR_AIR`, data folder `~/.cc-agents-seats-for-air`.
+- **Data folder chain.** At the first start `~/.cc-agents-seats-for-air` is created by moving `~/.air-claude-accounts`, or else `~/.agentseats`. If a file is open, the old folder keeps being used and the move is retried at the next start.
+- **Names that stay.** `Claude*` classes and files, the agent names in `acp.json` and the status bar text describe the official `claude` binary, not the product, and keep their names.
+- Decision: [ADR-006](adr/006-rename-to-cc-agents-seats-for-air.md).
+
+## switch-chat-account — 2026-12-15
+
+- **An `account` option in the chat bar.** It lists the accounts of `profiles.json`. Choosing one only schedules the switch (same `restartRequested` mechanism as model and effort).
+- **The copy happens at the next start.** In `Session.ensureProcess`, after the old process has stopped, `TranscriptTransfer.copy` copies `<sessionId>.jsonl` and the `<sessionId>/` folder from the current account's `projects` folder to the new one. Then `Session` records the new account, uses it for the login check, usage and limit warnings, and starts `claude` with `--resume`.
+- **Persistence.** `SessionAccounts` keeps `session-accounts.json` (origin, current account and copies per session). `session/load`, `session/list` and `session/delete` in `SessionManager` read it, so the chat stays listed under its original agent, opens on the current account, is hidden from other agents' lists, and is deleted from every account that holds it.
+- **Known gaps.** Rewind checkpoints (`file-history`), `todos` and `session-env` are not copied. The `_auth/status_update` label is per connection, not per session.
+- Decision: [ADR-007](adr/007-switch-chat-account.md).
