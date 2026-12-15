@@ -48,7 +48,7 @@ class UsageStore(private val paths: CcAgentsSeatsForAirPaths) {
         if (!Files.exists(file)) return null
         return try {
             parse(profileId, JsonFiles.readObject(file, quarantine = false) { JsonObject(emptyMap()) })
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             null
         }
     }
@@ -59,7 +59,7 @@ class UsageStore(private val paths: CcAgentsSeatsForAirPaths) {
         if (!Files.isDirectory(dir)) return emptyList()
         val fileNames = try {
             Files.newDirectoryStream(dir, "*.json").use { entries -> entries.map { it.fileName.toString() } }
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             return emptyList()
         }
         return fileNames
@@ -70,7 +70,7 @@ class UsageStore(private val paths: CcAgentsSeatsForAirPaths) {
                 // A file whose name is not a valid profile id is skipped, not fatal.
                 try {
                     load(id)
-                } catch (e: IllegalArgumentException) {
+                } catch (_: IllegalArgumentException) {
                     null
                 }
             }
@@ -172,7 +172,7 @@ private fun windowsOf(root: JsonObject): Map<String, JsonElement> = root.obj("wi
 private fun numberJson(value: Number?): JsonElement = if (value == null) JsonNull else JsonPrimitive(value)
 
 private fun windowJson(window: RateLimitWindow): JsonObject = JsonObject(
-    mapOf<String, JsonElement>(
+    mapOf(
         "status" to JsonPrimitive(window.status),
         "utilization" to numberJson(window.utilizationPercent?.takeIf { it.isFinite() }),
         "resetsAt" to numberJson(window.resetsAtEpochSeconds),
@@ -186,7 +186,7 @@ private fun usageJson(
     costUsd: Double?,
     updatedAt: Long,
 ): JsonObject = JsonObject(
-    mapOf<String, JsonElement>(
+    mapOf(
         "profileId" to JsonPrimitive(profileId),
         "updatedAt" to JsonPrimitive(updatedAt),
         "sessionCostUsd" to numberJson(costUsd),

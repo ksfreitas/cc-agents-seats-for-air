@@ -33,9 +33,9 @@ class TranscriptReplay(private val cwd: Path, private val messages: BridgeMessag
                     replayLine(line, mapper, out)
                 }
             }
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             // The file could not be read completely: the updates collected so far are kept.
-        } catch (e: UncheckedIOException) {
+        } catch (_: UncheckedIOException) {
             // Same as above: the reader failed while reading lines.
         }
         return out
@@ -138,7 +138,7 @@ private fun updatesOf(outputs: List<MapperOutput>): List<JsonObject> =
 private fun parse(line: String): JsonObject? =
     try {
         Json.parseToJsonElement(line) as? JsonObject
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         null
     }
 

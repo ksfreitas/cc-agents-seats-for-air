@@ -104,7 +104,7 @@ class ClaudeProcess(
         try {
             writeLine(line)
             true
-        } catch (e: IllegalStateException) {
+        } catch (_: IllegalStateException) {
             false
         }
 

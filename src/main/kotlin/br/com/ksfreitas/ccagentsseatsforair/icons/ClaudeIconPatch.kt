@@ -101,7 +101,7 @@ object ClaudeIconPatch {
         if (key == null || !unbox.declaringClass.isInstance(key)) return null
         return try {
             unbox.invoke(key) as? String
-        } catch (e: ReflectiveOperationException) {
+        } catch (_: ReflectiveOperationException) {
             null
         }
     }
@@ -126,11 +126,11 @@ object ClaudeIconPatch {
                 as? MutableMap<*, *> ?: return
             val lock = try {
                 contributor.javaClass.getDeclaredField(DESCRIPTOR_CACHE_LOCK_FIELD).apply { isAccessible = true }.get(contributor)
-            } catch (e: NoSuchFieldException) {
+            } catch (_: NoSuchFieldException) {
                 null
             }
             if (lock != null) synchronized(lock) { cache.clear() } else cache.clear()
-        } catch (e: ReflectiveOperationException) {
+        } catch (_: ReflectiveOperationException) {
             LOG.info("Claude icon: descriptor cache not cleared; restart the IDE if the icon does not show")
         }
     }

@@ -66,7 +66,7 @@ class ToolCallMapper(
         val base = cwd.normalize()
         val target = try {
             base.resolve(path).normalize()
-        } catch (e: InvalidPathException) {
+        } catch (_: InvalidPathException) {
             return path
         }
         if (!target.startsWith(base)) return path
@@ -143,7 +143,7 @@ class ToolCallMapper(
             "Bash" -> {
                 val command = input.text("command")
                 val description = input.text("description")
-                val title = if (description.isNotBlank()) description else command
+                val title = description.ifBlank { command }
                 ToolSpec(
                     title = truncateTitle(title),
                     content = listOf(textBlock("```\n$command\n```")),
@@ -163,7 +163,7 @@ class ToolCallMapper(
             }
             "Task", "Agent" -> {
                 val description = input.text("description")
-                ToolSpec(title = if (description.isNotBlank()) description else name)
+                ToolSpec(title = description.ifBlank { name })
             }
             "ExitPlanMode" -> {
                 val plan = input.text("plan")
@@ -229,9 +229,9 @@ class ToolCallMapper(
             if (isCredentialsName(real.fileName?.toString())) return null
             if (Files.size(real) >= MAX_DIFF_BYTES) return null
             Files.readString(real, StandardCharsets.UTF_8)
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             null
-        } catch (e: InvalidPathException) {
+        } catch (_: InvalidPathException) {
             null
         }
     }
@@ -255,7 +255,7 @@ private fun JsonObject.text(key: String): String =
 
 /** Object elements of an array field; empty when the field is missing or not an array. */
 private fun JsonObject.objects(key: String): List<JsonObject> =
-    (this[key] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+    (this[key] as? JsonArray)?.filterIsInstance<JsonObject>() ?: emptyList()
 
 /** Single-element list for a non-blank path, empty otherwise. */
 private fun pathList(path: String): List<String> = if (path.isBlank()) emptyList() else listOf(path)

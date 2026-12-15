@@ -82,7 +82,7 @@ class CcAgentsSeatsForAirPaths(
             return try {
                 Files.move(legacy, current)
                 current
-            } catch (e: IOException) {
+            } catch (_: IOException) {
                 when {
                     Files.exists(current, LinkOption.NOFOLLOW_LINKS) -> current
                     Files.isDirectory(legacy, LinkOption.NOFOLLOW_LINKS) -> legacy

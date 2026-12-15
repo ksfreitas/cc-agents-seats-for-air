@@ -69,9 +69,9 @@ private fun startClaude(claude: Path, configDir: String?, userHome: Path, cwd: P
         builder.environment().clear()
         builder.environment().putAll(ClaudeLocator.environmentFor(configDir, System.getenv()))
         builder.start()
-    } catch (e: IOException) {
+    } catch (_: IOException) {
         null
-    } catch (e: IllegalArgumentException) {
+    } catch (_: IllegalArgumentException) {
         null
     }
 
@@ -81,7 +81,7 @@ private fun awaitCommands(process: Process, requestId: String): JsonArray? {
         // One short line fits in an empty pipe buffer, so this write does not block.
         process.outputStream.write((initializeLine(requestId) + "\n").toByteArray(Charsets.UTF_8))
         process.outputStream.flush()
-    } catch (e: IOException) {
+    } catch (_: IOException) {
         return null
     }
     val result = CompletableFuture<JsonArray?>()
@@ -89,9 +89,9 @@ private fun awaitCommands(process: Process, requestId: String): JsonArray? {
     startDaemon("claude-probe-stderr") { drainStderr(process) }
     return try {
         result.get(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-    } catch (e: TimeoutException) {
+    } catch (_: TimeoutException) {
         null
-    } catch (e: InterruptedException) {
+    } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
         null
     }
@@ -103,7 +103,7 @@ private fun readCommands(process: Process, requestId: String): JsonArray? =
         process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
             lines.firstNotNullOfOrNull { CommandProbe.parseCommands(it, requestId) }
         }
-    } catch (e: IOException) {
+    } catch (_: IOException) {
         null
     }
 
@@ -111,7 +111,7 @@ private fun readCommands(process: Process, requestId: String): JsonArray? =
 private fun drainStderr(process: Process) {
     try {
         process.errorStream.copyTo(OutputStream.nullOutputStream())
-    } catch (e: IOException) {
+    } catch (_: IOException) {
         // The pipe closed together with the process; there is nothing left to drain.
     }
 }
@@ -150,7 +150,7 @@ private fun initializeLine(requestId: String): String =
 private fun parseObject(text: String): JsonObject? =
     try {
         Json.parseToJsonElement(text) as? JsonObject
-    } catch (e: SerializationException) {
+    } catch (_: SerializationException) {
         null
     }
 

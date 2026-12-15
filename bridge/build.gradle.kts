@@ -26,7 +26,6 @@ dependencies {
 
     testImplementation(platform("org.junit:junit-bom:5.14.5"))
     testImplementation("org.junit.jupiter:junit-jupiter")
-    testImplementation(kotlin("stdlib"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -36,6 +35,7 @@ tasks.test {
 
 // Self-contained jar for the CLI bridge: module classes plus all runtime dependencies.
 tasks.register<Jar>("bridgeJar") {
+    description = "Builds the self-contained CLI bridge jar with the module classes and all runtime dependencies."
     archiveFileName.set("cc-agents-seats-for-air-bridge.jar")
     manifest {
         attributes("Main-Class" to "br.com.ksfreitas.ccagentsseatsforair.bridge.MainKt")

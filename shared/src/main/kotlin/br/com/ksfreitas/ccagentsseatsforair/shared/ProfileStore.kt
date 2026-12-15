@@ -154,7 +154,7 @@ class ProfileStore(
     private fun rehomedConfigDir(configDir: String): String? {
         val path = try {
             Path.of(configDir).normalize()
-        } catch (e: InvalidPathException) {
+        } catch (_: InvalidPathException) {
             return null
         }
         if (!path.isAbsolute) return null
@@ -172,7 +172,7 @@ class ProfileStore(
         root: JsonObject,
         raw: List<JsonElement>,
     ): JsonObject = JsonObject(
-        root + mapOf<String, JsonElement>(
+        root + mapOf(
             "version" to JsonPrimitive(1),
             "claudePath" to jsonString(root.string("claudePath")),
             "useIdeMcp" to JsonPrimitive(root.bool("useIdeMcp") ?: true),

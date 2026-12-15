@@ -166,7 +166,7 @@ object ClaudeCommand {
     fun fileUriToPath(uri: String): String? {
         val parsed = try {
             URI(uri)
-        } catch (e: URISyntaxException) {
+        } catch (_: URISyntaxException) {
             return null
         }
         if (parsed.scheme?.equals("file", ignoreCase = true) != true) return null

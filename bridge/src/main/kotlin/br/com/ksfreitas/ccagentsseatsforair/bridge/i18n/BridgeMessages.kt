@@ -17,7 +17,7 @@ import java.util.ResourceBundle
  */
 class BridgeMessages(localeTag: String) {
 
-    /** The locale parsed from [localeTag]; blank means [Locale.ENGLISH]. */
+    /** The locale parsed from `localeTag`; blank means [Locale.ENGLISH]. */
     val locale: Locale =
         if (localeTag.isBlank()) Locale.ENGLISH else Locale.forLanguageTag(localeTag)
 

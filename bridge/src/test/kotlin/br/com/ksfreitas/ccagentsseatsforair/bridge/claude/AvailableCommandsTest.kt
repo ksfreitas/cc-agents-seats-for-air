@@ -22,7 +22,7 @@ class AvailableCommandsTest {
 
     @Test
     fun skillIsSentAsOneEntryWithSkillMarker() {
-        val skill = writeUserSkill("ks-codereview")
+        val skill = writeUserSkill()
         val result = build(command("ks-codereview", "Review code"))
         val entry = entries(result).single()
         assertEquals("ks-codereview", entry.str("name"))
@@ -83,7 +83,7 @@ class AvailableCommandsTest {
     fun skillReferenceAtStartIsRewritten() {
         assertEquals(
             "/ks-codereview now",
-            AvailableCommands.rewriteSkillReferences("\$ks-codereview now", setOf("ks-codereview")),
+            AvailableCommands.rewriteSkillReferences($$"$ks-codereview now", setOf("ks-codereview")),
         )
     }
 
@@ -91,20 +91,20 @@ class AvailableCommandsTest {
     fun skillReferenceAfterSpaceIsRewritten() {
         assertEquals(
             "please /ks-codereview",
-            AvailableCommands.rewriteSkillReferences("please \$ks-codereview", setOf("ks-codereview")),
+            AvailableCommands.rewriteSkillReferences($$"please $ks-codereview", setOf("ks-codereview")),
         )
     }
 
     @Test
     fun skillReferenceInsideWordIsNotRewritten() {
-        assertEquals("a\$x", AvailableCommands.rewriteSkillReferences("a\$x", setOf("x")))
+        assertEquals($$"a$x", AvailableCommands.rewriteSkillReferences($$"a$x", setOf("x")))
     }
 
     @Test
     fun unknownReferencesAreUntouched() {
         assertEquals(
-            "\$unknown and /ks-codereview",
-            AvailableCommands.rewriteSkillReferences("\$unknown and \$ks-codereview", setOf("ks-codereview")),
+            $$"$unknown and /ks-codereview",
+            AvailableCommands.rewriteSkillReferences($$"$unknown and $ks-codereview", setOf("ks-codereview")),
         )
     }
 
@@ -129,11 +129,11 @@ class AvailableCommandsTest {
         if (hint != null) put("argumentHint", hint)
     }
 
-    /** Writes `<claude>/skills/<name>/SKILL.md` and returns its absolute, normalized path. */
-    private fun writeUserSkill(name: String): Path {
-        val file = tmp.resolve("claude").resolve("skills").resolve(name).resolve("SKILL.md")
+    /** Writes `<claude>/skills/ks-codereview/SKILL.md` and returns its absolute, normalized path. */
+    private fun writeUserSkill(): Path {
+        val file = tmp.resolve("claude").resolve("skills").resolve("ks-codereview").resolve("SKILL.md")
         Files.createDirectories(file.parent)
-        Files.writeString(file, "---\nname: $name\n---\n")
+        Files.writeString(file, "---\nname: ks-codereview\n---\n")
         return file.toAbsolutePath().normalize()
     }
 }

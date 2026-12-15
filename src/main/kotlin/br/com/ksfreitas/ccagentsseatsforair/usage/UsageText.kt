@@ -150,7 +150,7 @@ object UsageText {
     private fun formatOrUnknown(toInstant: () -> Instant): String =
         try {
             formatInstant(toInstant())
-        } catch (e: DateTimeException) {
+        } catch (_: DateTimeException) {
             UNKNOWN
         }
 

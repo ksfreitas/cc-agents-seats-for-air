@@ -63,7 +63,7 @@ data class AuthStatus(
                     TIMEOUT_SECONDS,
                 )
                 if (result.timedOut) unknown() else parse(result.exitCode, result.stdout)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 unknown()
             }
 
@@ -72,7 +72,7 @@ data class AuthStatus(
         private fun parseObject(stdout: String): JsonObject? =
             try {
                 Json.parseToJsonElement(stdout) as? JsonObject
-            } catch (e: SerializationException) {
+            } catch (_: SerializationException) {
                 null
             }
 

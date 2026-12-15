@@ -23,7 +23,7 @@ data class BridgeArgs(val profile: String, val locale: String, val home: Path?) 
                     throw IllegalArgumentException("Unknown argument: $flag")
                 }
                 val value = args.getOrNull(index + 1)
-                if (value == null || value.isBlank() || value.startsWith("--")) {
+                if (value.isNullOrBlank() || value.startsWith("--")) {
                     throw IllegalArgumentException("Missing value for $flag")
                 }
                 when (flag) {

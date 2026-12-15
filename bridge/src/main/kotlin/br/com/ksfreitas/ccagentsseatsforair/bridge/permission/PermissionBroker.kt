@@ -86,12 +86,12 @@ class PermissionBroker(
         }
         val kind = try {
             outcomeKind(future.get())
-        } catch (e: InterruptedException) {
+        } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             "interrupted"
-        } catch (e: ExecutionException) {
+        } catch (_: ExecutionException) {
             "error"
-        } catch (e: CancellationException) {
+        } catch (_: CancellationException) {
             "cancelled"
         } finally {
             pending.remove(future)

@@ -48,7 +48,7 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Stat
     override fun install(statusBar: StatusBar) {
         installedStatusBar = statusBar
         refreshTask = AppExecutorUtil.getAppScheduledExecutorService()
-            .scheduleWithFixedDelay(Runnable { refresh() }, 0L, REFRESH_SECONDS, TimeUnit.SECONDS)
+            .scheduleWithFixedDelay({ refresh() }, 0L, REFRESH_SECONDS, TimeUnit.SECONDS)
     }
 
     override fun getText(): String = currentText
@@ -57,7 +57,7 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Stat
 
     override fun getTooltipText(): String? = currentTooltip
 
-    override fun getClickConsumer(): Consumer<MouseEvent>? = Consumer { openSettings() }
+    override fun getClickConsumer(): Consumer<MouseEvent> = Consumer { openSettings() }
 
     override fun dispose() {
         refreshTask?.cancel(false)
@@ -69,11 +69,11 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Stat
     private fun refresh() {
         try {
             val snapshots = UsageStore(CcAgentsSeatsForAirEnvironment.paths).loadAll()
-            val names = if (snapshots.isEmpty()) emptyMap<String, String>() else accountNames()
+            val names = if (snapshots.isEmpty()) emptyMap() else accountNames()
             val newText = UsageText.widgetText(snapshots.maxByOrNull { it.updatedAtEpochMillis }, ::bundleText)
             val newTooltip = UsageText.tooltipHtml(snapshots, names, ::bundleText)
             ApplicationManager.getApplication().invokeLater(
-                Runnable {
+                {
                     currentText = newText
                     currentTooltip = newTooltip
                     installedStatusBar?.updateWidget(ID())

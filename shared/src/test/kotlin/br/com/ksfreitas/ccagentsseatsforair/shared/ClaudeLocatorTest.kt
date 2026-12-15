@@ -136,10 +136,10 @@ class ClaudeLocatorTest {
         val cmd = Path.of("C:/tools/claude.CMD")
         val bat = Path.of("C:/tools/claude.bat")
         assertEquals(
-            listOf("cmd.exe", "/d", "/s", "/c", "\"\"${cmd}\" \"--version\"\""),
             ClaudeLocator.command(cmd, "--version"),
+            listOf("cmd.exe", "/d", "/s", "/c", "\"\"${cmd}\" \"--version\"\""),
         )
-        assertEquals(listOf("cmd.exe", "/d", "/s", "/c", "\"\"${bat}\"\""), ClaudeLocator.command(bat))
+        assertEquals(ClaudeLocator.command(bat), listOf("cmd.exe", "/d", "/s", "/c", "\"\"${bat}\"\""))
     }
 
     @Test

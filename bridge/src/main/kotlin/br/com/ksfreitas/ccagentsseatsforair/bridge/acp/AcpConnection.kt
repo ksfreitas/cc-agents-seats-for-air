@@ -150,7 +150,7 @@ class AcpConnection(
     private fun handleLine(line: String) {
         val element = try {
             json.parseToJsonElement(line)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             logLine("invalid JSON received")
             writeReply(buildErrorMessage(JsonNull, AcpErrorCodes.PARSE_ERROR, "Parse error", null))
             return

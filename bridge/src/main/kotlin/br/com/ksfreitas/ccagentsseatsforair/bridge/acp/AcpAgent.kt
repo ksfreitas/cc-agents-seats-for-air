@@ -34,7 +34,7 @@ class AcpAgent(
     private val connection: AcpConnection,
     private val args: BridgeArgs,
     private val log: BridgeLog,
-    private val paths: CcAgentsSeatsForAirPaths = args.home?.let { CcAgentsSeatsForAirPaths(home = it) } ?: CcAgentsSeatsForAirPaths(),
+    paths: CcAgentsSeatsForAirPaths = args.home?.let { CcAgentsSeatsForAirPaths(home = it) } ?: CcAgentsSeatsForAirPaths(),
     private val messages: BridgeMessages = BridgeMessages(args.locale),
     runnerFactory: ClaudeRunnerFactory = ClaudeProcess.factory { log.info(it) },
     env: BridgeEnvironment = BridgeEnvironment.Default,
@@ -281,7 +281,7 @@ class AcpAgent(
         val cwdText = stringParam(params, "cwd") ?: throw AcpError(AcpErrorCodes.INVALID_PARAMS, "cwd is required")
         return try {
             Path.of(cwdText)
-        } catch (e: InvalidPathException) {
+        } catch (_: InvalidPathException) {
             throw AcpError(AcpErrorCodes.INVALID_PARAMS, "invalid cwd")
         }
     }

@@ -115,7 +115,7 @@ class McpPermissionServer(
                 file,
                 setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
             )
-        } catch (e: UnsupportedOperationException) {
+        } catch (_: UnsupportedOperationException) {
             // Not a POSIX file system (Windows): owner-only permission bits do not apply.
         }
     }
@@ -293,7 +293,7 @@ class McpPermissionServer(
             airServers?.forEach { element ->
                 val server = element as? JsonObject ?: return@forEach
                 val name = server["name"].asStringOrNull()
-                if (name == null || name.isBlank() || name in OWN_SERVER_NAMES) return@forEach
+                if (name.isNullOrBlank() || name in OWN_SERVER_NAMES) return@forEach
                 val type = server["type"].asStringOrNull() ?: "stdio"
                 val entry = when (type) {
                     "stdio" -> stdioEntry(server)

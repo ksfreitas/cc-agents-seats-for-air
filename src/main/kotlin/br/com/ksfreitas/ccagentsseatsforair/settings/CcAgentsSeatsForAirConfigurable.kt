@@ -212,7 +212,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         if (enabled) {
             ClaudeIconPatch.apply()
         } else if (claudeIconWasOn) {
-            ApplicationManager.getApplication().invokeLater(Runnable {
+            ApplicationManager.getApplication().invokeLater({
                 Messages.showInfoMessage(
                     CcAgentsSeatsForAirBundle.message("settings.claudeIcon.restart"),
                     CcAgentsSeatsForAirBundle.message("settings.displayName"),
@@ -248,12 +248,12 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         if (!pathChanged && !mcpChanged) return
 
         val app = ApplicationManager.getApplication()
-        app.executeOnPooledThread(Runnable {
+        app.executeOnPooledThread {
             val service = ProfileService.getInstance()
             val failures = mutableListOf<String>()
             val pathSaved = pathChanged && runSave(failures) { service.setClaudePath(path.takeIf { it.isNotEmpty() }) }
             val mcpSaved = mcpChanged && runSave(failures) { service.setUseIdeMcp(mcp) }
-            app.invokeLater(Runnable {
+            app.invokeLater({
                 if (pathSaved) savedClaudePath = path
                 if (mcpSaved) savedUseIdeMcp = mcp
                 if (failures.isNotEmpty()) {
@@ -263,7 +263,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                     )
                 }
             }, ModalityState.any())
-        })
+        }
         if (pathChanged) refreshClaudeInfo()
     }
 
@@ -304,7 +304,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 ProfileService.getInstance().reorder(ids)
             } catch (e: Exception) {
                 thisLogger().warn("CC Agents Seats for Air reorder failed: ${e.javaClass.simpleName}")
-                app.invokeLater(Runnable {
+                app.invokeLater({
                     Messages.showErrorDialog(
                         CcAgentsSeatsForAirBundle.message("settings.saveFailed", e.message ?: e.javaClass.simpleName),
                         CcAgentsSeatsForAirBundle.message("settings.displayName"),
@@ -378,7 +378,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         val profile = selectedRow()?.profile ?: return
         val title = CcAgentsSeatsForAirBundle.message("settings.action.logout")
         val app = ApplicationManager.getApplication()
-        app.executeOnPooledThread(Runnable {
+        app.executeOnPooledThread {
             val claude = ClaudeCli.locate()
             val failure: String? = try {
                 val exitCode = claude?.let { ClaudeCli.logout(it, profile) }?.exitCode
@@ -387,14 +387,14 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 thisLogger().warn("CC Agents Seats for Air sign-out failed: ${e.javaClass.simpleName}")
                 CcAgentsSeatsForAirBundle.message("logout.failed", -1)
             }
-            app.invokeLater(Runnable {
+            app.invokeLater({
                 when {
                     claude == null -> Messages.showErrorDialog(CcAgentsSeatsForAirBundle.message("settings.claudePath.notFound"), title)
                     failure != null -> Messages.showErrorDialog(failure, title)
                 }
                 reload(bindValues = false)
             }, ModalityState.any())
-        })
+        }
     }
 
     /**
@@ -407,7 +407,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             val notShared = try {
                 ProfileService.getInstance().repairSharing()
             } catch (e: CorruptJsonException) {
-                app.invokeLater(Runnable {
+                app.invokeLater({
                     Messages.showErrorDialog(
                         CcAgentsSeatsForAirBundle.message("profiles.corrupt", e.path.toString()),
                         CcAgentsSeatsForAirBundle.message("settings.action.repair"),
@@ -418,7 +418,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             val lines = notShared.values
                 .filter { it.isNotEmpty() }
                 .map { items -> CcAgentsSeatsForAirBundle.message("settings.notShared", items.joinToString(", ")) }
-            app.invokeLater(Runnable {
+            app.invokeLater({
                 val message = if (lines.isEmpty()) {
                     CcAgentsSeatsForAirBundle.message("settings.sharing.ok")
                 } else {
@@ -433,13 +433,13 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** Fills the path field with the claude found by automatic detection. The search runs off the EDT. */
     private fun detectClaude() {
         val app = ApplicationManager.getApplication()
-        app.executeOnPooledThread(Runnable {
+        app.executeOnPooledThread {
             val located = ClaudeLocator.locate(null)?.toString() ?: ""
-            app.invokeLater(Runnable {
+            app.invokeLater({
                 claudeField.text = located
                 refreshClaudeInfo()
             }, ModalityState.any())
-        })
+        }
     }
 
     /**
@@ -450,7 +450,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
      */
     private fun runProfileChange(errorTitle: String, work: (ProfileService) -> List<String>) {
         val app = ApplicationManager.getApplication()
-        app.executeOnPooledThread(Runnable {
+        app.executeOnPooledThread {
             var error: String? = null
             var notShared: List<String> = emptyList()
             try {
@@ -463,7 +463,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 thisLogger().warn("CC Agents Seats for Air account change failed: ${e.javaClass.simpleName}")
                 error = e.message ?: e.javaClass.simpleName
             }
-            app.invokeLater(Runnable {
+            app.invokeLater({
                 error?.let { Messages.showErrorDialog(it, errorTitle) }
                 if (notShared.isNotEmpty()) {
                     Messages.showWarningDialog(
@@ -473,7 +473,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 }
                 reload(bindValues = false)
             }, ModalityState.any())
-        })
+        }
     }
 
     /**
@@ -493,7 +493,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             val config = try {
                 ProfileService.getInstance().load()
             } catch (e: CorruptJsonException) {
-                app.invokeLater(Runnable {
+                app.invokeLater({
                     Messages.showErrorDialog(
                         CcAgentsSeatsForAirBundle.message("profiles.corrupt", e.path.toString()),
                         CcAgentsSeatsForAirBundle.message("settings.displayName"),
@@ -501,7 +501,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 }, ModalityState.any())
                 return@Runnable
             }
-            app.invokeLater(Runnable {
+            app.invokeLater({
                 if (generation == reloadGeneration) {
                     // A move made while the file was being loaded keeps its order in the table.
                     showChecking(if (moveEpoch != startEpoch) withCurrentOrder(config, profiles) else config, bindValues)
@@ -516,7 +516,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                         if (generation != reloadGeneration) return@Runnable
                         val status = claude?.let { ClaudeCli.status(it, profile) }
                         val row = Row(profile, stateText(status?.state), methodText(status?.authMethod), status?.state, checked = true)
-                        app.invokeLater(Runnable {
+                        app.invokeLater({
                             if (generation == reloadGeneration) replaceRow(row)
                         }, ModalityState.any())
                     })
@@ -561,10 +561,10 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     private fun refreshClaudeInfo() {
         val typed = claudeField.text.trim().takeIf { it.isNotEmpty() }
         val app = ApplicationManager.getApplication()
-        app.executeOnPooledThread(Runnable {
+        app.executeOnPooledThread {
             val text = describeClaude(ClaudeLocator.locate(typed))
-            app.invokeLater(Runnable { claudeInfo.text = text }, ModalityState.any())
-        })
+            app.invokeLater({ claudeInfo.text = text }, ModalityState.any())
+        }
     }
 
     /** Text for the claude line: found with its version, too old, or not found. Call off the EDT. */

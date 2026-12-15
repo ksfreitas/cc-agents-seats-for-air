@@ -101,11 +101,11 @@ object JsonFiles {
         val root = try {
             val text = Files.readString(path, StandardCharsets.UTF_8).removePrefix(0xFEFF.toChar().toString())
             compact.parseToJsonElement(text)
-        } catch (e: SerializationException) {
+        } catch (_: SerializationException) {
             null
-        } catch (e: IllegalArgumentException) {
+        } catch (_: IllegalArgumentException) {
             null
-        } catch (e: CharacterCodingException) {
+        } catch (_: CharacterCodingException) {
             null
         }
         return root as? JsonObject
@@ -116,7 +116,7 @@ object JsonFiles {
         val target = path.resolveSibling("${path.fileName}.corrupt-${System.currentTimeMillis()}")
         try {
             Files.move(path, target)
-        } catch (e: NoSuchFileException) {
+        } catch (_: NoSuchFileException) {
             // Another reader already renamed it.
         }
     }
@@ -158,7 +158,7 @@ object JsonFiles {
     private fun moveOver(tmp: Path, path: Path) {
         try {
             Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (e: AtomicMoveNotSupportedException) {
+        } catch (_: AtomicMoveNotSupportedException) {
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
         }
     }
@@ -169,9 +169,9 @@ object JsonFiles {
         if (Files.getFileAttributeView(path, PosixFileAttributeView::class.java) == null) return
         try {
             Files.setPosixFilePermissions(tmp, Files.getPosixFilePermissions(path))
-        } catch (e: UnsupportedOperationException) {
+        } catch (_: UnsupportedOperationException) {
             // Permissions cannot be copied here; the new file keeps the default permissions.
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             // Permissions cannot be copied here; the new file keeps the default permissions.
         }
     }

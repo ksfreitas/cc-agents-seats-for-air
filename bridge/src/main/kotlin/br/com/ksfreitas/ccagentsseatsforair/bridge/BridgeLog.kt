@@ -37,13 +37,13 @@ class BridgeLog(private val file: Path) {
                 rotateIfNeeded()
                 file.toAbsolutePath().parent?.let { Files.createDirectories(it) }
                 Files.write(file, bytes, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 // Logging must not break the bridge; the stderr copy below is still written.
             }
             try {
                 System.err.write(bytes, 0, bytes.size)
                 System.err.flush()
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 // Ignored for the same reason.
             }
         }
@@ -66,7 +66,7 @@ class BridgeLog(private val file: Path) {
 
         /** Replaces bearer tokens, 64-character hex tokens and Anthropic keys with "***" placeholders. */
         fun redact(text: String): String =
-            text.replace(BEARER, "\$1***")
+            text.replace(BEARER, $$"$1***")
                 .replace(ANTHROPIC_KEY, "sk-ant-***")
                 .replace(HEX_TOKEN, "***")
     }

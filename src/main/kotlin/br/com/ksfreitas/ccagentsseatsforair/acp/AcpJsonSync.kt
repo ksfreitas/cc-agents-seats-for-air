@@ -114,11 +114,11 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
             val text = Files.readString(file, StandardCharsets.UTF_8)
             val body = if (text.startsWith(BYTE_ORDER_MARK)) text.substring(1) else text
             JsonFiles.compact.parseToJsonElement(body)
-        } catch (e: SerializationException) {
+        } catch (_: SerializationException) {
             null
-        } catch (e: IllegalArgumentException) {
+        } catch (_: IllegalArgumentException) {
             null
-        } catch (e: CharacterCodingException) {
+        } catch (_: CharacterCodingException) {
             null
         }
         return parsed as? JsonObject ?: throw AcpJsonException("acp.json is not valid JSON")

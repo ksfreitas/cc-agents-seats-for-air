@@ -151,7 +151,7 @@ class ConfigDirLinker(
     private fun unlink(path: Path): Boolean = try {
         if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) Files.delete(path)
         true
-    } catch (e: IOException) {
+    } catch (_: IOException) {
         false
     }
 
@@ -185,7 +185,7 @@ class ConfigDirLinker(
                 val absolute = path.toAbsolutePath().normalize()
                 val parent = absolute.parent ?: return false
                 absolute.toRealPath() != parent.toRealPath().resolve(absolute.fileName)
-            } catch (e: IOException) {
+            } catch (_: IOException) {
                 // An unresolvable target still means a link, e.g. a junction to a missing folder.
                 true
             }

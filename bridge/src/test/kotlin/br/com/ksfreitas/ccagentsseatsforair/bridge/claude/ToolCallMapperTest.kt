@@ -175,11 +175,11 @@ class ToolCallMapperTest {
         Files.writeString(credentials, "secret")
         try {
             Files.createSymbolicLink(cwd.resolve("notes.txt"), credentials)
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             Assumptions.assumeTrue(false, "symbolic links are not available")
-        } catch (e: UnsupportedOperationException) {
+        } catch (_: UnsupportedOperationException) {
             Assumptions.assumeTrue(false, "symbolic links are not supported")
-        } catch (e: SecurityException) {
+        } catch (_: SecurityException) {
             Assumptions.assumeTrue(false, "symbolic links are not permitted")
         }
 

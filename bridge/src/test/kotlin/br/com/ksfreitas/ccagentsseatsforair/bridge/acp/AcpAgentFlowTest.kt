@@ -332,7 +332,7 @@ class AcpAgentFlowTest {
         val h = harness()
         val sessionId = h.newSession()
 
-        val reply = h.call("session/set_model", modelParams(sessionId, "sonnet"))
+        val reply = h.call("session/set_model", modelParams(sessionId))
 
         assertEquals(JsonObject(emptyMap()), reply["result"])
         h.awaitUpdate(sessionId) { update -> update.str("sessionUpdate") == "config_option_update" }
@@ -458,9 +458,9 @@ class AcpAgentFlowTest {
         put("modeId", modeId)
     }
 
-    private fun modelParams(sessionId: String, modelId: String): JsonObject = buildJsonObject {
+    private fun modelParams(sessionId: String): JsonObject = buildJsonObject {
         put("sessionId", sessionId)
-        put("modelId", modelId)
+        put("modelId", "sonnet")
     }
 
     /** Polls [probe] every few milliseconds until it returns a value or the timeout expires. */
@@ -622,7 +622,7 @@ class AcpAgentFlowTest {
         }
 
         override fun stop() {
-            finish(143, emptyList())
+            finish(emptyList())
         }
 
         override fun sendLine(line: String): Boolean = alive.get()
@@ -631,16 +631,16 @@ class AcpAgentFlowTest {
             get() = alive.get()
 
         /** Reports the exit once, and only while the process is alive. */
-        private fun finish(code: Int, tail: List<String>) {
-            if (alive.compareAndSet(true, false)) exitSink?.invoke(code, tail)
+        private fun finish(tail: List<String>) {
+            if (alive.compareAndSet(true, false)) exitSink?.invoke(143, tail)
         }
     }
 
     /** Fixed claude path, a supported version and a connected login. */
     private class FakeEnv(private val claudePath: Path) : BridgeEnvironment {
-        override fun locateClaude(configured: String?): Path? = claudePath
+        override fun locateClaude(configured: String?): Path = claudePath
 
-        override fun claudeVersion(claude: Path): String? = "2.1.400"
+        override fun claudeVersion(claude: Path): String = "2.1.400"
 
         override fun authStatus(claude: Path, configDir: String?): AuthStatus =
             AuthStatus(AuthState.CONNECTED, "claude.ai", null, null)

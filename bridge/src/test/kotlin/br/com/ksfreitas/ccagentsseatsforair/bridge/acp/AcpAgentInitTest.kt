@@ -43,7 +43,7 @@ class AcpAgentInitTest {
                 """"params":{"protocolVersion":2,"clientCapabilities":{}}}""",
         )
 
-        val result = awaitReply(h.output, "0").getValue("result").jsonObject
+        val result = awaitReply(h.output).getValue("result").jsonObject
         assertEquals("1", result.getValue("protocolVersion").jsonPrimitive.content)
 
         val capabilities = result.getValue("agentCapabilities").jsonObject
@@ -78,20 +78,15 @@ class AcpAgentInitTest {
 
     private fun parse(line: String): JsonObject = Json.parseToJsonElement(line).jsonObject
 
-    private fun awaitReply(output: LineCollector, id: String): JsonObject =
-        awaitValue("reply with id $id") {
-            output.lines().map { parse(it) }.firstOrNull { reply ->
-                reply["id"]?.jsonPrimitive?.content == id
-            }
-        }
-
-    /** Polls [probe] every few milliseconds until it returns a non-null value or the timeout expires. */
-    private fun <T : Any> awaitValue(what: String, probe: () -> T?): T {
+    /** Polls every few milliseconds until the reply with id 0 is found or the timeout expires. */
+    private fun awaitReply(output: LineCollector): JsonObject {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
         while (true) {
-            val value = probe()
-            if (value != null) return value
-            if (System.nanoTime() >= deadline) throw AssertionError("timed out waiting for $what")
+            val found = output.lines().map { parse(it) }.firstOrNull { reply ->
+                reply["id"]?.jsonPrimitive?.content == "0"
+            }
+            if (found != null) return found
+            if (System.nanoTime() >= deadline) throw AssertionError("timed out waiting for reply with id 0")
             Thread.sleep(5)
         }
     }

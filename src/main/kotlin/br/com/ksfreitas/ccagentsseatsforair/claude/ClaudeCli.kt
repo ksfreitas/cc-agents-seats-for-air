@@ -28,7 +28,7 @@ object ClaudeCli {
             ProfileStore(CcAgentsSeatsForAirEnvironment.paths)
                 .load(CcAgentsSeatsForAirBundle.message("profile.default.name"))
                 .claudePath
-        } catch (e: CorruptJsonException) {
+        } catch (_: CorruptJsonException) {
             // An unreadable profiles.json is reported elsewhere; detection still works without it.
             null
         }
@@ -76,7 +76,7 @@ object ClaudeCli {
             if (dir == null) {
                 "Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue; & \"$exe\" auth login"
             } else {
-                "\$env:CLAUDE_CONFIG_DIR=\"$dir\"; & \"$exe\" auth login"
+                $$"$env:CLAUDE_CONFIG_DIR=\"$$dir\"; & \"$$exe\" auth login"
             }
         } else {
             if (dir == null) {

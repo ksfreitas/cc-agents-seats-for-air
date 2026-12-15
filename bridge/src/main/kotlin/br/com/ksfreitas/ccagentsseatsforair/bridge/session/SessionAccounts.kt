@@ -36,7 +36,7 @@ internal class SessionAccounts(private val paths: CcAgentsSeatsForAirPaths) {
     /** Every valid entry by session id. Malformed entries are skipped; an unparseable file gives an empty map. */
     fun all(): Map<String, Entry> = try {
         allOrThrow()
-    } catch (e: CorruptJsonException) {
+    } catch (_: CorruptJsonException) {
         emptyMap()
     }
 
@@ -91,12 +91,12 @@ internal class SessionAccounts(private val paths: CcAgentsSeatsForAirPaths) {
 
     /** Copy of [root] with the "sessions" object replaced and the version set to 1. */
     private fun withSessions(root: JsonObject, sessions: Map<String, JsonElement>): JsonObject = JsonObject(
-        root + mapOf<String, JsonElement>("version" to JsonPrimitive(1), "sessions" to JsonObject(sessions)),
+        root + mapOf("version" to JsonPrimitive(1), "sessions" to JsonObject(sessions)),
     )
 
     /** The stored form of one entry, with `updatedAt` set to the current time. */
     private fun entryJson(origin: String, account: String, copies: Set<String>): JsonObject = JsonObject(
-        mapOf<String, JsonElement>(
+        mapOf(
             "origin" to JsonPrimitive(origin),
             "account" to JsonPrimitive(account),
             "copies" to JsonArray(copies.map { JsonPrimitive(it) }),

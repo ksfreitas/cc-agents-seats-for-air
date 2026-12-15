@@ -90,7 +90,7 @@ class LoginDialog(
     private val listener = object : ProcessListener {
         override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
             val text = event.text
-            ApplicationManager.getApplication().invokeLater(Runnable { appendOutput(text) }, ModalityState.any())
+            ApplicationManager.getApplication().invokeLater({ appendOutput(text) }, ModalityState.any())
         }
 
         override fun processTerminated(event: ProcessEvent) {
@@ -98,7 +98,7 @@ class LoginDialog(
             timeout?.cancel(false)
             val exitCode = event.exitCode
             if (!closing) {
-                ApplicationManager.getApplication().executeOnPooledThread(Runnable { onProcessEnded(exitCode) })
+                ApplicationManager.getApplication().executeOnPooledThread { onProcessEnded(exitCode) }
             }
         }
     }
@@ -157,8 +157,8 @@ class LoginDialog(
         ApplicationManager.getApplication().executeOnPooledThread(Runnable {
             val started = try {
                 OSProcessHandler(ClaudeCli.loginCommandLine(claude, profile))
-            } catch (e: ExecutionException) {
-                ApplicationManager.getApplication().invokeLater(Runnable {
+            } catch (_: ExecutionException) {
+                ApplicationManager.getApplication().invokeLater({
                     loginStatus.text = CcAgentsSeatsForAirBundle.message("login.failed", -1)
                 }, ModalityState.any())
                 return@Runnable
@@ -172,7 +172,7 @@ class LoginDialog(
             started.addProcessListener(listener)
             started.startNotify()
             timeout = AppExecutorUtil.getAppScheduledExecutorService()
-                .schedule(Runnable { onTimeout() }, TIMEOUT_MINUTES, TimeUnit.MINUTES)
+                .schedule({ onTimeout() }, TIMEOUT_MINUTES, TimeUnit.MINUTES)
         })
     }
 
@@ -195,7 +195,7 @@ class LoginDialog(
         if (ended || closing) return
         closing = true
         handler?.destroyProcess()
-        ApplicationManager.getApplication().invokeLater(Runnable {
+        ApplicationManager.getApplication().invokeLater({
             loginStatus.text = CcAgentsSeatsForAirBundle.message("login.timeout")
         }, ModalityState.any())
     }
@@ -208,7 +208,7 @@ class LoginDialog(
         closing = true
         timeout?.cancel(false)
         val running = handler?.takeUnless { it.isProcessTerminated } ?: return
-        ApplicationManager.getApplication().executeOnPooledThread(Runnable { running.destroyProcess() })
+        ApplicationManager.getApplication().executeOnPooledThread { running.destroyProcess() }
     }
 
     /** Appends one chunk of output and scrolls to its end. EDT only. */

@@ -26,7 +26,7 @@ class SkillCatalog(private val claudeDir: Path, private val cwd: Path) {
             } else {
                 projectOrUserSkill(name)
             }
-        } catch (e: InvalidPathException) {
+        } catch (_: InvalidPathException) {
             null
         }
     }
@@ -62,9 +62,9 @@ class SkillCatalog(private val claudeDir: Path, private val cwd: Path) {
         if (!Files.isRegularFile(registry)) return null
         return try {
             Json.parseToJsonElement(Files.readString(registry)) as? JsonObject
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             null
-        } catch (e: SerializationException) {
+        } catch (_: SerializationException) {
             null
         }
     }

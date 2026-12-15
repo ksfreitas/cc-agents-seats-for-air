@@ -42,7 +42,7 @@ class ClaudeCliTest {
     fun manualLoginCommandQuotesPathsWithSpacesOnWindows() {
         val command = ClaudeCli.manualLoginCommand(claude, profile(configDir = configDir), isWindows = true)
 
-        assertEquals("\$env:CLAUDE_CONFIG_DIR=\"$configDir\"; & \"$claude\" auth login", command)
+        assertEquals($$"$env:CLAUDE_CONFIG_DIR=\"$$configDir\"; & \"$$claude\" auth login", command)
     }
 
     @Test

@@ -238,7 +238,7 @@ class StreamJsonMapper(
     private fun parse(line: String): JsonElement? =
         try {
             Json.parseToJsonElement(line)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
 
@@ -247,8 +247,7 @@ class StreamJsonMapper(
      * Other subtypes are ignored; the ones in SILENT_SYSTEM_SUBTYPES are dropped silently, the rest are logged by subtype.
      */
     private fun mapSystem(root: JsonObject): List<MapperOutput> {
-        val subtype = root.stringField("subtype")
-        return when (subtype) {
+        return when (val subtype = root.stringField("subtype")) {
             "init" -> {
                 val model = root.stringField("model") ?: "unknown"
                 val version = root.stringField("claude_code_version") ?: "unknown"
@@ -697,7 +696,7 @@ private fun JsonObject.stringField(key: String): String? =
 
 /** Object elements of an array field; empty when the field is missing or not an array. */
 private fun JsonObject.objectsField(key: String): List<JsonObject> =
-    (this[key] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
+    (this[key] as? JsonArray)?.filterIsInstance<JsonObject>() ?: emptyList()
 
 /** Double value of a number field, or null when it is missing or not a JSON number. */
 private fun JsonObject.number(key: String): Double? =
@@ -755,7 +754,7 @@ private fun toolCallMeta(name: String, input: JsonObject, parent: String?): Map<
 /** parentToolUseId and toolResponse entries of an update from a subagent line; none for a top-level line. */
 private fun parentMeta(parent: String?): Map<String, JsonElement> {
     if (parent == null) return emptyMap()
-    return mapOf<String, JsonElement>(
+    return mapOf(
         "parentToolUseId" to JsonPrimitive(parent),
         "toolResponse" to buildJsonObject { put("parentToolUseId", parent) },
     )

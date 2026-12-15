@@ -106,7 +106,7 @@ object ClaudeLocator {
         try {
             val result = ProcessRunner.run(command(claude, "--version"), env, null, 10)
             if (result.timedOut || result.exitCode != 0) null else parseVersion(result.stdout)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
 
@@ -143,7 +143,7 @@ object ClaudeLocator {
     private fun toPath(value: String): Path? =
         try {
             Path.of(value)
-        } catch (e: InvalidPathException) {
+        } catch (_: InvalidPathException) {
             null
         }
 }
