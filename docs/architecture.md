@@ -37,3 +37,11 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Undone on unload.** `ClaudeIconPluginListener` (`DynamicPluginListener`) calls `ClaudeIconPatch.restore()` before this plugin is unloaded or updated. It puts Air's original map back (`ClaudeIconMap.original`), so the next version patches a clean map.
 - **Known gap.** Air's fallback descriptors, used for conversations of an agent that left the catalog, always use the generic icon.
 - Decision: [ADR-002](adr/002-wrong-icons-after-adding-profile.md).
+
+## background-agent-killed-and-duplicate-chat — 2026-12-15
+
+- **A setting change is a process restart.** Options reach claude as flags, so `Session.setOption` and `Session.setAccount` request a restart (`restartRequested`) that is carried out at the end of a turn or before the next start (`ensureProcess`), always with `--resume <same id>`.
+- **Work outside a turn blocks the restart.** `Session.backgroundBusyLocked()` is true while an autonomous turn runs or a background task is active. In that state the live process is kept, the restart stays pending, and it happens at the first prompt after the work ends. `releaseIfIdle` follows the same rule.
+- **Equal values and notices.** Setting the value already in use changes nothing. The "applies after this reply" notice is sent once per turn (`Session.takeDeferredNotice()`).
+- **Known gap.** With the default account (`~/.claude`), Air's own Claude Code integration registers every transcript as a second, terminal-type session of the same chat. The bridge cannot prevent it; the README warns against opening that copy.
+- Decision: [ADR-003](adr/003-background-agent-killed-and-duplicate-chat.md).

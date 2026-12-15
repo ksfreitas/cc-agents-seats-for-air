@@ -196,6 +196,9 @@ internal class Session(
     private var autonomousId: String? = null
     private var autonomousCount = 0
 
+    // True once the running turn has shown the deferred-setting notice, so several setting changes show it only once.
+    private var deferredNoticeSent = false
+
     // Cost of the running claude process as its total_cost_usd reports it, and the cost of this session.
     private var lastProcessCost = 0.0
     private var sessionCost = 0.0
@@ -220,6 +223,7 @@ internal class Session(
             if (turn != null) throw AcpError(AcpErrorCodes.INTERNAL_ERROR, messages.get("turn.busy"))
             turn = current
             cancelled = false
+            deferredNoticeSent = false
             lastActivity = clock()
         }
         try {
@@ -294,7 +298,8 @@ internal class Session(
             pendingProfile = target
             val current = runner
             when {
-                busy -> {
+                // Background work runs outside a turn, and stopping claude now would kill it: the switch waits too.
+                busy || backgroundBusyLocked() -> {
                     accountRestart = true
                     restartRequested = true
                     Pair<ClaudeRunner?, Boolean>(null, true)
@@ -315,12 +320,26 @@ internal class Session(
      * Sets one config option: "mode", "model", "effort", "autocompact", "fallbackModel", "chrome", "safeMode"
      * or "maxBudget". The value must already be checked with [ModeOptions.isValid]; an unknown config id
      * throws [IllegalArgumentException].
-     * Returns true when the change is deferred because a turn is running: the restart then waits for
-     * that turn to end, and the new value applies after that reply. Otherwise a live process is
+     * A value equal to the one in use changes nothing and returns false.
+     * Returns true when the change is deferred because a turn, an autonomous turn or a background task is running:
+     * the restart then waits for that work to end, and the new value applies after it. Otherwise a live process is
      * stopped now and the next prompt resumes it with the new value.
      */
     fun setOption(configId: String, value: String): Boolean {
         val (stale, deferred) = synchronized(lock) {
+            val previous = when (configId) {
+                ModeOptions.CONFIG_ID -> mode
+                ModeOptions.MODEL_CONFIG_ID -> model
+                ModeOptions.EFFORT_CONFIG_ID -> effort
+                ModeOptions.AUTOCOMPACT_CONFIG_ID -> autocompact
+                ModeOptions.FALLBACK_MODEL_CONFIG_ID -> fallbackModel
+                ModeOptions.CHROME_CONFIG_ID -> chrome
+                ModeOptions.SAFE_MODE_CONFIG_ID -> safeMode
+                ModeOptions.MAX_BUDGET_CONFIG_ID -> maxBudget
+                else -> throw IllegalArgumentException("Unknown config option: $configId")
+            }
+            // The value already in use changes nothing, so claude is not restarted.
+            if (previous == value) return false
             when (configId) {
                 ModeOptions.CONFIG_ID -> mode = value
                 ModeOptions.MODEL_CONFIG_ID -> model = value
@@ -330,11 +349,12 @@ internal class Session(
                 ModeOptions.CHROME_CONFIG_ID -> chrome = value
                 ModeOptions.SAFE_MODE_CONFIG_ID -> safeMode = value
                 ModeOptions.MAX_BUDGET_CONFIG_ID -> maxBudget = value
-                else -> throw IllegalArgumentException("Unknown config option: $configId")
+                else -> Unit
             }
             val current = runner
             when {
-                turn != null -> {
+                // Background work runs outside a turn, and stopping claude now would kill it: the restart waits too.
+                turn != null || backgroundBusyLocked() -> {
                     optionRestart = true
                     restartRequested = true
                     Pair<ClaudeRunner?, Boolean>(null, true)
@@ -353,6 +373,16 @@ internal class Session(
 
     /** Sets the permission mode. The same as [setOption] for the "mode" config option. */
     fun setMode(modeId: String): Boolean = setOption(ModeOptions.CONFIG_ID, modeId)
+
+    /** True the first time it is called in a turn, so the deferred-setting notice is shown once per turn. */
+    internal fun takeDeferredNotice(): Boolean = synchronized(lock) {
+        if (deferredNoticeSent) {
+            false
+        } else {
+            deferredNoticeSent = true
+            true
+        }
+    }
 
     /**
      * Display name of the account in use, used as the account label in Air. A scheduled switch does not change it
@@ -507,12 +537,13 @@ internal class Session(
 
     /**
      * Starts `claude` unless the current process is alive and no restart is pending.
+     * A pending restart waits while a background task or an autonomous turn runs, so that work is not killed.
      * A process that is replaced is detached first, so its late exit callback is ignored.
      */
     private fun ensureProcess(claude: Path) {
         val stale = synchronized(lock) {
             val current = runner
-            if (current != null && current.isAlive && !restartRequested) return
+            if (current != null && current.isAlive && (!restartRequested || backgroundBusyLocked())) return
             runner = null
             current
         }
@@ -676,10 +707,19 @@ internal class Session(
         }
     }
 
-    /** Stops the process after a turn in which a setting changed. The next prompt starts it again. */
+    /**
+     * True when claude runs work outside a turn: an autonomous turn, or a background task not settled yet. Stopping the
+     * process then would kill that work. The caller holds [lock].
+     */
+    private fun backgroundBusyLocked(): Boolean = autonomousId != null || mapper.activeBackgroundTaskCount() > 0
+
+    /**
+     * Stops the process after a turn in which a setting changed. The next prompt starts it again. While a background
+     * task or an autonomous turn runs, the process is kept and the restart stays pending.
+     */
     private fun stopRunnerIfRestartRequested() {
         val stale = synchronized(lock) {
-            if (!restartRequested) return
+            if (!restartRequested || backgroundBusyLocked()) return
             val current = runner
             runner = null
             current

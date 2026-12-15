@@ -792,6 +792,146 @@ class SessionManagerTest {
     }
 
     @Test
+    fun `setting changed during a turn does not stop claude while a background task runs`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("partial"))), turn("next"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+        factory.runners.single().emit(listOf(BACKGROUND_TASK_STARTED))
+
+        manager.setOption(sessionId, "effort", "high")
+        factory.runners.single().emit(listOf(RESULT_SUCCESS))
+
+        assertEquals("end_turn", running.get(5, TimeUnit.SECONDS))
+        assertTrue(factory.runners.single().isAlive, "the process was stopped while a background task runs")
+        assertTrue(failedTaskUpdates().isEmpty(), "a background task was failed: ${failedTaskUpdates()}")
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("next")).stopReason)
+        assertEquals(1, factory.launches.size, "the process restarted while a background task runs")
+    }
+
+    @Test
+    fun `pending restart applies once the background task ends`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("partial"))), turn("next"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+        factory.runners.single().emit(listOf(BACKGROUND_TASK_STARTED))
+        manager.setOption(sessionId, "effort", "high")
+        factory.runners.single().emit(listOf(RESULT_SUCCESS))
+        assertEquals("end_turn", running.get(5, TimeUnit.SECONDS))
+        assertTrue(factory.runners.single().isAlive, "the process was stopped while a background task runs")
+
+        factory.runners.single().emit(listOf(BACKGROUND_TASK_COMPLETED))
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("again")).stopReason)
+        assertEquals(2, factory.launches.size)
+        assertFalse(factory.runners.first().isAlive, "the old process was not stopped for the restart")
+        val restarted = factory.launches[1].command
+        assertEquals(sessionId, restarted.valueAfter("--resume"))
+        assertEquals("high", restarted.valueAfter("--effort"))
+    }
+
+    @Test
+    fun `setting changed between turns does not stop claude while a background task runs`() {
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        factory.runners.single().emit(listOf(BACKGROUND_TASK_STARTED))
+
+        manager.setOption(sessionId, "effort", "high")
+
+        assertTrue(factory.runners.single().isAlive, "the process was stopped while a background task runs")
+        assertTrue(failedTaskUpdates().isEmpty(), "a background task was failed: ${failedTaskUpdates()}")
+        assertEquals(1, client.chunks().count { it == messages.get("config.deferred") })
+    }
+
+    @Test
+    fun `setting changed during an autonomous turn does not stop claude`() {
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("start"))
+        factory.runners.single().emit(listOf(INIT_LINE, AUTONOMOUS_TEXT))
+
+        manager.setOption(sessionId, "effort", "high")
+
+        assertTrue(factory.runners.single().isAlive, "the process was stopped during an autonomous turn")
+        assertEquals(1, factory.launches.size)
+    }
+
+    @Test
+    fun `account switch waits for a background task`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"), turn("three"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        factory.runners.single().emit(listOf(BACKGROUND_TASK_STARTED))
+
+        manager.setOption(sessionId, "account", work.id)
+
+        assertTrue(factory.runners.single().isAlive, "the process was stopped for a switch that waits for the task")
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+        assertEquals(1, factory.launches.size, "the process restarted while a background task runs")
+        assertTrue(failedTaskUpdates().isEmpty(), "a background task was failed: ${failedTaskUpdates()}")
+
+        factory.runners.single().emit(listOf(BACKGROUND_TASK_COMPLETED))
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("third")).stopReason)
+        assertEquals(2, factory.launches.size)
+        assertEquals(work.configDir, factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `same value does not request a restart`() {
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+
+        // The defaults are model default, effort default and autocompact auto: setting them again changes nothing.
+        manager.setOption(sessionId, "model", "default")
+        manager.setOption(sessionId, "effort", "default")
+        manager.setOption(sessionId, "autocompact", "auto")
+
+        assertTrue(factory.runners.single().isAlive, "a setting already in use stopped the process")
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+        assertEquals(1, factory.launches.size, "the process restarted for a setting already in use")
+    }
+
+    @Test
+    fun `deferred notice is sent once per turn`() {
+        factory.script(
+            TurnScript(listOf(MESSAGE_START, textDelta("partial"))),
+            TurnScript(listOf(MESSAGE_START, textDelta("partial"))),
+        )
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+
+        manager.setOption(sessionId, "effort", "high")
+        manager.setOption(sessionId, "model", "opus")
+        factory.runners.single().emit(listOf(RESULT_SUCCESS))
+
+        assertEquals("end_turn", running.get(5, TimeUnit.SECONDS))
+        assertEquals(1, client.chunks().count { it == messages.get("config.deferred") })
+
+        // The first change restarts claude on the next prompt, so the second turn runs on the new process.
+        val next = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("again")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "the next turn did not start")
+        manager.setOption(sessionId, "autocompact", "200000")
+        factory.runners.last().emit(listOf(RESULT_SUCCESS))
+
+        assertEquals("end_turn", next.get(5, TimeUnit.SECONDS))
+        assertEquals(2, client.chunks().count { it == messages.get("config.deferred") })
+    }
+
+    @Test
     fun `stopAsyncTask interrupts the running autonomous turn and refuses a turn that is not running`() {
         factory.script(turn("one"))
         val manager = manager()
@@ -1261,6 +1401,11 @@ class SessionManagerTest {
             .filter { it.string("sessionUpdate") == "session_info_update" }
             .map { it.string("title").orEmpty() }
 
+    /** The async_task_state_update objects with state failed that the client received, in send order. */
+    private fun failedTaskUpdates(): List<JsonObject> =
+        client.updates.map { it.second }
+            .filter { it.string("sessionUpdate") == "async_task_state_update" && it.string("state") == "failed" }
+
     /** The number stored under [key]. */
     private fun JsonObject.number(key: String): Double = (this[key] as JsonPrimitive).content.toDouble()
 
@@ -1450,6 +1595,10 @@ private const val RATE_UNIFIED =
 /** The task_started line of a background task, as claude 2.1.346 prints it. */
 private const val BACKGROUND_TASK_STARTED =
     """{"type":"system","subtype":"task_started","task_id":"b4dl350fc","run_id":"r1","tool_use_id":"toolu_01VL","description":"Run the background probe","is_backgrounded":true,"task_type":"local_bash","uuid":"u2","session_id":"s"}"""
+
+/** The task_notification line that ends the background task b4dl350fc as completed. */
+private const val BACKGROUND_TASK_COMPLETED =
+    """{"type":"system","subtype":"task_notification","task_id":"b4dl350fc","status":"completed"}"""
 
 /** The init line that claude prints when it starts a turn on its own. */
 private const val INIT_LINE =

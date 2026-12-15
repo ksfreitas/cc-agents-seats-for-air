@@ -127,6 +127,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 ## Known limitations
 
 - By default, the plugin tries to show the Claude icon in the Air agent picker (experimental; if Air changes, it falls back to the generic icon silently), and you can turn it off in **Settings > AI > Air > CC Agents Seats for Air**. Agents also have no card on Air's Agents page. Air exposes no public API for either. The experimental option **Show the Claude icon for these agents (experimental)** may show the Claude icon, but it uses Air's private internals and can break with Air updates; on failure the generic icon stays. A supported fix needs JetBrains to add an icon field to `~/.jetbrains/acp.json` or a public API.
+- With the default account, which uses `~/.claude`, JetBrains Air's built-in Claude Code integration also lists every chat of this plugin as its own session, which opens in a terminal. Do not open that copy while the chat is running: two Claude Code processes would then write to the same conversation. The other accounts are not affected.
 
 ## Privacy and security
 
@@ -301,6 +302,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 ## Limitações conhecidas
 
 - Por padrão, o plugin tenta mostrar o ícone do Claude no seletor de agentes do Air (experimental; se o Air mudar, volta ao ícone genérico sem aviso), e você pode desligar em **Configurações > AI > Air > CC Agents Seats for Air**. Os agentes também não têm cartão na página Agents do Air. O Air não oferece API pública para nenhum dos dois. A opção experimental **Mostrar o ícone do Claude para estes agentes (experimental)** pode mostrar o ícone do Claude, mas usa partes internas e privadas do Air e pode parar de funcionar com atualizações do Air; nesse caso, o ícone genérico continua. Uma solução oficial exigiria que a JetBrains adicionasse um campo de ícone ao `~/.jetbrains/acp.json` ou uma API pública.
+- Com a conta padrão, que usa `~/.claude`, a integração própria do Claude Code no JetBrains Air também lista cada chat deste plugin como uma sessão dela, que abre em um terminal. Não abra essa cópia enquanto o chat estiver rodando: dois processos do Claude Code passariam a escrever na mesma conversa. As outras contas não são afetadas.
 
 ## Privacidade e segurança
 

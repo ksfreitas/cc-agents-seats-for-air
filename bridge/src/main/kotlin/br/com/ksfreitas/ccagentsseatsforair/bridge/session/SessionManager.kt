@@ -448,7 +448,9 @@ class SessionManager(
             )
         }
         client.sendUpdate(sessionId, configUpdate(session))
-        if (deferred) session.sendText(messages.get(if (isMode) "mode.deferred" else "config.deferred"))
+        if (deferred && session.takeDeferredNotice()) {
+            session.sendText(messages.get(if (isMode) "mode.deferred" else "config.deferred"))
+        }
     }
 
     /**

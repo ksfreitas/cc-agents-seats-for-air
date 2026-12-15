@@ -34,6 +34,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Removed accounts no longer appear in the status bar widget.
 - Logs no longer include file paths.
 - The Claude icon now also applies when the plugin is installed, updated or enabled without restarting the IDE, so new and existing agents no longer show the generic icon in conversations and thread tabs until a restart.
+- Changing a chat option (model, effort, mode or another setting, or the account) no longer stops Claude Code while a background agent or command is still running; the change applies once that work ends.
+- The notice that a setting applies after the current reply is shown once per reply, not once per changed option.
+- Choosing the value already in use for a chat option no longer restarts Claude Code.
 
 ## [0.1.13] - 2026-12-15
 
