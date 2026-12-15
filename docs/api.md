@@ -23,7 +23,7 @@ java -Dfile.encoding=UTF-8 -jar cc-agents-seats-for-air-bridge.jar --profile <ac
 - `profiles.json`: `version`, `claudePath` (`null` means locate `claude` automatically), `useIdeMcp` and `profiles`, a list of `{id, name, configDir, createdAt}`.
   - `id`: `^[a-z0-9-]{1,48}$`, never changes. The profile `default` always exists and cannot be removed.
   - `name`: trimmed, 1 to 40 characters, without `·`, unique ignoring case.
-  - `configDir`: `null` means `~/.claude` (no `CLAUDE_CONFIG_DIR`); otherwise an absolute path.
+  - `configDir`: the account's config folder, `<data folder>/profiles/<id>/claude`, the default account included (ADR-011). An older file with `null` for the default account is migrated to that folder on load. A `null` on another profile is not migrated and means `~/.claude`. `~/.claude` is the legacy folder of the default account: its chats are listed and copied when opened, and the copy there is deleted with the chat.
 - `state.json`: `acpKeys`, the `agent_servers` keys the plugin created.
 - Files are written atomically under a `<file>.lock`, and fields the plugin does not know are kept.
 

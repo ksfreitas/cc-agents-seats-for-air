@@ -30,7 +30,7 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Two claude processes per chat.** The bridge starts claude in two ways:
   - the chat session itself (`ClaudeCommand.build`);
   - a short-lived command probe (`CommandProbe`). It sends the stream-json `initialize` request, without a model call, and its `commands` answer becomes the chat's `/` menu (`available_commands_update`, built in `SessionManager.sendAvailableCommands` with `SkillCatalog` marking skills).
-- **One rule for shared settings.** Both processes now apply `ClaudeCommand.userSettingsArgs(configDir, userHome)`. An account with its own config folder gets `--settings ~/.claude/settings.json`, so plugins enabled there load in both the chat and the probe. The default account (`configDir == null`) reads `~/.claude` natively and gets no flag.
+- **One rule for shared settings.** Both processes now apply `ClaudeCommand.userSettingsArgs(configDir, userHome)`. An account with its own config folder gets `--settings ~/.claude/settings.json`, so plugins enabled there load in both the chat and the probe. The default account has its own config folder too (ADR-011), so it gets the flag as well.
 - **The menu is built once.** The probe runs once, when a session is created or loaded. An account switch in an open chat does not run it again.
 - Decision: [ADR-001](adr/001-plugin-skills-missing-on-non-default-profiles.md).
 
@@ -52,15 +52,15 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **A setting change is a process restart.** Options reach claude as flags, so `Session.setOption` and `Session.setAccount` request a restart (`restartRequested`) that is carried out at the end of a turn or before the next start (`ensureProcess`), with `--resume <same id>` when the transcript already holds a conversation line, and with `--session-id` otherwise (see "One claude process per chat").
 - **Work outside a turn blocks the restart.** `Session.backgroundBusyLocked()` is true while an autonomous turn runs or a background task is active. In that state the live process is kept, the restart stays pending, and it happens at the first prompt after the work ends. `releaseIfIdle` follows the same rule.
 - **Equal values and notices.** Setting the value already in use changes nothing. The "applies after this reply" notice is sent once per turn (`Session.takeDeferredNotice()`).
-- **Known gap.** With the default account (`~/.claude`), Air's own Claude Code integration registers every transcript as a second, terminal-type session of the same chat. The bridge cannot prevent it; the README warns against opening that copy.
+- **Known gap, closed for new chats (ADR-011).** Before this version the default account used `~/.claude`, and Air's own Claude Code integration registered every transcript there as a second, terminal-type session of the same chat. The default account now has its own folder, so new chats get no second row. A chat created before this version keeps its old native row until it is deleted.
 - Decision: [ADR-003](adr/003-background-agent-killed-and-duplicate-chat.md).
 
 ## claude-chat-multi-account — 2026-12-15
 
 - **One bridge per account.** The plugin writes one `~/.jetbrains/acp.json` entry per account, named "Claude Code · <account>", that runs `java -jar cc-agents-seats-for-air-bridge.jar --profile <id> --locale <tag>`. Air starts it and speaks ACP v1 over stdio.
-- **One claude process per chat.** The bridge runs `claude -p` with stream-json in and out, `--session-id` on the first start, and `--resume` on a later start only when the session's transcript in the account's folder holds a `user` or `assistant` line (a Stop before claude recorded the first prompt leaves none, so the next start uses `--session-id` again), with the account's `CLAUDE_CONFIG_DIR`. The default account uses `~/.claude` with no variable.
+- **One claude process per chat.** The bridge runs `claude -p` with stream-json in and out, `--session-id` on the first start, and `--resume` on a later start only when the session's transcript in the account's folder holds a `user` or `assistant` line (a Stop before claude recorded the first prompt leaves none, so the next start uses `--session-id` again), with the account's `CLAUDE_CONFIG_DIR`. The default account uses `<data folder>/profiles/default/claude`, like the other accounts (ADR-011).
 - **Permissions.** A small MCP HTTP server inside the bridge (127.0.0.1, random port and token) offers the `approve` tool, passed as `--permission-prompt-tool`. Each call becomes a `session/request_permission` in Air.
-- **What is shared between accounts.** Accounts other than the default have `<data folder>/profiles/<id>/claude` with a `CLAUDE.md` that imports `@~/.claude/CLAUDE.md`, links to `skills`, `agents`, `commands` and `plugins`, and `--settings ~/.claude/settings.json`. Login, `.claude.json` and history stay per account.
+- **What is shared between accounts.** Every account, the default one included, has `<data folder>/profiles/<id>/claude` with a `CLAUDE.md` that imports `@~/.claude/CLAUDE.md`, links to `skills`, `agents`, `commands` and `plugins`, and `--settings ~/.claude/settings.json`. Login, `.claude.json` and history stay per account. `~/.claude` is the legacy folder of the default account: its chats are listed and copied when opened (ADR-011).
 - **Login.** `claude auth login|logout|status` run with the account's environment. The plugin never sees credentials.
 - **Data folder.** `~/.cc-agents-seats-for-air/` holds `profiles.json`, `state.json`, `session-accounts.json`, `usage/`, `logs/` and `run/`.
 - **Changed since the spec.** The "Automatic" agent and the per-project account pin were removed. The bridge now advertises `loadSession`, `session/list` and `session/delete`, and replays saved chats.
@@ -101,10 +101,10 @@ Only the flows documented by finalized specs are described here; see the per-fea
 
 ## account-switch-duplicate-chat-row — 2026-12-15
 
-- **The default account's copy is removed after a switch.** When `Session.applyPendingAccount` applies a switch that copied the transcript and the old account uses `~/.claude`, `Session.removeWatchedOrigin` calls `TranscriptTransfer.delete`, so Air's own Claude Code integration, which watches that folder, does not keep a frozen second row. Accounts with their own folder keep their copy, and a project folder that the target shares with `~/.claude` through a link is left alone.
+- **The `~/.claude` copy is removed after a switch, only for an account whose `configDir` is set by hand to `~/.claude`.** When `Session.applyPendingAccount` applies a switch that copied the transcript and the old account uses `~/.claude`, `Session.removeWatchedOrigin` calls `TranscriptTransfer.delete`, so Air's own Claude Code integration, which watches that folder, does not keep a frozen second row. Accounts with their own folder keep their copy, and a project folder that the target shares with `~/.claude` through a link is left alone.
 - **One delete routine.** `TranscriptTransfer.delete(configDir, sessionId, keepSharedWith)` serves the switch and `SessionManager.deleteTranscript` (`session/delete`). It returns `Deleted(removed, outsideSkipped, failure)` instead of throwing.
 - **A stopping runner is awaited.** `Session.setAccount` publishes a latch while it stops a detached runner outside the lock, and `ensureProcess` waits for it (up to 10 s) before copying.
-- **Known gap.** Going back to the default account puts the transcript in `~/.claude` again (ADR-003). Not checked in a running Air: when the native row disappears.
+- **Going back to the default account.** The transcript is copied into the account's own folder (ADR-011), so `~/.claude` is not written. Verified on 2026-12-15 in a running Air: the native row of a chat that left `~/.claude` disappears 0.6 s after its transcript is removed.
 - Decision: [ADR-009](adr/009-account-switch-duplicate-chat-row.md).
 
 ## rename-not-reflected-in-chat-list — 2026-12-15
@@ -121,3 +121,12 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **What counts as a conversation.** `hasConversation` scans every `projects/*/<id>.jsonl` for a line of type `user` or `assistant`. The read is lenient (an invalid UTF-8 byte is replaced, and an unreadable file counts only as "no conversation" for that file), and it never logs or returns line content. It runs when a process starts, outside the session lock.
 - **Test fake.** `FakeRunner` appends the prompt to the transcript when its `TurnScript` has `records = true`, as the real `claude` does; tests that expect `--resume` after a turn use `recorded(...)`.
 - Decision: [ADR-012](adr/012-stop-before-first-reply-breaks-chat.md).
+
+## native-twin-chat-row-on-default-account — 2026-12-15
+
+- **The default account has its own config folder.** `ProfileStore` gives the default profile `configDir = <data folder>/profiles/default/claude` on a new file and migrates an old `null` once, on load. A `configDir` edited by hand is kept. Every account therefore runs claude with `CLAUDE_CONFIG_DIR` and `--settings ~/.claude/settings.json`, and Air's built-in Claude Code integration, which watches only `~/.claude/projects`, no longer registers a second row for new chats.
+- **Shared items.** `ProfileOperations.repairSharing` no longer skips the default profile, so `CcAgentsSeatsForAirStartup` prepares its folder (the `CLAUDE.md` import and the `skills`, `agents`, `commands` and `plugins` links) at IDE start. The first start after that folder is created shows a notification that asks for one **Sign In…**.
+- **`~/.claude` is the legacy folder.** `legacyClaudeDirOf` returns it for the default profile. `SessionManager.listSessions` also lists its chats (the own folder wins on the same id). `session/load` of a chat found only there copies it to the own folder with `TranscriptTransfer.copy` and resumes it there, keeps the original, and fails the load with `session.legacyCopyFailed` when the copy fails or leaves no transcript. `session/delete` also deletes the legacy copy.
+- **Account switch.** The own folder is not watched by Air, so a switch away from the default account keeps its copy. The ADR-009 cleanup (`Session.removeWatchedOrigin`) now applies only to an account whose `configDir` is set by hand to `~/.claude`.
+- **Known gaps.** A chat created before the upgrade keeps its old native row until it is deleted. A symbolic-linked project folder in `~/.claude` is not deleted by `session/delete` (unchanged from before). Two concurrent loads of one legacy chat share one temporary file name; not reproduced.
+- Decision: [ADR-011](adr/011-default-account-own-config-folder.md).

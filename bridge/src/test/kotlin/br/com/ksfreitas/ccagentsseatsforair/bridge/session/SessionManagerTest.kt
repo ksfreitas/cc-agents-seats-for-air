@@ -149,6 +149,24 @@ class SessionManagerTest {
     }
 
     @Test
+    fun `the default account starts claude with its own config folder`() {
+        Files.createDirectories(paths.defaultClaudeDir)
+        Files.writeString(paths.defaultClaudeDir.resolve("settings.json"), "{}")
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val launch = factory.launches.single()
+        assertEquals(
+            CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir(Profile.DEFAULT_ID)),
+            launch.env[ClaudeLocator.CONFIG_DIR_ENV],
+        )
+        assertTrue(launch.command.contains("--settings"), "the launch has no --settings")
+    }
+
+    @Test
     fun `missing claude is reported as a chunk and starts no process`() {
         env = FakeEnv(claudePath = null)
         val manager = manager()
@@ -574,6 +592,82 @@ class SessionManagerTest {
     }
 
     @Test
+    fun `loadSession of a legacy chat copies it to the own folder, resumes it there and keeps the origin`() {
+        val sessionId = UUID.randomUUID().toString()
+        val origin = writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        factory.script(turn("ok"))
+        val manager = manager()
+
+        manager.loadSession(sessionId, cwd, null)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertTrue(Files.exists(projectFolderIn(defaultDir()).resolve("$sessionId.jsonl")), "the transcript was not copied")
+        assertTrue(Files.exists(origin), "the legacy transcript was removed")
+        assertEquals(sessionId, factory.launches.single().command.valueAfter("--resume"))
+        assertEquals(
+            CcAgentsSeatsForAirPaths.toPortable(defaultDir()),
+            factory.launches.single().env[ClaudeLocator.CONFIG_DIR_ENV],
+        )
+    }
+
+    @Test
+    fun `loadSession with the id in both folders keeps the own transcript and copies nothing`() {
+        val sessionId = UUID.randomUUID().toString()
+        val legacy = writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        val own = writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, customTitleLine(sessionId, "Own"))
+        val legacyBefore = Files.readString(legacy)
+        factory.script(turn("ok"))
+        val manager = manager()
+
+        manager.loadSession(sessionId, cwd, null)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertTrue(Files.readString(own).contains(customTitleLine(sessionId, "Own")), "the own transcript was replaced")
+        assertEquals(legacyBefore, Files.readString(legacy), "the legacy transcript was changed")
+        assertEquals(sessionId, factory.launches.single().command.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `loadSession fails when the legacy copy fails and does not start claude`() {
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        // A regular file in place of the projects folder of the own folder blocks the copy.
+        Files.createDirectories(defaultDir())
+        Files.writeString(defaultDir().resolve("projects"), "not a folder")
+        val manager = manager()
+
+        val error = assertThrows(AcpError::class.java) { manager.loadSession(sessionId, cwd, null) }
+
+        assertEquals(messages.get("session.legacyCopyFailed"), error.message)
+        assertTrue(factory.launches.isEmpty(), "claude was started")
+    }
+
+    @Test
+    fun `loadSession fails when the legacy projects folder is a symbolic link`() {
+        val sessionId = UUID.randomUUID().toString()
+        // The legacy projects folder is a link to a folder that holds the transcript: the copy writes nothing.
+        val linkedProjects = tmp.resolve("linked-projects")
+        val linkedProject = Files.createDirectories(linkedProjects.resolve(TranscriptIndex.encodeCwd(cwd)))
+        Files.writeString(linkedProject.resolve("$sessionId.jsonl"), USER_PROMPT_LINE)
+        Files.createDirectories(paths.defaultClaudeDir)
+        try {
+            Files.createSymbolicLink(paths.defaultClaudeDir.resolve("projects"), linkedProjects)
+        } catch (_: IOException) {
+            Assumptions.assumeTrue(false, "symbolic links are not available")
+        } catch (_: UnsupportedOperationException) {
+            Assumptions.assumeTrue(false, "symbolic links are not supported")
+        } catch (_: SecurityException) {
+            Assumptions.assumeTrue(false, "symbolic links are not permitted")
+        }
+        val manager = manager()
+
+        val error = assertThrows(AcpError::class.java) { manager.loadSession(sessionId, cwd, null) }
+
+        assertEquals(messages.get("session.legacyCopyFailed"), error.message)
+        assertTrue(factory.launches.isEmpty(), "claude was started")
+    }
+
+    @Test
     fun `loadSession of an open session answers its current mode`() {
         val sessionId = UUID.randomUUID().toString()
         val manager = manager()
@@ -607,6 +701,18 @@ class SessionManagerTest {
     }
 
     @Test
+    fun `deleteSession of the default account also deletes the legacy copy`() {
+        val sessionId = UUID.randomUUID().toString()
+        val legacy = writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        val own = writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE)
+
+        assertEquals(2, manager().deleteSession(sessionId))
+
+        assertFalse(Files.exists(legacy), "the legacy transcript was kept")
+        assertFalse(Files.exists(own), "the own transcript was kept")
+    }
+
+    @Test
     fun `deleteSession closes an open session`() {
         val sessionId = UUID.randomUUID().toString()
         val manager = manager()
@@ -635,6 +741,58 @@ class SessionManagerTest {
         assertEquals(1, summaries.size)
         assertEquals(sessionId, summaries.single().sessionId)
         assertEquals("first prompt", summaries.single().title)
+    }
+
+    @Test
+    fun `listSessions of the default account shows legacy transcripts from the user claude folder`() {
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+
+        val summaries = manager().listSessions(cwd)
+
+        assertTrue(summaries.any { it.sessionId == sessionId }, "the legacy transcript is not listed")
+    }
+
+    @Test
+    fun `listSessions prefers the own folder when an id exists in both`() {
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, customTitleLine(sessionId, "Own"))
+
+        val listed = manager().listSessions(cwd).filter { it.sessionId == sessionId }
+
+        assertEquals(listOf("Own"), listed.map { it.title })
+    }
+
+    @Test
+    fun `listSessions of the origin falls back to the legacy transcript of an old default association`() {
+        val work = ProfileStore(paths).add("Work")
+        val sessionId = UUID.randomUUID().toString()
+        SessionAccounts(paths).record(sessionId, origin = work.id, account = Profile.DEFAULT_ID, copiedTo = null)
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+
+        val listed = manager(work.id).listSessions(cwd)
+
+        assertTrue(listed.any { it.sessionId == sessionId }, "the legacy transcript of the default account is not listed")
+    }
+
+    @Test
+    fun `loadSession of a chat whose association points to the default account resumes its legacy transcript`() {
+        val work = ProfileStore(paths).add("Work")
+        val sessionId = UUID.randomUUID().toString()
+        SessionAccounts(paths).record(sessionId, origin = work.id, account = Profile.DEFAULT_ID, copiedTo = null)
+        val legacy = writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
+        factory.script(turn("ok"))
+        val manager = manager(work.id)
+
+        manager.loadSession(sessionId, cwd, null)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertTrue(Files.exists(projectFolderIn(defaultDir()).resolve("$sessionId.jsonl")), "the transcript was not copied")
+        assertTrue(Files.exists(legacy), "the legacy transcript was removed")
+        val launch = factory.launches.single()
+        assertEquals(sessionId, launch.command.valueAfter("--resume"))
+        assertEquals(CcAgentsSeatsForAirPaths.toPortable(defaultDir()), launch.env[ClaudeLocator.CONFIG_DIR_ENV])
     }
 
     @Test
@@ -777,7 +935,7 @@ class SessionManagerTest {
         val sessionId = newSessionId(manager)
 
         manager.prompt(sessionId, textPrompt("hello"))
-        writeTranscriptIn(paths.defaultClaudeDir, sessionId, customTitleLine(sessionId, "Renamed"))
+        writeTranscriptIn(defaultDir(), sessionId, customTitleLine(sessionId, "Renamed"))
         manager.prompt(sessionId, textPrompt("second question"))
 
         assertEquals(listOf("hello", "Renamed"), sessionInfoTitles())
@@ -791,7 +949,7 @@ class SessionManagerTest {
         factory.script(
             TurnScript(
                 textTurnLines("Hi"),
-                beforeResult = { writeTranscriptIn(paths.defaultClaudeDir, sessionId, renamed) },
+                beforeResult = { writeTranscriptIn(defaultDir(), sessionId, renamed) },
             ),
         )
 
@@ -808,7 +966,7 @@ class SessionManagerTest {
         val sessionId = newSessionId(manager)
 
         manager.prompt(sessionId, textPrompt("hello"))
-        writeTranscriptIn(paths.defaultClaudeDir, sessionId, customTitleLine(sessionId, "Renamed"))
+        writeTranscriptIn(defaultDir(), sessionId, customTitleLine(sessionId, "Renamed"))
         manager.prompt(sessionId, textPrompt("second question"))
         manager.prompt(sessionId, textPrompt("third question"))
 
@@ -919,7 +1077,7 @@ class SessionManagerTest {
         runner.emit(listOf(INIT_LINE, AUTONOMOUS_TEXT))
 
         // claude writes the /rename during the autonomous turn, before the result that ends it.
-        writeTranscriptIn(paths.defaultClaudeDir, sessionId, customTitleLine(sessionId, "Renamed"))
+        writeTranscriptIn(defaultDir(), sessionId, customTitleLine(sessionId, "Renamed"))
         runner.emit(listOf(RESULT_WITH_USAGE))
 
         assertEquals(listOf("start", "Renamed"), sessionInfoTitles())
@@ -1025,7 +1183,7 @@ class SessionManagerTest {
         val manager = manager()
         val sessionId = newSessionId(manager)
         manager.prompt(sessionId, textPrompt("first"))
-        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
         factory.runners.single().emit(listOf(BACKGROUND_TASK_STARTED))
 
         manager.setOption(sessionId, "account", work.id)
@@ -1123,8 +1281,8 @@ class SessionManagerTest {
         val manager = manager()
         val sessionId = newSessionId(manager)
         manager.prompt(sessionId, textPrompt("first"))
-        val origin = writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
-        val subagents = Files.createDirectories(projectFolderIn(paths.defaultClaudeDir).resolve(sessionId).resolve("subagents"))
+        val origin = writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val subagents = Files.createDirectories(projectFolderIn(defaultDir()).resolve(sessionId).resolve("subagents"))
         Files.writeString(subagents.resolve("agent-1.jsonl"), ASSISTANT_HI_LINE)
 
         manager.setOption(sessionId, "account", work.id)
@@ -1140,10 +1298,15 @@ class SessionManagerTest {
             Files.exists(copied.resolve(sessionId).resolve("subagents").resolve("agent-1.jsonl")),
             "the subagent folder was not copied",
         )
-        assertFalse(Files.exists(origin), "the frozen copy stayed in the default claude folder")
+        // The own folder of the default account is not watched by Air, so the origin keeps its copy (ADR-011).
+        assertTrue(Files.exists(origin), "the origin account lost its transcript")
+        assertTrue(
+            Files.exists(projectFolderIn(defaultDir()).resolve(sessionId)),
+            "the origin account lost its subagent folder",
+        )
         assertFalse(
-            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve(sessionId)),
-            "the subagent folder stayed in the default claude folder",
+            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
+            "the chat was written to the user claude folder",
         )
         assertTrue(client.authStatuses.contains(work.name), "authStatuses were ${client.authStatuses}")
         assertEquals(
@@ -1160,7 +1323,7 @@ class SessionManagerTest {
         val sessionId = newSessionId(manager)
         val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
         assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
-        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
         val copy = projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")
 
         manager.setOption(sessionId, "account", work.id)
@@ -1226,7 +1389,7 @@ class SessionManagerTest {
         val manager = manager()
         val sessionId = newSessionId(manager)
         manager.prompt(sessionId, textPrompt("first"))
-        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
         // A regular file in place of the projects folder of the new account blocks the copy.
         Files.createDirectories(configFolderOf(work))
         Files.writeString(configFolderOf(work).resolve("projects"), "not a folder")
@@ -1241,12 +1404,16 @@ class SessionManagerTest {
         )
         assertEquals(2, factory.launches.size)
         assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
-        assertNull(factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV], "the process did not start on the account in use")
+        assertEquals(
+            ProfileStore(paths).load().find(Profile.DEFAULT_ID)!!.configDir,
+            factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV],
+            "the process did not start on the account in use",
+        )
         assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
         assertEquals(Profile.DEFAULT_ID, accountValueOf(configUpdates().last()["configOptions"]!!.jsonArray))
         assertNull(SessionAccounts(paths).find(sessionId))
         assertTrue(
-            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
+            Files.exists(projectFolderIn(defaultDir()).resolve("$sessionId.jsonl")),
             "a cancelled switch removed the origin transcript",
         )
     }
@@ -1270,14 +1437,17 @@ class SessionManagerTest {
         val manager = manager()
         val sessionId = newSessionId(manager)
         manager.prompt(sessionId, textPrompt("first"))
-        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
         manager.setOption(sessionId, "account", work.id)
         manager.setOption(sessionId, "account", Profile.DEFAULT_ID)
 
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
 
         assertEquals(2, factory.launches.size)
-        assertNull(factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(
+            ProfileStore(paths).load().find(Profile.DEFAULT_ID)!!.configDir,
+            factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV],
+        )
         assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
         assertFalse(Files.exists(configFolderOf(work).resolve("projects")), "the transcript was copied")
         assertNull(SessionAccounts(paths).find(sessionId))
@@ -1291,7 +1461,7 @@ class SessionManagerTest {
         val first = manager()
         val sessionId = newSessionId(first)
         first.prompt(sessionId, textPrompt("first"))
-        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
         first.setOption(sessionId, "account", work.id)
         first.prompt(sessionId, textPrompt("second"))
         first.shutdown()
@@ -1339,6 +1509,7 @@ class SessionManagerTest {
 
     @Test
     fun `deleteSession removes the chat from the accounts that still hold a copy and the session accounts entry`() {
+        defaultOnUserClaudeFolder()
         val work = ProfileStore(paths).add("Work")
         val sessionId = UUID.randomUUID().toString()
         val other = UUID.randomUUID().toString()
@@ -1488,7 +1659,7 @@ class SessionManagerTest {
         val manager = manager()
         val sessionId = newSessionId(manager)
         manager.prompt(sessionId, textPrompt("first"))
-        val origin = writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val origin = writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
         val runner = factory.runners.single()
         // The stop is held until the test has appended the last line of the origin transcript.
         val gate = CountDownLatch(1)
@@ -1531,6 +1702,7 @@ class SessionManagerTest {
 
     @Test
     fun `switching away from the default account removes its transcript from the default claude folder and the chat is still listed once`() {
+        defaultOnUserClaudeFolder()
         val work = ProfileStore(paths).add("Work")
         factory.script(turn("one"), turn("two"))
         val manager = manager()
@@ -1566,6 +1738,7 @@ class SessionManagerTest {
 
     @Test
     fun `a failed origin cleanup keeps the switch applied`() {
+        defaultOnUserClaudeFolder()
         val work = ProfileStore(paths).add("Work")
         factory.script(turn("one"), turn("two"))
         val manager = manager()
@@ -1603,6 +1776,7 @@ class SessionManagerTest {
 
     @Test
     fun `a chat that returns to the default account is removed from it again when it leaves`() {
+        defaultOnUserClaudeFolder()
         val work = ProfileStore(paths).add("Work")
         val home = ProfileStore(paths).add("Home")
         factory.script(turn("one"), turn("two"), turn("three"), turn("four"))
@@ -1671,13 +1845,14 @@ class SessionManagerTest {
             "the origin account lost its transcript",
         )
         assertTrue(
-            Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
+            Files.exists(projectFolderIn(defaultDir()).resolve("$sessionId.jsonl")),
             "the transcript was not copied to the default account",
         )
     }
 
     @Test
     fun `a switch to an account whose projects folder links to the default one keeps the transcript`() {
+        defaultOnUserClaudeFolder()
         val work = ProfileStore(paths).add("Work")
         factory.script(turn("one"), turn("two"))
         val manager = manager()
@@ -1728,11 +1903,15 @@ class SessionManagerTest {
 
         assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
-        assertNull(factory.launches.single().env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(
+            ProfileStore(paths).load().find(Profile.DEFAULT_ID)!!.configDir,
+            factory.launches.single().env[ClaudeLocator.CONFIG_DIR_ENV],
+        )
     }
 
     @Test
     fun `deleteSession from another account also deletes the origin transcript`() {
+        defaultOnUserClaudeFolder()
         val work = ProfileStore(paths).add("Work")
         val sessionId = UUID.randomUUID().toString()
         writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE)
@@ -1750,6 +1929,26 @@ class SessionManagerTest {
             Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
             "the origin transcript was kept",
         )
+        assertNull(SessionAccounts(paths).find(sessionId))
+    }
+
+    @Test
+    fun `deleteSession from another account removes the default own-folder origin that the switch kept`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(recorded(turn("one")), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        val origin = projectFolderIn(defaultDir()).resolve("$sessionId.jsonl")
+        assertTrue(Files.exists(origin), "the transcript was not written in the own folder of the default account")
+        manager.setOption(sessionId, "account", work.id)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+        assertTrue(Files.exists(projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")), "the transcript was not copied")
+
+        // Deleted from the Work bridge: the Work copy and the own-folder origin of the default account, which the switch kept.
+        assertEquals(2, manager(work.id).deleteSession(sessionId))
+
+        assertFalse(Files.exists(origin), "the origin in the own folder of the default account was kept")
         assertNull(SessionAccounts(paths).find(sessionId))
     }
 
@@ -1903,11 +2102,37 @@ class SessionManagerTest {
             .filter { it.string("sessionUpdate") == "tool_call_update" && it.string("status") == "failed" }
             .map { it.string("toolCallId").orEmpty() }
 
-    /** Creates `<home>/.claude/skills/my-skill/SKILL.md`, the skill folder of the default profile. */
+    /** The own claude config folder of the default profile. */
+    private fun defaultDir(): Path = paths.profileConfigDir(Profile.DEFAULT_ID)
+
+    /**
+     * Points the default profile's configDir to ~/.claude by hand, as a profiles.json written by hand could, so that the
+     * ADR-009 origin cleanup applies.
+     */
+    private fun defaultOnUserClaudeFolder() {
+        ProfileStore(paths).load()
+        val root = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        val profiles = root["profiles"]!!.jsonArray.map { element ->
+            val profile = element.jsonObject
+            if (profile.string("id") == Profile.DEFAULT_ID) {
+                JsonObject(profile + ("configDir" to JsonPrimitive(CcAgentsSeatsForAirPaths.toPortable(paths.defaultClaudeDir))))
+            } else {
+                profile
+            }
+        }
+        Files.writeString(paths.profilesFile, JsonObject(root + ("profiles" to JsonArray(profiles))).toString())
+    }
+
+    /**
+     * Creates `skills/my-skill/SKILL.md` in the claude folder of the default profile: once in `<home>/.claude` and once in
+     * [defaultDir], whose `skills` folder is a link to `~/.claude/skills` in production.
+     */
     private fun writeSkill() {
         val name = "my-skill"
-        val dir = Files.createDirectories(tmp.resolve(".claude").resolve("skills").resolve(name))
-        Files.writeString(dir.resolve("SKILL.md"), "---\nname: $name\ndescription: test skill\n---\n")
+        listOf(tmp.resolve(".claude"), defaultDir()).forEach { claudeDir ->
+            val dir = Files.createDirectories(claudeDir.resolve("skills").resolve(name))
+            Files.writeString(dir.resolve("SKILL.md"), "---\nname: $name\ndescription: test skill\n---\n")
+        }
     }
 
     /** Writes the saved transcript [sessionId] with [lines] into the project folder claude uses for [cwd]. */

@@ -8,10 +8,15 @@ import kotlinx.serialization.json.JsonPrimitive
 data class Profile(
     val id: String,
     val name: String,
+    /**
+     * The claude config folder (CLAUDE_CONFIG_DIR) of the account. Every profile has one, the default one included.
+     * Null only appears in profiles.json files written by older versions. ProfileStore.load migrates a null on the
+     * default profile; a null on another profile is not migrated and means ~/.claude.
+     */
     val configDir: String?,
     val createdAt: String,
 ) {
-    /** True for the built-in profile that uses ~/.claude. */
+    /** True for the built-in profile, the one that cannot be removed. */
     val isDefault: Boolean get() = id == DEFAULT_ID
 
     /** Serializes this profile to its profiles.json shape. */
@@ -25,7 +30,7 @@ data class Profile(
     )
 
     companion object {
-        /** Id of the built-in profile that uses ~/.claude. */
+        /** Id of the built-in profile, the one that cannot be removed. */
         const val DEFAULT_ID = "default"
 
         /** Parses a profile object; returns null when id or name is missing. */

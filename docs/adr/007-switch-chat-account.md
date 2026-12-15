@@ -1,6 +1,7 @@
 # ADR-007: An open chat can move to another account by copying its transcript
 
 **Status:** Accepted
+**Superseded in part by:** [ADR-011](011-default-account-own-config-folder.md) (the default account's copy is kept after a switch, because its own folder is not watched by Air).
 **Date:** 2026-12-15
 **Feature:** switch-chat-account
 **Spec:** [Archived spec](../../specs/archived/switch-chat-account/plan.md)

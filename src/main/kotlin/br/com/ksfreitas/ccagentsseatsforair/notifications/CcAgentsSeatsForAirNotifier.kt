@@ -1,10 +1,12 @@
 package br.com.ksfreitas.ccagentsseatsforair.notifications
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
+import br.com.ksfreitas.ccagentsseatsforair.settings.CcAgentsSeatsForAirConfigurable
 import com.intellij.notification.Notification
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
 import java.nio.file.Path
 
@@ -106,5 +108,21 @@ object CcAgentsSeatsForAirNotifier {
             CcAgentsSeatsForAirBundle.message("profile.remove.dataNotDeleted", path.toString()),
             NotificationType.WARNING,
         ).notify(project)
+    }
+
+    /** Tells the user that the default account now has its own config folder and must be signed in there once. */
+    fun defaultAccountOwnFolder(project: Project?) {
+        Notification(
+            GROUP_ID,
+            CcAgentsSeatsForAirBundle.message("notification.defaultAccountOwnFolder.title"),
+            CcAgentsSeatsForAirBundle.message("notification.defaultAccountOwnFolder.content"),
+            NotificationType.INFORMATION,
+        )
+            .addAction(
+                NotificationAction.createSimpleExpiring(CcAgentsSeatsForAirBundle.message("notification.action.openSettings")) {
+                    ShowSettingsUtil.getInstance().showSettingsDialog(project, CcAgentsSeatsForAirConfigurable::class.java)
+                },
+            )
+            .notify(project)
     }
 }

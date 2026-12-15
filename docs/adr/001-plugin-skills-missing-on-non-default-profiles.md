@@ -1,6 +1,7 @@
 # ADR-001: The command probe gets the same shared settings as a chat session
 
 **Status:** Accepted
+**Superseded in part by:** [ADR-011](011-default-account-own-config-folder.md) (the default account now has its own config folder, so it gets CLAUDE_CONFIG_DIR and --settings like the other accounts).
 **Date:** 2026-12-15
 **Feature:** plugin-skills-missing-on-non-default-profiles
 **Spec:** [Archived spec](../../specs/archived/plugin-skills-missing-on-non-default-profiles/plan.md)

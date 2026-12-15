@@ -66,8 +66,8 @@ class ProfileService {
     }
 
     /**
-     * Re-applies the shared links for every non-default profile (missing ones only) and returns,
-     * per profile name, the item names that are not shared.
+     * Re-applies the shared links for every profile with its own config dir, the default one included
+     * (missing ones only) and returns, per profile name, the item names that are not shared.
      */
     fun repairSharing(): Map<String, List<String>> = ops.repairSharing()
 

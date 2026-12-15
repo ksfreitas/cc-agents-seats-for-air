@@ -1,6 +1,7 @@
 # ADR-004: Drive the official claude binary through an ACP bridge of our own, with one config folder per account
 
 **Status:** Accepted
+**Superseded in part by:** [ADR-011](011-default-account-own-config-folder.md) (the default account no longer uses `~/.claude`).
 **Date:** 2026-12-15
 **Feature:** claude-chat-multi-account
 **Spec:** [Archived spec](../../specs/archived/claude-chat-multi-account/spec.md)

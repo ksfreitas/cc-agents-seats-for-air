@@ -7,8 +7,11 @@ import br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconSetting
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
+import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -49,7 +52,16 @@ class CcAgentsSeatsForAirStartup : ProjectActivity {
 
     /** Re-links the shared items of every account and warns about the ones that still are not shared. */
     private fun checkSharing(project: Project) {
+        // The first start after the default account got its own config folder asks for a new sign-in,
+        // because the sign-in is kept per config folder.
+        val defaultDir = runCatching {
+            ProfileService.getInstance().load().find(Profile.DEFAULT_ID)?.configDir?.let { Path.of(it) }
+        }.getOrNull()
+        val defaultDirExisted = defaultDir == null || runCatching { Files.isDirectory(defaultDir) }.getOrDefault(true)
         val notShared = runCatching { ProfileService.getInstance().repairSharing() }.getOrNull() ?: return
+        if (!defaultDirExisted && Files.isDirectory(defaultDir)) {
+            CcAgentsSeatsForAirNotifier.defaultAccountOwnFolder(project)
+        }
         val items = notShared.filterValues { it.isNotEmpty() }
         if (items.isEmpty()) return
         CcAgentsSeatsForAirNotifier.notShared(

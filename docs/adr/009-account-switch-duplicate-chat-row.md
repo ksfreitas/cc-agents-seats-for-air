@@ -1,6 +1,7 @@
 # ADR-009: A switch away from the default account removes its transcript from `~/.claude`
 
 **Status:** Accepted
+**Superseded in part by:** [ADR-011](011-default-account-own-config-folder.md) (the default account has its own config folder; the cleanup applies only to an account whose configDir is set by hand to ~/.claude).
 **Date:** 2026-12-15
 **Feature:** account-switch-duplicate-chat-row
 **Spec:** [Archived spec](../../specs/archived/account-switch-duplicate-chat-row/plan.md)
@@ -30,11 +31,12 @@ The original was not needed for the list. `SessionManager.listSessions` builds t
 
 ## Consequences
 
-- ADR-007's "the origin account keeps a copy frozen at the moment of the switch" holds only for accounts with their own folder. A chat that left the default account exists only in its current account (and in older copies).
-- If the current account is removed in Settings, a chat that came from the default account has no copy to fall back to, so `session/load` starts a new conversation with the same id. Removing an account with its data deletes its chats.
-- Going back to the default account copies the transcript into `~/.claude` again, and Air lists it again. That is the general ADR-003 gap and is not addressed here.
+- Before ADR-011: ADR-007's "the origin account keeps a copy frozen at the moment of the switch" holds only for accounts with their own folder. A chat that left the default account exists only in its current account (and in older copies).
+- Before ADR-011: if the current account is removed in Settings, a chat that came from the default account has no copy to fall back to, so `session/load` starts a new conversation with the same id. Removing an account with its data deletes its chats.
+- Before [ADR-011](011-default-account-own-config-folder.md), going back to the default account copied the transcript into `~/.claude` again, and Air listed it again. Since ADR-011 the default account has its own folder, so a switch to it no longer writes to `~/.claude`.
 - `session/delete` on a failed cleanup keeps the partial count; only the log text on failure changed.
-- Not verified in a running Air: whether the native row disappears at once or only after an IDE restart (steps in `docs/manual-test.md`, A13).
+- Verified on 2026-12-15: Air dropped the native row 0.6 s after the origin was removed (`docs/manual-test.md`, A13).
+- After [ADR-011](011-default-account-own-config-folder.md), this cleanup applies only to an account whose `configDir` points to `~/.claude` by hand.
 
 ## Non-Obvious Constraints
 

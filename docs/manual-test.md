@@ -284,17 +284,31 @@ Setup: two accounts signed in, **Personal** and **Codebit**, with the agents **C
 1. Open a new chat with **Claude Code · Personal** and send a message.
 2. Open the **Account** selector in the chat bar, after **Effort**, and choose **Codebit**. Expected: the chat says the account "Codebit" applies from the next message, and nothing else changes yet.
 3. Send another message. Expected: the chat says it now uses the account "Codebit", the account label shows Codebit, the reply keeps the context of the first message, and the usage widget shows the usage of Codebit.
-4. Check the original in the default account after the switch. Expected: `<id>.jsonl` and the `<id>` folder of the chat no longer exist in `~/.claude/projects/<cwd>/` (the folder of **Personal**), the log `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` has the line `account switch origin removed session=<id> entries=<n>`, and Air's chat list shows the chat once.
+4. Check the original in the default account after the switch. Expected: `<id>.jsonl` and the `<id>` folder of the chat still exist in `~/.cc-agents-seats-for-air/profiles/default/claude/projects/<cwd>/` (the own folder of the default account, **Personal**), nothing was written to `~/.claude/projects/<cwd>/`, the log `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` has no `account switch origin removed` line, and Air's chat list shows the chat once.
 5. Restart the IDE and open the chat from the list of **Claude Code · Personal**. Expected: the conversation is shown, and it resumes in Codebit.
 6. Open the list of **Claude Code · Codebit**. Expected: the chat does not appear there.
 
+Verified on 2026-12-15 (ADR-009): Air dropped the native row 0.6 s after the origin was removed.
+
+The ADR-009 cleanup now applies only to an account whose `configDir` is set by hand to `~/.claude` (ADR-011).
+
 ### A14. Delete a chat
 
-Setup: the chat from A13, which was moved to **Codebit**. Its transcript exists only in **Codebit**, because the copy in **Personal** (`~/.claude`) was removed after the switch. Use a test chat only, because the deletion cannot be undone.
+Setup: the chat from A13, which was moved to **Codebit**. Its transcript exists in **Codebit** and in the own folder of **Personal**, the default account (`~/.cc-agents-seats-for-air/profiles/default/claude`), because the switch keeps the copy there (the ADR-009 cleanup does not apply to the default account, ADR-011). Use a test chat only, because the deletion cannot be undone.
 
-1. Note the session id, which is the name of the transcript file without `.jsonl`. Check that `<id>.jsonl` exists in a project folder under `projects` in **Codebit** (`~/.cc-agents-seats-for-air/profiles/<id>/claude`), and that `<id>.jsonl` no longer exists in **Personal** (`~/.claude`).
+1. Note the session id, which is the name of the transcript file without `.jsonl`. Check that `<id>.jsonl` exists in a project folder under `projects` in **Codebit** (`~/.cc-agents-seats-for-air/profiles/<id>/claude`), and that `<id>.jsonl` still exists in **Personal**, in its own folder (`~/.cc-agents-seats-for-air/profiles/default/claude/projects/<cwd>/`).
 2. In Air, delete the chat from the list of **Claude Code · Personal**.
 3. Expected: the chat leaves the list. `<id>.jsonl` and the `<id>` folder are gone from the `projects` folders of both accounts, and the other conversations in those folders are unchanged.
+
+### A15. The default account has its own config folder
+
+Setup: the plugin zip from `build/distributions/` is installed and the IDE was restarted. The default account, **Personal**, has an old chat in `~/.claude`, created before this version. `~/.claude` also holds a `CLAUDE.md` and the `skills`, `agents`, `commands` and `plugins` folders, so that step 2 has something to check.
+
+1. The sign-in notification appears once. In **Settings**, the default account shows as signed out, and **Sign In…** works.
+2. Run `ls ~/.cc-agents-seats-for-air/profiles/default/claude`. Expected: `skills`, `agents`, `commands` and `plugins` are listed as links, and `CLAUDE.md` is listed.
+3. Start a new chat in **Claude Code · Personal** and send one prompt. Expected: the chat is listed once. `grep "identity registered.*claude:<id>" ~/Library/Logs/JetBrains/IntelliJIdea2026.3/idea.log` finds nothing, and `ls ~/.claude/projects/<cwd>/ | grep <id>` finds nothing.
+4. Open the old chat of the default account, which is listed from `~/.claude`. Expected: its history appears, the next prompt continues the conversation, `<id>.jsonl` exists in `~/.cc-agents-seats-for-air/profiles/default/claude/projects/<cwd>/`, and the file in `~/.claude` is still there.
+5. Run `claude` in a terminal. Expected: it is still signed in, and it keeps the history in `~/.claude`.
 
 ## Before publishing
 

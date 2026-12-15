@@ -1,6 +1,7 @@
 # ADR-003: The bridge never restarts claude while background work runs
 
 **Status:** Accepted
+**Superseded in part by:** [ADR-011](011-default-account-own-config-folder.md) (the default account now has its own config folder; the "second chat row" constraint no longer applies to new chats).
 **Date:** 2026-12-15
 **Feature:** background-agent-killed-and-duplicate-chat
 **Spec:** [Archived spec](../../specs/archived/background-agent-killed-and-duplicate-chat/plan.md)
@@ -40,6 +41,6 @@ The same chat also showed the notice "The new setting applies after this reply."
 ## Non-Obvious Constraints
 
 - **Air lists every chat of the default account twice.** Air's built-in Claude Code integration watches `~/.claude/projects/<cwd>/` and registers every new transcript as its own session (namespace `claude`, opened in a terminal), about 0.7 s after claude writes the first line. Checked by experiment on 2026-12-15 with `claude -p --session-id`: the registration happens with or without the `AIR_CLI_*` variables, and not with `--no-session-persistence`. The accounts with their own config folder are not affected.
-- Opening that terminal copy starts a second live `claude` on the same transcript. The README warns against it. The duplicate is not caused by an error; the error only led the user to open it.
+- Opening that terminal copy starts a second live `claude` on the same transcript. The README warned against it until ADR-011. The duplicate is not caused by an error; the error only led the user to open it.
 - The bridge never uses `--continue` or `--fork-session`, and never changes a chat's session id.
 - The regression tests use a fake runner. The real check is manual: change an option while a background agent runs, and confirm there is no `claude exited code=143` in `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log`.

@@ -20,13 +20,15 @@ class ProfileStore(
     private val random: java.util.Random = java.security.SecureRandom(),
 ) {
     /**
-     * Loads profiles.json; when missing, without a "default" profile, or with configDir values under a legacy
-     * home, it is normalized and persisted. Legacy configDir values are moved to the current home.
-     * Throws CorruptJsonException when profiles.json exists but cannot be parsed; the file is left untouched.
+     * Loads profiles.json; when missing, without a "default" profile, without a configDir for the default profile,
+     * or with configDir values under a legacy home, it is normalized and persisted. Legacy configDir values are
+     * moved to the current home. A default profile without a configDir is given its own folder, and that is
+     * persisted too. Throws CorruptJsonException when profiles.json exists but cannot be parsed; the file is left
+     * untouched.
      */
     fun load(defaultName: String = DEFAULT_NAME): ProfilesConfig {
         val current = JsonFiles.readObject(paths.profilesFile, quarantine = false) { JsonObject(emptyMap()) }
-        val complete = profilesOf(current).any { it.id == Profile.DEFAULT_ID } &&
+        val complete = profilesOf(current).find { it.id == Profile.DEFAULT_ID }?.configDir != null &&
             rawProfiles(current).all { rehomeProfile(it) == it }
         if (complete) return parse(current)
         val updated = JsonFiles.update(paths.profilesFile, { JsonObject(emptyMap()) }, quarantine = false) { old ->
@@ -125,13 +127,14 @@ class ProfileStore(
     }
 
     /**
-     * Fills missing fields and the default profile, moves legacy configDir values to the current home,
-     * and keeps unknown top-level fields.
+     * Fills missing fields and the default profile, gives the default profile its own folder, moves legacy
+     * configDir values to the current home, and keeps unknown top-level fields.
      */
     private fun normalize(old: JsonObject, defaultName: String): JsonObject {
-        val raw = rawProfiles(old).map { rehomeProfile(it) }.toMutableList()
+        val raw = rawProfiles(old).map { withOwnDefaultFolder(rehomeProfile(it)) }.toMutableList()
         if (raw.none { (it as? JsonObject)?.string("id") == Profile.DEFAULT_ID }) {
-            raw.add(0, Profile(Profile.DEFAULT_ID, defaultName, null, clock().toString()).toJson())
+            val ownFolder = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir(Profile.DEFAULT_ID))
+            raw.add(0, Profile(Profile.DEFAULT_ID, defaultName, ownFolder, clock().toString()).toJson())
         }
         return withProfiles(old, raw)
     }
@@ -165,6 +168,22 @@ class ProfileStore(
             return if (target == path) null else CcAgentsSeatsForAirPaths.toPortable(target)
         }
         return null
+    }
+
+    /**
+     * Returns [element] with the default profile given its own config folder when its configDir is missing or JSON
+     * null. The default account does not use ~/.claude as its config folder: Air's built-in Claude Code
+     * integration watches ~/.claude/projects, and that would list every chat of the default account twice. A configDir
+     * set by hand, including one that points to ~/.claude, is kept. Any other configDir, including a hand-edited one,
+     * and any other element, is returned as it is.
+     */
+    private fun withOwnDefaultFolder(element: JsonElement): JsonElement {
+        val profile = element as? JsonObject ?: return element
+        if (profile.string("id") != Profile.DEFAULT_ID) return element
+        val configDir = profile["configDir"]
+        if (configDir != null && configDir !is JsonNull) return element
+        val ownFolder = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir(Profile.DEFAULT_ID))
+        return JsonObject(profile + ("configDir" to JsonPrimitive(ownFolder)))
     }
 
     /** Returns a copy of [root] with the given profile list and the standard top-level fields. */

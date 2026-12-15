@@ -112,8 +112,9 @@ object ClaudeCommand {
     }
 
     /**
-     * `--settings <userHome>/.claude/settings.json` for an account with its own config folder, so that it gets the shared
-     * user settings (enabled plugins included); empty for the default account or when that file does not exist.
+     * `--settings <userHome>/.claude/settings.json` for an account with a config folder (every account, the default one
+     * included), so that it gets the shared user settings (enabled plugins included); empty for a profile without a config
+     * dir (only an old profiles.json has one) or when that file does not exist.
      */
     fun userSettingsArgs(configDir: String?, userHome: Path): List<String> {
         val settings = userHome.resolve(".claude").resolve("settings.json")

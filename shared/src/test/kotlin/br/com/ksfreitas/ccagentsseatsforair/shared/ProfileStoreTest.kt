@@ -43,7 +43,7 @@ class ProfileStoreTest {
         val default = config.profiles[0]
         assertEquals("default", default.id)
         assertEquals("Pessoal", default.name)
-        assertNull(default.configDir)
+        assertEquals(CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir("default")), default.configDir)
         assertTrue(default.isDefault)
         assertTrue(Files.exists(paths.profilesFile))
 
@@ -304,19 +304,75 @@ class ProfileStoreTest {
     }
 
     @Test
-    fun `load leaves a configDir outside the legacy homes and a null configDir untouched`(@TempDir dir: Path) {
+    fun `load leaves a configDir outside the legacy homes untouched and gives the default profile its own folder`(
+        @TempDir dir: Path,
+    ) {
         val paths = pathsIn(dir)
         val outside = CcAgentsSeatsForAirPaths.toPortable(dir.resolve("elsewhere").resolve("claude"))
         Files.writeString(
             paths.profilesFile,
             """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"fora-1234","name":"Fora","configDir":"$outside","createdAt":"2026-12-13T12:00:00Z"}]}""",
         )
+
+        val loaded = storeIn(paths).load()
+
+        val ownFolder = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir("default"))
+        assertEquals(ownFolder, loaded.find("default")?.configDir)
+        assertEquals(outside, loaded.find("fora-1234")?.configDir)
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("\"$outside\"", written["profiles"]?.jsonArray?.get(1)?.jsonObject?.get("configDir").toString())
+    }
+
+    @Test
+    fun `a default profile with a null configDir is migrated once to its own folder`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
+        val expected = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir("default"))
+
+        val loaded = storeIn(paths).load()
+
+        assertEquals(expected, loaded.find("default")?.configDir)
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("\"$expected\"", written["profiles"]?.jsonArray?.get(0)?.jsonObject?.get("configDir").toString())
+        val afterFirstLoad = Files.readString(paths.profilesFile)
+
+        storeIn(paths).load()
+
+        assertEquals(afterFirstLoad, Files.readString(paths.profilesFile))
+    }
+
+    @Test
+    fun `a default profile without the configDir field gets its own folder`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
+        val expected = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir("default"))
+
+        val loaded = storeIn(paths).load()
+
+        assertEquals(expected, loaded.find("default")?.configDir)
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("\"$expected\"", written["profiles"]?.jsonArray?.get(0)?.jsonObject?.get("configDir").toString())
+    }
+
+    @Test
+    fun `a hand-edited configDir of the default profile is kept`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val handEdited = CcAgentsSeatsForAirPaths.toPortable(dir.resolve("somewhere").resolve("claude"))
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":"$handEdited","createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
         val before = Files.readString(paths.profilesFile)
 
         val loaded = storeIn(paths).load()
 
-        assertNull(loaded.find("default")?.configDir)
-        assertEquals(outside, loaded.find("fora-1234")?.configDir)
+        assertEquals(handEdited, loaded.find("default")?.configDir)
         assertEquals(before, Files.readString(paths.profilesFile))
     }
 

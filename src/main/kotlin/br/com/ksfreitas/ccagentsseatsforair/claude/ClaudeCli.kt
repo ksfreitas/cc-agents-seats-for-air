@@ -65,8 +65,8 @@ object ClaudeCli {
         )
 
     /**
-     * Shell command the user can paste to sign in by hand. A profile without its own config dir
-     * (the default profile) gets a command that unsets CLAUDE_CONFIG_DIR instead of setting it.
+     * Shell command the user can paste to sign in by hand. A profile without a config dir (only an old
+     * profiles.json has one) gets a command that unsets CLAUDE_CONFIG_DIR instead of setting it.
      * [isWindows] selects the PowerShell syntax or the POSIX shell syntax.
      */
     fun manualLoginCommand(claude: Path, profile: Profile, isWindows: Boolean = SystemInfo.isWindows): String {

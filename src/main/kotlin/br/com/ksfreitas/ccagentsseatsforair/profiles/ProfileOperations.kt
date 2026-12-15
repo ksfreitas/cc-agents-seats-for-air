@@ -102,16 +102,15 @@ internal class ProfileOperations(
     }
 
     /**
-     * Re-applies the shared links for every non-default profile (missing ones only) and returns,
-     * per profile name, the item names that are not shared.
+     * Re-applies the shared links for every profile with its own config dir (missing ones only), the default
+     * one included, and returns, per profile name, the item names that are not shared.
      */
     fun repairSharing(): Map<String, List<String>> {
         val linker = ConfigDirLinker(paths().defaultClaudeDir)
         val notShared = LinkedHashMap<String, List<String>>()
-        for (profile in load().profiles) {
-            if (profile.isDefault) continue
-            val dir = profile.configDir ?: continue
-            notShared[profile.name] = linker.prepare(Path.of(dir)).notShared
+        for ((_, name, configDir) in load().profiles) {
+            val dir = configDir ?: continue
+            notShared[name] = linker.prepare(Path.of(dir)).notShared
         }
         syncAgents()
         return notShared

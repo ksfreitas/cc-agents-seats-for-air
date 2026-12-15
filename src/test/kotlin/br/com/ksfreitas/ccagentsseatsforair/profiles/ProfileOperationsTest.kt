@@ -195,6 +195,61 @@ class ProfileOperationsTest {
         assertEquals(1, syncCalls)
     }
 
+    @Test
+    fun repairSharingPreparesTheDefaultProfileFolderToo() {
+        val defaultDir = paths.profileConfigDir(Profile.DEFAULT_ID)
+        val configDir = CcAgentsSeatsForAirPaths.toPortable(defaultDir)
+        val profile = """{"id":"default","name":"Pessoal","configDir":"$configDir","createdAt":"2026-01-01T00:00:00Z"}"""
+        write(paths.profilesFile, """{"version":1,"defaultProfileId":"default","profiles":[$profile]}""")
+        assertFalse(Files.exists(defaultDir.resolve("skills")))
+
+        ops().repairSharing()
+
+        assertTrue(Files.exists(defaultDir.resolve("skills")))
+    }
+
+    @Test
+    fun repairSharingWiresTheDefaultFolderLikeAnyOtherProfile() {
+        val defaultDir = paths.profileConfigDir(Profile.DEFAULT_ID)
+        val configDir = CcAgentsSeatsForAirPaths.toPortable(defaultDir)
+        val profile = """{"id":"default","name":"Pessoal","configDir":"$configDir","createdAt":"2026-01-01T00:00:00Z"}"""
+        write(paths.profilesFile, """{"version":1,"defaultProfileId":"default","profiles":[$profile]}""")
+        writeSharedGlobals()
+
+        ops().repairSharing()
+
+        assertTrue(Files.readString(defaultDir.resolve("CLAUDE.md")).contains("@~/.claude/CLAUDE.md"))
+        for (name in listOf("skills", "agents", "commands", "plugins")) {
+            assertTrue(Files.isDirectory(defaultDir.resolve(name)))
+        }
+    }
+
+    @Test
+    fun repairSharingTwiceKeepsTheDefaultFolderAsItWas() {
+        val defaultDir = paths.profileConfigDir(Profile.DEFAULT_ID)
+        val configDir = CcAgentsSeatsForAirPaths.toPortable(defaultDir)
+        val profile = """{"id":"default","name":"Pessoal","configDir":"$configDir","createdAt":"2026-01-01T00:00:00Z"}"""
+        write(paths.profilesFile, """{"version":1,"defaultProfileId":"default","profiles":[$profile]}""")
+        writeSharedGlobals()
+        ops().repairSharing()
+        val claudeMdAfterFirstCall = Files.readString(defaultDir.resolve("CLAUDE.md"))
+
+        val second = ops().repairSharing()
+
+        assertEquals(1, second.size)
+        assertTrue(second.values.all { it.isEmpty() })
+        assertEquals(claudeMdAfterFirstCall, Files.readString(defaultDir.resolve("CLAUDE.md")))
+    }
+
+    /** Writes the shared ~/.claude items the default folder links to: CLAUDE.md and one file in each folder. */
+    private fun writeSharedGlobals() {
+        write(paths.defaultClaudeDir.resolve("CLAUDE.md"), "# Global instructions\n")
+        // The skills folder already holds one file, written by setUp.
+        for (name in listOf("agents", "commands", "plugins")) {
+            write(paths.defaultClaudeDir.resolve(name).resolve("item.md"), "shared $name")
+        }
+    }
+
     private fun sharedSkill(): Path = paths.defaultClaudeDir.resolve("skills").resolve("keep.md")
 
     private fun profileJson(id: String): String =

@@ -112,19 +112,29 @@ class SessionManager(
      *
      * A chat that was moved to another account (see [SessionAccounts]) is listed under its origin only, with the title
      * and date of its copy in the current account. Its copies in the other accounts are hidden.
+     * For the default account, the chats still saved in ~/.claude (its legacy folder) are listed too.
      */
     fun listSessions(cwd: Path): List<TranscriptSummary> {
         checkCwd(cwd)
         val config = loadConfig()
-        val own = TranscriptIndex(claudeDirOf(resolveProfile(config), paths)).list(cwd)
+        val bridgeProfile = resolveProfile(config)
+        val own = TranscriptIndex(claudeDirOf(bridgeProfile, paths)).list(cwd)
         val entries = savedAccounts()
         val hidden = entries.filterValues { it.origin != args.profile }.keys
         val listed = LinkedHashMap<String, TranscriptSummary>()
         own.filter { it.sessionId !in hidden }.forEach { listed[it.sessionId] = it }
+        // Chats saved in ~/.claude before the default account got its own folder; the own folder wins on the same id.
+        legacyClaudeDirOf(bridgeProfile, paths)?.let { legacy ->
+            TranscriptIndex(legacy).list(cwd)
+                .filter { it.sessionId !in hidden && it.sessionId !in listed }
+                .forEach { listed[it.sessionId] = it }
+        }
         for ((sessionId, entry) in entries) {
             if (entry.origin != args.profile || entry.account == args.profile) continue
             val account = config.find(entry.account) ?: continue
-            TranscriptIndex(claudeDirOf(account, paths)).summary(cwd, sessionId)?.let { listed[sessionId] = it }
+            val summary = TranscriptIndex(claudeDirOf(account, paths)).summary(cwd, sessionId)
+                ?: legacyClaudeDirOf(account, paths)?.let { TranscriptIndex(it).summary(cwd, sessionId) }
+            summary?.let { listed[sessionId] = it }
         }
         return listed.values.sortedWith(compareByDescending<TranscriptSummary> { it.updatedAt }.thenBy { it.sessionId })
     }
@@ -177,6 +187,7 @@ class SessionManager(
      * (`<sessionId>.jsonl` and the `<sessionId>` folder of subagent transcripts) in every project folder under the
      * config folder of this bridge's profile, and in the folders of the account the chat is on, of its origin and of every
      * account that holds a copy of it (see [SessionAccounts]). Accounts that are no longer in profiles.json are skipped.
+     * For the default account, its legacy ~/.claude copy is deleted too.
      * Then its entry in session-accounts.json is removed. When that file cannot be read, only this bridge's folder is
      * cleared and the file is left in place. Files are deleted without being read, and symbolic links are not followed. Returns the number of transcript entries deleted. An id that is not a canonical UUID is an
      * invalid-params error; an unknown profile or an unreadable profiles.json deletes nothing on disk.
@@ -216,13 +227,18 @@ class SessionManager(
 
     /**
      * Deletes `<sessionId>.jsonl` and the `<sessionId>` folder in every project folder under the claude config folder of
-     * [profile]. Nothing is read, and symbolic links are not followed. A `<sessionId>` folder whose real location is not
-     * under the projects folder (a junction) is skipped, and only the count of skipped folders is logged. Returns the
-     * number of entries deleted. A failure is logged by exception class only, and the entries deleted so far
-     * stay deleted.
+     * [profile] and, for the default account, in its legacy ~/.claude folder (see [legacyClaudeDirOf]). Nothing is read,
+     * and symbolic links are not followed. A `<sessionId>` folder whose real location is not under the projects folder
+     * (a junction) is skipped, and only the count of skipped folders is logged. Returns the number of entries deleted. A
+     * failure is logged by exception class only, and the entries deleted so far stay deleted.
      */
-    private fun deleteTranscript(profile: Profile, sessionId: String): Int {
-        val result = TranscriptTransfer.delete(claudeDirOf(profile, paths), sessionId)
+    private fun deleteTranscript(profile: Profile, sessionId: String): Int =
+        listOfNotNull(claudeDirOf(profile, paths), legacyClaudeDirOf(profile, paths))
+            .sumOf { deleteTranscriptIn(it, sessionId) }
+
+    /** Deletes the transcript of [sessionId] in the claude folder [claudeDir]; see [deleteTranscript]. */
+    private fun deleteTranscriptIn(claudeDir: Path, sessionId: String): Int {
+        val result = TranscriptTransfer.delete(claudeDir, sessionId)
         result.failure?.let { log.info("session/delete transcript cleanup failed: ${it.javaClass.simpleName}") }
         if (result.outsideSkipped > 0) {
             log.info("session/delete folders outside projects skipped=${result.outsideSkipped}")
@@ -251,7 +267,8 @@ class SessionManager(
     /**
      * Creates the session [sessionId] and starts its command probe. The session starts on the account that the chat was
      * moved to (see [accountOf]), or on [bridgeProfile]. With [resumeIfPossible], the session resumes claude when a
-     * transcript of [sessionId] exists in that account. With [replay], the saved conversation is sent to the client
+     * transcript of [sessionId] exists in that account. A chat found only in the legacy folder of the account is first
+     * copied to its own folder (see [adoptLegacyTranscript]). With [replay], the saved conversation is sent to the client
      * before the probe starts. Only the call that creates the session replays it.
      */
     private fun createSession(
@@ -263,6 +280,7 @@ class SessionManager(
         replay: Boolean,
     ): Session {
         val account = accountOf(sessionId, bridgeProfile)
+        if (resumeIfPossible) adoptLegacyTranscript(account, sessionId)
         val resumed = resumeIfPossible && transcriptExists(account, sessionId)
         if (resumeIfPossible) log.info("session/load resumed=$resumed")
         val session = Session(
@@ -315,13 +333,15 @@ class SessionManager(
         return config.find(saved) ?: bridgeProfile
     }
 
+    private fun transcriptExists(profile: Profile, sessionId: String): Boolean =
+        transcriptExistsIn(claudeDirOf(profile, paths), sessionId)
+
     /**
-     * True when claude has a transcript named `<sessionId>.jsonl` in a project folder under the config
-     * folder of [profile] (its configDir, or ~/.claude). Only the existence of the file is checked:
-     * transcripts and credentials are never read. A folder that cannot be listed counts as no transcript.
+     * True when the claude folder [claudeDir] has a transcript named `<sessionId>.jsonl` in a project folder. Only the
+     * existence of the file is checked: transcripts and credentials are never read. A folder that cannot be listed
+     * counts as no transcript.
      */
-    private fun transcriptExists(profile: Profile, sessionId: String): Boolean {
-        val claudeDir = claudeDirOf(profile, paths)
+    private fun transcriptExistsIn(claudeDir: Path, sessionId: String): Boolean {
         val projects = claudeDir.resolve("projects")
         if (!Files.isDirectory(projects)) return false
         return try {
@@ -333,6 +353,35 @@ class SessionManager(
         } catch (_: UncheckedIOException) {
             false
         }
+    }
+
+    /**
+     * Copies the transcript of [sessionId] from the legacy ~/.claude folder of [profile] (see [legacyClaudeDirOf]) to its
+     * own config folder when only the legacy folder has it, so that claude resumes it there and Air does not list it
+     * twice. The legacy copy is kept, because it may belong to a terminal or Claude Desktop session. Nothing is read.
+     * A failed copy is logged by exception class only and fails the load: starting a new conversation with the same id
+     * would fork the chat. A copy that leaves no transcript in the own folder also fails the load.
+     */
+    private fun adoptLegacyTranscript(profile: Profile, sessionId: String) {
+        val legacy = legacyClaudeDirOf(profile, paths) ?: return
+        if (transcriptExists(profile, sessionId) || !transcriptExistsIn(legacy, sessionId)) return
+        val copied = try {
+            TranscriptTransfer.copy(legacy, claudeDirOf(profile, paths), sessionId)
+        } catch (e: IOException) {
+            failLegacyCopy(e)
+        } catch (e: UncheckedIOException) {
+            failLegacyCopy(e)
+        } catch (e: SecurityException) {
+            failLegacyCopy(e)
+        }
+        // A copy that writes nothing (a linked projects folder, for example) must not let the load start a new conversation.
+        if (!transcriptExists(profile, sessionId)) failLegacyCopy(IllegalStateException("legacy copy wrote nothing"))
+        log.info("session/load legacy transcript copied entries=$copied")
+    }
+
+    private fun failLegacyCopy(e: Exception): Nothing {
+        log.info("session/load legacy copy failed: ${e.javaClass.simpleName}")
+        throw AcpError(AcpErrorCodes.INTERNAL_ERROR, messages.get("session.legacyCopyFailed"))
     }
 
     /**
