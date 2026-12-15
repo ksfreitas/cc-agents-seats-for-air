@@ -1,18 +1,41 @@
 <idea-plugin>
   <id>br.com.ksfreitas.ccagentsseatsforair</id>
   <name>CC Agents Seats for Air</name>
-  <vendor>Cássio de Freitas e Silva</vendor>
+  <vendor url="https://github.com/ksfreitas/cc-agents-seats-for-air">Cássio de Freitas e Silva</vendor>
   <description><![CDATA[
     <p>CC Agents Seats for Air lets you chat with Claude Code from the JetBrains Air chat, using your own Claude account(s), with one agent per account so personal and work projects can run side by side.</p>
     <p>It runs the official Claude Code CLI that you install yourself, unmodified. You sign in through Anthropic's own login flow; the plugin never reads, stores or transmits your credentials. Requires Claude Code 2.1.318 or newer.</p>
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
+    <p>0.1.19</p>
+    <ul>
+      <li>The default account uses its own Claude Code folder and needs one new sign-in; chats in ~/.claude stay listed and are copied when opened.</li>
+      <li>Fixed: the default account's new chats no longer show twice in Air's chat list.</li>
+      <li>Fixed: after pressing Stop before Claude answers the first prompt of a new chat, the next prompt now works.</li>
+    </ul>
+    <p>0.1.17</p>
+    <ul>
+      <li>Fixed: after moving a chat away from the default account, Air no longer lists a frozen second copy of it.</li>
+      <li>The chat list and chat title show the name given with /rename.</li>
+    </ul>
+    <p>0.1.16</p>
+    <ul>
+      <li>The accounts table can be reordered with Move Up and Move Down; the order is also the order of the agents in Air.</li>
+      <li>Sign In, Sign Out and Remove are enabled only when they apply.</li>
+    </ul>
+    <p>0.1.15</p>
+    <ul>
+      <li>New Account selector in the chat: moves an open conversation to another account and resumes it there.</li>
+      <li>The chat lists saved Claude conversations of the project folder, including those started in a terminal, and replays their history.</li>
+      <li>The usage widget shows the percentage left in the 5-hour and weekly windows.</li>
+      <li>Removed the Automatic agent and the per-project account pin.</li>
+      <li>Several fixes in the account switch, pending approvals, diff reads and the usage widget.</li>
+    </ul>
     <p>0.1.13</p>
     <ul>
       <li>Project renamed to CC Agents Seats for Air, with a new plugin id: uninstall the old plugin before installing this version.</li>
       <li>Data folder moved from ~/.air-claude-accounts to ~/.cc-agents-seats-for-air.</li>
-      <li>The saved Claude icon toggle resets to its default once.</li>
     </ul>
     <p>0.1.1</p>
     <ul>
