@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- After pressing Stop before Claude answers the first prompt of a new chat, the next prompt now works instead of ending with `error_during_execution`.
+
 ## [0.1.17] - 2026-12-15
 
 ### Fixed

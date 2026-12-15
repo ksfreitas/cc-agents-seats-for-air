@@ -201,6 +201,13 @@ Use the option names shown by Air.
 4. Send a new message in the same chat and ask about something from before the cancel.
 5. Expected: the chat accepts the message and keeps the earlier context.
 
+### A5b. Stop right after the first prompt
+
+1. Start a new chat and send a prompt, such as "Start a process and wait 20 s".
+2. Press Stop at once, before any answer appears.
+3. Send a second prompt, such as "Hi".
+4. Expected: the second prompt is answered normally and every later prompt works. In the bridge log (`~/.cc-agents-seats-for-air/logs/bridge-<account>.log`) there is no `claude exited code=1` after the second `claude started`.
+
 ### A6. Portuguese UI with the IDE in Portuguese
 
 1. Install the Portuguese (Brazil) language pack and switch the IDE to Português (Brasil) through the IDE's own language setting. Restart the IDE.

@@ -575,7 +575,7 @@ internal class Session(
         val configFile = mcpConfigFile()
         ensureServer(configFile)
         applyPendingAccount()
-        val (settings, resume, account) = synchronized(lock) {
+        val (settings, wasStarted, account) = synchronized(lock) {
             // The restart is done by this start. A switch still scheduled after applyPendingAccount, and any change made
             // from now on, keep it set, so the next prompt starts claude again.
             val stillScheduled = pendingProfile != null
@@ -588,6 +588,9 @@ internal class Session(
                 profile,
             )
         }
+        // claude resumes only a transcript that holds a conversation. A process stopped before it recorded the first
+        // prompt (a Stop right after sending it) leaves none, and --resume would then fail on every later prompt.
+        val resume = wasStarted && TranscriptIndex(claudeDirOf(account, paths)).hasConversation(id)
         val launch = ClaudeCommand.build(
             claude = claude,
             sessionId = id,

@@ -5,9 +5,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Instant
+import java.util.UUID
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
@@ -348,5 +351,95 @@ class TranscriptIndexTest {
         assertNull(index.customTitle(cwd, NEWER_ID))
         assertNull(index.customTitle(cwd, META_ID))
         assertNull(index.customTitle(cwd, "../x"))
+    }
+
+    @Test
+    fun hasConversationIsFalseWhenTheIdHasNoFile() {
+        writeTranscript("${UUID.randomUUID()}.jsonl", listOf(PROMPT_HELLO))
+
+        assertFalse(TranscriptIndex(claudeDir).hasConversation(UUID.randomUUID().toString()))
+    }
+
+    @Test
+    fun hasConversationIsFalseForANonCanonicalId() {
+        writeTranscript("not-a-uuid.jsonl", listOf(PROMPT_HELLO))
+
+        assertFalse(TranscriptIndex(claudeDir).hasConversation("not-a-uuid"))
+    }
+
+    @Test
+    fun hasConversationIsFalseForAnEmptyTranscript() {
+        val id = UUID.randomUUID().toString()
+        writeTranscript("$id.jsonl", emptyList())
+
+        assertFalse(TranscriptIndex(claudeDir).hasConversation(id))
+    }
+
+    @Test
+    fun hasConversationIsFalseForATranscriptWithOnlyMetadataLines() {
+        val id = UUID.randomUUID().toString()
+        writeTranscript("$id.jsonl", listOf("""{"type":"summary","summary":"x"}""", "this is not json"))
+
+        assertFalse(TranscriptIndex(claudeDir).hasConversation(id))
+    }
+
+    @Test
+    fun hasConversationIsTrueForAUserLine() {
+        val id = UUID.randomUUID().toString()
+        writeTranscript("$id.jsonl", listOf("""{"type":"user","message":{"role":"user","content":"hi"}}"""))
+
+        assertTrue(TranscriptIndex(claudeDir).hasConversation(id))
+    }
+
+    @Test
+    fun hasConversationIsTrueForAnAssistantLineInAnyProjectFolder() {
+        val id = UUID.randomUUID().toString()
+        // A folder name that the encoded cwd of the other tests never gives.
+        val folder = claudeDir.resolve("projects").resolve("other-folder")
+        Files.createDirectories(folder)
+        Files.write(
+            folder.resolve("$id.jsonl"),
+            listOf("""{"type":"assistant","message":{"role":"assistant","content":[]}}"""),
+            StandardCharsets.UTF_8,
+        )
+
+        assertTrue(TranscriptIndex(claudeDir).hasConversation(id))
+    }
+
+    @Test
+    fun hasConversationIgnoresAnInvalidUtf8ByteBeforeAConversationLine() {
+        val id = UUID.randomUUID().toString()
+        val folder = claudeDir.resolve("projects").resolve("other-folder")
+        Files.createDirectories(folder)
+        // The 0xE9 byte is a Latin-1 'é' on its own, which is not valid UTF-8.
+        val bytes = """{"type":"summary","summary":"caf""".toByteArray(StandardCharsets.UTF_8) +
+            byteArrayOf(0xE9.toByte()) +
+            """"}""".toByteArray(StandardCharsets.UTF_8) +
+            "\n".toByteArray(StandardCharsets.UTF_8) +
+            """{"type":"user","message":{"role":"user","content":"hi"}}""".toByteArray(StandardCharsets.UTF_8)
+        Files.write(folder.resolve("$id.jsonl"), bytes)
+
+        assertTrue(TranscriptIndex(claudeDir).hasConversation(id))
+    }
+
+    @Test
+    fun hasConversationFindsTheConversationInAnotherFolderWhenOneFileIsNotReadable() {
+        val id = UUID.randomUUID().toString()
+        val metadataFolder = claudeDir.resolve("projects").resolve("a-folder")
+        val conversationFolder = claudeDir.resolve("projects").resolve("b-folder")
+        Files.createDirectories(metadataFolder)
+        Files.createDirectories(conversationFolder)
+        Files.write(
+            metadataFolder.resolve("$id.jsonl"),
+            listOf("""{"type":"summary","summary":"x"}"""),
+            StandardCharsets.UTF_8,
+        )
+        Files.write(
+            conversationFolder.resolve("$id.jsonl"),
+            listOf("""{"type":"user","message":{"role":"user","content":"hi"}}"""),
+            StandardCharsets.UTF_8,
+        )
+
+        assertTrue(TranscriptIndex(claudeDir).hasConversation(id))
     }
 }

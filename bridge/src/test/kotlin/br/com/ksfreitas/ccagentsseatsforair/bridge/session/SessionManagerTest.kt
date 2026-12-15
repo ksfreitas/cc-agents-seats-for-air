@@ -87,6 +87,7 @@ class SessionManagerTest {
         log = BridgeLog(tmp.resolve("logs").resolve("bridge.log"))
         client = FakeClient()
         factory = FakeFactory()
+        factory.fallbackClaudeDir = paths.defaultClaudeDir
         claudeFile = Files.createFile(tmp.resolve("claude"))
         env = FakeEnv(claudeFile)
         cwd = Files.createDirectories(tmp.resolve("project"))
@@ -257,7 +258,7 @@ class SessionManagerTest {
 
     @Test
     fun `cancel ends the turn as cancelled and the next prompt resumes`() {
-        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("partial"))), turn("next"))
+        factory.script(recorded(TurnScript(listOf(MESSAGE_START, textDelta("partial")))), turn("next"))
         val manager = manager()
         val sessionId = newSessionId(manager)
         val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
@@ -269,6 +270,24 @@ class SessionManagerTest {
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("again")).stopReason)
         assertEquals(2, factory.launches.size)
         assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
+    }
+
+    @Test
+    fun `cancel before claude records the prompt starts the next prompt with the session id`() {
+        // The first claude never prints a line nor records the prompt, as when Stop comes before claude has started.
+        factory.script(TurnScript(emptyList()), turn("next"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+
+        manager.cancel(sessionId)
+
+        assertEquals("cancelled", running.get(5, TimeUnit.SECONDS))
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("again")).stopReason)
+        assertEquals(2, factory.launches.size)
+        assertEquals(sessionId, factory.launches[1].command.valueAfter("--session-id"))
+        assertFalse(factory.launches[1].command.contains("--resume"))
     }
 
     @Test
@@ -306,7 +325,7 @@ class SessionManagerTest {
 
     @Test
     fun `set_mode while idle restarts with the new mode and resume`() {
-        factory.script(turn("one"), turn("two"))
+        factory.script(recorded(turn("one")), turn("two"))
         val manager = manager()
         val sessionId = newSessionId(manager)
         manager.prompt(sessionId, textPrompt("first"))
@@ -345,7 +364,7 @@ class SessionManagerTest {
 
     @Test
     fun `setOption model effort and autocompact apply on the next claude start with resume`() {
-        factory.script(turn("one"), turn("two"))
+        factory.script(recorded(turn("one")), turn("two"))
         val manager = manager()
         val sessionId = newSessionId(manager)
         manager.prompt(sessionId, textPrompt("first"))
@@ -391,7 +410,7 @@ class SessionManagerTest {
 
     @Test
     fun `idle session releases its claude process and the next prompt resumes`() {
-        factory.script(turn("one"), turn("two"))
+        factory.script(recorded(turn("one")), turn("two"))
         var now = 0L
         val manager = manager(idleMillis = 1_000L, clock = { now })
         val sessionId = newSessionId(manager)
@@ -514,7 +533,7 @@ class SessionManagerTest {
     fun `loadSession with a saved transcript starts claude with resume`() {
         val sessionId = UUID.randomUUID().toString()
         val projectDir = Files.createDirectories(tmp.resolve(".claude").resolve("projects").resolve("some-project"))
-        Files.writeString(projectDir.resolve("$sessionId.jsonl"), "")
+        Files.writeString(projectDir.resolve("$sessionId.jsonl"), USER_PROMPT_LINE)
         factory.script(turn("ok"))
         val manager = manager()
 
@@ -527,6 +546,22 @@ class SessionManagerTest {
     @Test
     fun `loadSession without a saved transcript starts claude with the session id`() {
         val sessionId = UUID.randomUUID().toString()
+        factory.script(turn("ok"))
+        val manager = manager()
+
+        manager.loadSession(sessionId, cwd, null)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val command = factory.launches.single().command
+        assertEquals(sessionId, command.valueAfter("--session-id"))
+        assertFalse(command.contains("--resume"))
+    }
+
+    @Test
+    fun `loadSession with a transcript that has no conversation line starts claude with the session id`() {
+        val sessionId = UUID.randomUUID().toString()
+        val projectDir = Files.createDirectories(tmp.resolve(".claude").resolve("projects").resolve("some-project"))
+        Files.writeString(projectDir.resolve("$sessionId.jsonl"), """{"type":"summary","summary":"x"}""")
         factory.script(turn("ok"))
         val manager = manager()
 
@@ -933,7 +968,7 @@ class SessionManagerTest {
 
     @Test
     fun `pending restart applies once the background task ends`() {
-        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("partial"))), turn("next"))
+        factory.script(recorded(TurnScript(listOf(MESSAGE_START, textDelta("partial")))), turn("next"))
         val manager = manager()
         val sessionId = newSessionId(manager)
         val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
@@ -1333,7 +1368,7 @@ class SessionManagerTest {
 
     @Test
     fun `a setting changed while claude starts still restarts the next prompt`() {
-        factory.script(turn("one"), turn("two"))
+        factory.script(recorded(turn("one")), turn("two"))
         val manager = manager()
         val sessionId = newSessionId(manager)
         // The change lands after the start settings were read, so only the restart flag can carry it to the next prompt.
@@ -2022,6 +2057,9 @@ private fun textTurnLines(text: String): List<String> = listOf(MESSAGE_START, te
 /** A turn that streams [text] and ends with a successful result. */
 private fun turn(text: String): TurnScript = TurnScript(textTurnLines(text))
 
+/** The same turn, with the fake claude recording the prompt in the transcript as soon as it receives it. */
+private fun recorded(script: TurnScript): TurnScript = script.copy(records = true)
+
 private fun textPrompt(text: String): JsonArray = buildJsonArray {
     add(
         buildJsonObject {
@@ -2043,12 +2081,14 @@ private fun JsonObject.contentText(): String? = (this["content"] as? JsonObject)
 
 /**
  * What the fake claude does after one user line: stdout lines, then an optional exit. [beforeResult] runs just before
- * the result line of the turn, so a test can change the transcript while the turn is still running.
+ * the result line of the turn, so a test can change the transcript while the turn is still running. [records] makes
+ * the fake claude append a user line to the session transcript as soon as it receives the prompt, as the real claude does.
  */
 private data class TurnScript(
     val stdout: List<String>,
     val exit: Pair<Int, List<String>>? = null,
     val beforeResult: (() -> Unit)? = null,
+    val records: Boolean = false,
 )
 
 /**
@@ -2150,15 +2190,19 @@ private class FakeFactory : ClaudeRunnerFactory {
     @Volatile
     var onCreate: (ClaudeLaunch) -> Unit = {}
 
+    /** Claude folder used when a launch sets no CLAUDE_CONFIG_DIR. */
+    @Volatile
+    var fallbackClaudeDir: Path? = null
+
     override fun create(launch: ClaudeLaunch): ClaudeRunner {
         launches.add(launch)
         onCreate(launch)
-        return FakeRunner(this).also { runners.add(it) }
+        return FakeRunner(this, launch).also { runners.add(it) }
     }
 }
 
 /** A claude stand-in. Its scripted stdout is replayed on a separate thread. */
-private class FakeRunner(private val factory: FakeFactory) : ClaudeRunner {
+private class FakeRunner(private val factory: FakeFactory, private val launch: ClaudeLaunch) : ClaudeRunner {
     private val alive = AtomicBoolean(false)
 
     @Volatile
@@ -2177,6 +2221,7 @@ private class FakeRunner(private val factory: FakeFactory) : ClaudeRunner {
         check(alive.get()) { "fake claude is not running" }
         factory.written.add(line)
         val turn = factory.nextTurn()
+        if (turn?.records == true) recordPrompt()
         factory.writeSignal.release()
         if (turn == null) return
         Thread {
@@ -2187,6 +2232,14 @@ private class FakeRunner(private val factory: FakeFactory) : ClaudeRunner {
             }
             turn.exit?.let { (code, tail) -> finish(code, tail) }
         }.apply { isDaemon = true }.start()
+    }
+
+    /** Appends the user line to the transcript, in <config folder>/projects/<encoded cwd>/<session id>.jsonl. */
+    private fun recordPrompt() {
+        val configDir = launch.env[ClaudeLocator.CONFIG_DIR_ENV]?.let { Path.of(it) } ?: factory.fallbackClaudeDir ?: return
+        val sessionId = launch.command.valueAfter("--session-id") ?: launch.command.valueAfter("--resume") ?: return
+        val folder = Files.createDirectories(configDir.resolve("projects").resolve(TranscriptIndex.encodeCwd(launch.workDir)))
+        Files.writeString(folder.resolve("$sessionId.jsonl"), USER_PROMPT_LINE + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND)
     }
 
     override fun sendLine(line: String): Boolean {

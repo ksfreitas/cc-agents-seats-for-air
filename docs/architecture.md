@@ -49,7 +49,7 @@ Only the flows documented by finalized specs are described here; see the per-fea
 
 ## background-agent-killed-and-duplicate-chat — 2026-12-15
 
-- **A setting change is a process restart.** Options reach claude as flags, so `Session.setOption` and `Session.setAccount` request a restart (`restartRequested`) that is carried out at the end of a turn or before the next start (`ensureProcess`), always with `--resume <same id>`.
+- **A setting change is a process restart.** Options reach claude as flags, so `Session.setOption` and `Session.setAccount` request a restart (`restartRequested`) that is carried out at the end of a turn or before the next start (`ensureProcess`), with `--resume <same id>` when the transcript already holds a conversation line, and with `--session-id` otherwise (see "One claude process per chat").
 - **Work outside a turn blocks the restart.** `Session.backgroundBusyLocked()` is true while an autonomous turn runs or a background task is active. In that state the live process is kept, the restart stays pending, and it happens at the first prompt after the work ends. `releaseIfIdle` follows the same rule.
 - **Equal values and notices.** Setting the value already in use changes nothing. The "applies after this reply" notice is sent once per turn (`Session.takeDeferredNotice()`).
 - **Known gap.** With the default account (`~/.claude`), Air's own Claude Code integration registers every transcript as a second, terminal-type session of the same chat. The bridge cannot prevent it; the README warns against opening that copy.
@@ -58,7 +58,7 @@ Only the flows documented by finalized specs are described here; see the per-fea
 ## claude-chat-multi-account — 2026-12-15
 
 - **One bridge per account.** The plugin writes one `~/.jetbrains/acp.json` entry per account, named "Claude Code · <account>", that runs `java -jar cc-agents-seats-for-air-bridge.jar --profile <id> --locale <tag>`. Air starts it and speaks ACP v1 over stdio.
-- **One claude process per chat.** The bridge runs `claude -p` with stream-json in and out, `--session-id` on the first start and `--resume` after a cancel or a restart, with the account's `CLAUDE_CONFIG_DIR`. The default account uses `~/.claude` with no variable.
+- **One claude process per chat.** The bridge runs `claude -p` with stream-json in and out, `--session-id` on the first start, and `--resume` on a later start only when the session's transcript in the account's folder holds a `user` or `assistant` line (a Stop before claude recorded the first prompt leaves none, so the next start uses `--session-id` again), with the account's `CLAUDE_CONFIG_DIR`. The default account uses `~/.claude` with no variable.
 - **Permissions.** A small MCP HTTP server inside the bridge (127.0.0.1, random port and token) offers the `approve` tool, passed as `--permission-prompt-tool`. Each call becomes a `session/request_permission` in Air.
 - **What is shared between accounts.** Accounts other than the default have `<data folder>/profiles/<id>/claude` with a `CLAUDE.md` that imports `@~/.claude/CLAUDE.md`, links to `skills`, `agents`, `commands` and `plugins`, and `--settings ~/.claude/settings.json`. Login, `.claude.json` and history stay per account.
 - **Login.** `claude auth login|logout|status` run with the account's environment. The plugin never sees credentials.
@@ -114,3 +114,10 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **A shared project folder counts as copied.** `TranscriptTransfer.copy` writes nothing for a project folder that the target account shares with the source through a link, but counts its entries, so the chat is resumed after the switch (ADR-009).
 - **Known gap.** The 64 KiB window comes from a measurement, not from a contract of Claude Code. Not checked in a running Air: whether a second `session_info_update` updates the chat and whether the list row refreshes without reopening the list (see `docs/manual-test.md`, A2 steps 7 and 8).
 - Decision: [ADR-010](adr/010-rename-not-reflected-in-chat-list.md).
+
+## stop-before-first-reply-breaks-chat — 2026-12-15
+
+- **`--resume` follows the disk.** `Session.ensureProcess` passes `--resume` only when the session was started before and `TranscriptIndex.hasConversation(id)` is true for the claude folder of the account in use; otherwise it passes `--session-id` again. A Stop before `claude` recorded the first prompt leaves no conversation, so the next prompt starts a new conversation with the same id instead of failing with `resume_target_not_found`.
+- **What counts as a conversation.** `hasConversation` scans every `projects/*/<id>.jsonl` for a line of type `user` or `assistant`. The read is lenient (an invalid UTF-8 byte is replaced, and an unreadable file counts only as "no conversation" for that file), and it never logs or returns line content. It runs when a process starts, outside the session lock.
+- **Test fake.** `FakeRunner` appends the prompt to the transcript when its `TurnScript` has `records = true`, as the real `claude` does; tests that expect `--resume` after a turn use `recorded(...)`.
+- Decision: [ADR-012](adr/012-stop-before-first-reply-breaks-chat.md).

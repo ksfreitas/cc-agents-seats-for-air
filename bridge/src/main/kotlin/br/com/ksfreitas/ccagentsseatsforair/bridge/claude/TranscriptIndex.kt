@@ -1,6 +1,8 @@
 package br.com.ksfreitas.ccagentsseatsforair.bridge.claude
 
+import java.io.BufferedReader
 import java.io.IOException
+import java.io.InputStreamReader
 import java.io.UncheckedIOException
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
@@ -66,6 +68,32 @@ class TranscriptIndex(private val claudeDir: Path) {
         }
     }
 
+    /**
+     * True when a saved transcript of [sessionId], in any project folder of the claude folder, holds at least one
+     * conversation line (type "user" or "assistant"). claude resumes only such a transcript: an id with no file, or a
+     * file with only metadata lines, fails with "No conversation found". Unreadable files and ids that are not
+     * canonical UUIDs yield false. The content of the lines is never logged or returned.
+     */
+    fun hasConversation(sessionId: String): Boolean {
+        if (!isCanonicalUuid(sessionId)) return false
+        val projects = claudeDir.resolve("projects")
+        if (!Files.isDirectory(projects)) return false
+        return try {
+            Files.list(projects).use { entries ->
+                entries
+                    .filter { Files.isDirectory(it) }
+                    .anyMatch { folder ->
+                        val file = folder.resolve("$sessionId$TRANSCRIPT_SUFFIX")
+                        Files.isRegularFile(file) && holdsConversation(file)
+                    }
+            }
+        } catch (_: IOException) {
+            false
+        } catch (_: UncheckedIOException) {
+            false
+        }
+    }
+
     /** The project folder of [cwd] under the projects folder of [claudeDir]. */
     private fun projectDirOf(cwd: Path): Path = claudeDir.resolve("projects").resolve(encodeCwd(cwd))
 
@@ -125,6 +153,25 @@ private fun isTranscript(file: Path): Boolean {
     if (!name.endsWith(TRANSCRIPT_SUFFIX)) return false
     return isCanonicalUuid(name.removeSuffix(TRANSCRIPT_SUFFIX)) && Files.isRegularFile(file)
 }
+
+/**
+ * True when the transcript [file] holds at least one conversation line (type "user" or "assistant"). The file is read
+ * as UTF-8 leniently: the InputStreamReader replaces malformed bytes instead of failing, so one invalid byte does not
+ * hide a real conversation. An IOException or UncheckedIOException of the read gives false for this file only.
+ */
+private fun holdsConversation(file: Path): Boolean =
+    try {
+        BufferedReader(InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8)).use { reader ->
+            reader.lineSequence().any { line ->
+                val type = parse(line)?.stringField("type")
+                type == "user" || type == "assistant"
+            }
+        }
+    } catch (_: IOException) {
+        false
+    } catch (_: UncheckedIOException) {
+        false
+    }
 
 /**
  * True when [text] is a UUID in canonical form. The comparison is made in lower case, so an upper-case id is accepted.
