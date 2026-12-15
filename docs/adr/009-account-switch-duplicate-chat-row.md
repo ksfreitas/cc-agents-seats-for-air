@@ -17,7 +17,7 @@ The original was not needed for the list. `SessionManager.listSessions` builds t
 
 - After an applied switch whose copy wrote at least one entry (`copied > 0`), `Session.removeWatchedOrigin` deletes `<sessionId>.jsonl` and the `<sessionId>/` folder from every project folder under the old account's `projects` folder, but only when that account uses `~/.claude` (`paths.defaultClaudeDir`).
 - The routine is `TranscriptTransfer.delete(configDir, sessionId, keepSharedWith)`, moved out of `SessionManager.deleteTranscript`, which now calls it too. It reads no bytes, follows no symbolic link and skips a `<sessionId>` folder whose real path is outside `projects`. It does not throw on I/O: it returns `Deleted(removed, outsideSkipped, failure)`, so `session/delete` keeps its partial count and its logs.
-- A project folder that the target account shares with `~/.claude` through a link (`Files.isSameFile`) is left alone, because there the copy is the origin file itself.
+- A project folder that the target account shares with `~/.claude` through a link (`Files.isSameFile`) is left alone, because there the copy is the origin file itself. `TranscriptTransfer.copy` writes nothing for such a folder (copying a folder onto itself would delete it) but counts its entries as copied, so the chat is still resumed on the new account.
 - A cleanup failure never cancels the switch, which is already recorded. Only the exception class is logged (`account switch origin cleanup failed`).
 - The next start waits (up to 10 s) for a runner that `setAccount` detached and is still stopping (`Session.stopping`), so the transcript is complete before it is copied and the origin removed.
 - Accounts with their own configuration folder keep their copy, as in ADR-007.

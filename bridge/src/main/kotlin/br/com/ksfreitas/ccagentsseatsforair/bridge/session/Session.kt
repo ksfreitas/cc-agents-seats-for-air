@@ -10,6 +10,7 @@ import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeRunnerFactory
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.MapperOutput
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.StreamJsonMapper
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ToolCallMapper
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptIndex
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptTransfer
 import br.com.ksfreitas.ccagentsseatsforair.bridge.i18n.BridgeMessages
 import br.com.ksfreitas.ccagentsseatsforair.bridge.permission.ApprovalRequest
@@ -212,8 +213,12 @@ internal class Session(
     // Last status seen per plan-limit type. A change to a warning or rejected status is announced in chat.
     private val limitStatuses = HashMap<String, String>()
 
-    // The chat title comes from the first prompt, unless the session resumed a saved transcript.
+    // The chat title comes from the first prompt, unless the session resumed a saved transcript. A name given with
+    // /rename is announced after each turn (see announceCustomTitle).
     private var titlePending = !resumed
+
+    // Last chat title sent to Air, guarded by lock, so a transcript name is sent again only when it changes.
+    private var announcedTitle: String? = null
 
     /** Clock reading (millis) of the last prompt start or end, or stdout line. Drives the idle release. */
     private var lastActivity: Long = clock()
@@ -835,6 +840,13 @@ internal class Session(
                     is MapperOutput.PlanLimit -> onPlanLimit(output)
                     is MapperOutput.TurnEnd -> {
                         output.errorText?.let { sendText(it) }
+                        // claude writes /rename to the transcript before its result; send the title before completing.
+                        // A failing title announcement must not keep the prompt from settling.
+                        try {
+                            announceCustomTitle()
+                        } catch (e: RuntimeException) {
+                            log.info("title announce failed: ${e.javaClass.simpleName}")
+                        }
                         val autonomous = takeAutonomous()
                         if (autonomous != null) {
                             client.sendUpdate(id, stateUpdate(autonomous, if (output.isError) "failed" else "completed"))
@@ -885,6 +897,12 @@ internal class Session(
         put("state", state)
     }
 
+    /** session_info_update that sets the chat title to [title]. */
+    private fun sessionInfoUpdate(title: String): JsonObject = buildJsonObject {
+        put("sessionUpdate", "session_info_update")
+        put("title", title)
+    }
+
     /** A stream-json control_request line with a fresh request id, for [subtype] and an optional [taskId]. */
     private fun controlRequest(subtype: String, taskId: String?): String = buildJsonObject {
         put("type", "control_request")
@@ -932,13 +950,26 @@ internal class Session(
         }
         if (!first) return
         val title = promptTitle(prompt) ?: return
-        client.sendUpdate(
-            id,
-            buildJsonObject {
-                put("sessionUpdate", "session_info_update")
-                put("title", title)
-            },
-        )
+        synchronized(lock) { announcedTitle = title }
+        client.sendUpdate(id, sessionInfoUpdate(title))
+    }
+
+    /**
+     * Sends the name given with /rename, read from the saved transcript of the account in use,
+     * when it differs from the last title sent.
+     */
+    private fun announceCustomTitle() {
+        val title = TranscriptIndex(claudeDirOf(currentProfile(), paths)).customTitle(cwd, id) ?: return
+        val changed = synchronized(lock) {
+            if (title == announcedTitle) {
+                false
+            } else {
+                announcedTitle = title
+                true
+            }
+        }
+        if (!changed) return
+        client.sendUpdate(id, sessionInfoUpdate(title))
     }
 
     /**

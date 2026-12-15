@@ -5,6 +5,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.time.Instant
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -45,6 +46,10 @@ private const val SLASH_COMMAND_NO_ARGS_PROMPT =
 /** A second top-level prompt of the user. */
 private const val SECOND_PROMPT =
     """{"type":"user","message":{"role":"user","content":"second chat"}}"""
+
+/** A `custom-title` record, written by claude when the user renames the chat with /rename. */
+private fun customTitleLine(title: String): String =
+    """{"type":"custom-title","customTitle":${JsonPrimitive(title)},"sessionId":"x"}"""
 
 class TranscriptIndexTest {
 
@@ -215,5 +220,133 @@ class TranscriptIndexTest {
         assertEquals(file, index.transcriptOf(cwd, OLDER_ID))
         assertNull(index.transcriptOf(cwd, META_ID))
         assertNull(index.transcriptOf(cwd, "../x"))
+    }
+
+    @Test
+    fun customTitleOverridesTheFirstPromptAsTitle() {
+        writeTranscript("$OLDER_ID.jsonl", listOf(PROMPT_HELLO, customTitleLine("Renamed")))
+
+        assertEquals("Renamed", TranscriptIndex(claudeDir).list(cwd).single().title)
+    }
+
+    @Test
+    fun theLastCustomTitleWins() {
+        writeTranscript("$OLDER_ID.jsonl", listOf(PROMPT_HELLO, customTitleLine("First"), customTitleLine("Second")))
+
+        assertEquals("Second", TranscriptIndex(claudeDir).list(cwd).single().title)
+    }
+
+    @Test
+    fun customTitleIsFoundAtTheEndOfALargeTranscript() {
+        // Far more than MAX_TITLE_LINES lines and CUSTOM_TITLE_TAIL_BYTES bytes separate the prompt from the title.
+        val padding = "x".repeat(200)
+        val answers = List(600) {
+            """{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"$padding"}]}}"""
+        }
+        writeTranscript(
+            "$OLDER_ID.jsonl",
+            buildList {
+                add(PROMPT_HELLO)
+                addAll(answers)
+                add(customTitleLine("Renamed late"))
+            },
+        )
+
+        assertEquals("Renamed late", TranscriptIndex(claudeDir).list(cwd).single().title)
+    }
+
+    @Test
+    fun customTitleOlderThanTheTailFallsBackToTheFirstPrompt() {
+        // More than CUSTOM_TITLE_TAIL_BYTES of lines follow the record, so the record is outside the window read.
+        val padding = "x".repeat(200)
+        val answers = List(600) {
+            """{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"$padding"}]}}"""
+        }
+        writeTranscript("$OLDER_ID.jsonl", listOf(PROMPT_HELLO, customTitleLine("Renamed early")) + answers)
+
+        assertEquals("hello there", TranscriptIndex(claudeDir).list(cwd).single().title)
+    }
+
+    @Test
+    fun multibyteCharacterAtTheCutStartDoesNotBreakTheTitle() {
+        val title = "Renomeado: café, ação e €uro"
+        val euros = "€".repeat(40)
+        val titleLine = customTitleLine(title)
+        // Each written line ends with the line separator, so a line takes its UTF-8 size plus that separator.
+        val separator = System.lineSeparator().length
+        fun sizeOf(line: String): Int = line.toByteArray(StandardCharsets.UTF_8).size + separator
+        // The window starts one byte into the first '€' of the euro line, which cuts that character in two.
+        val fillerSize = TranscriptIndex.CUSTOM_TITLE_TAIL_BYTES + 1 - sizeOf(euros) - sizeOf(titleLine)
+        val filler = "x".repeat(fillerSize - separator)
+        writeTranscript("$OLDER_ID.jsonl", listOf(PROMPT_HELLO, euros, filler, titleLine))
+
+        assertEquals(title, TranscriptIndex(claudeDir).list(cwd).single().title)
+    }
+
+    @Test
+    fun blankCustomTitleFallsBackToTheFirstPrompt() {
+        writeTranscript("$OLDER_ID.jsonl", listOf(PROMPT_HELLO, customTitleLine("   ")))
+
+        assertEquals("hello there", TranscriptIndex(claudeDir).list(cwd).single().title)
+    }
+
+    @Test
+    fun blankLastCustomTitleKeepsAnEarlierNonBlankOne() {
+        writeTranscript("$OLDER_ID.jsonl", listOf(PROMPT_HELLO, customTitleLine("First"), customTitleLine("   ")))
+
+        assertEquals("First", TranscriptIndex(claudeDir).list(cwd).single().title)
+    }
+
+    @Test
+    fun userPromptAndMalformedLinesMentioningCustomTitleAreNotTaken() {
+        writeTranscript(
+            "$OLDER_ID.jsonl",
+            listOf(
+                PROMPT_HELLO,
+                """{"type":"user","message":{"role":"user","content":"the custom-title record"}}""",
+                """{"type":"custom-title","customTitle":"Broken",""",
+                ANSWER_HI,
+            ),
+        )
+        val index = TranscriptIndex(claudeDir)
+
+        assertEquals("hello there", index.list(cwd).single().title)
+        assertNull(index.customTitle(cwd, OLDER_ID))
+    }
+
+    @Test
+    fun customTitleIsCollapsedAndCutTo80Characters() {
+        writeTranscript("$OLDER_ID.jsonl", listOf(customTitleLine("alpha\n  beta\tgamma ${"x".repeat(100)}")))
+
+        val title = TranscriptIndex(claudeDir).list(cwd).single().title
+        // "alpha beta gamma " is 17 characters: 62 x's make the 79 kept characters, then the ellipsis.
+        assertEquals("alpha beta gamma " + "x".repeat(62) + "…", title)
+        assertEquals(TranscriptIndex.MAX_TITLE, title.length)
+    }
+
+    @Test
+    fun transcriptWithOnlyACustomTitleIsListed() {
+        writeTranscript("$OLDER_ID.jsonl", listOf(customTitleLine("Only a rename")))
+
+        assertEquals("Only a rename", TranscriptIndex(claudeDir).list(cwd).single().title)
+    }
+
+    @Test
+    fun summaryUsesTheCustomTitle() {
+        writeTranscript("$OLDER_ID.jsonl", listOf(PROMPT_HELLO, customTitleLine("Renamed")))
+
+        assertEquals("Renamed", TranscriptIndex(claudeDir).summary(cwd, OLDER_ID)?.title)
+    }
+
+    @Test
+    fun customTitleIsGivenOnlyForATranscriptThatHasOne() {
+        writeTranscript("$OLDER_ID.jsonl", listOf(PROMPT_HELLO, customTitleLine("Renamed")))
+        writeTranscript("$NEWER_ID.jsonl", listOf(PROMPT_HELLO))
+        val index = TranscriptIndex(claudeDir)
+
+        assertEquals("Renamed", index.customTitle(cwd, OLDER_ID))
+        assertNull(index.customTitle(cwd, NEWER_ID))
+        assertNull(index.customTitle(cwd, META_ID))
+        assertNull(index.customTitle(cwd, "../x"))
     }
 }

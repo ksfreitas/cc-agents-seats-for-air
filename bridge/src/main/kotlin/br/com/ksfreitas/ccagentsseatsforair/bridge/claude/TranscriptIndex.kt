@@ -2,6 +2,7 @@ package br.com.ksfreitas.ccagentsseatsforair.bridge.claude
 
 import java.io.IOException
 import java.io.UncheckedIOException
+import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -19,8 +20,10 @@ data class TranscriptSummary(val sessionId: String, val title: String, val updat
 /**
  * Lists the saved claude conversations (transcripts) of a working folder under the claude config folder [claudeDir]:
  * `<claudeDir>/projects/<encoded cwd>/<sessionId>.jsonl`. Only files named by a canonical UUID are listed. The title is
- * the first prompt the user typed, read from the head of the file, or else the first text that starts with '<' and is
- * no system or command tag; a transcript with neither is skipped.
+ * the last name given with /rename (the `custom-title` record, read from the end of the file, within
+ * TranscriptIndex.CUSTOM_TITLE_TAIL_BYTES); without it, the first prompt the user typed, read from the head of the
+ * file, or else the first text that starts with '<' and is no system or command tag; a transcript with neither is
+ * skipped.
  * Nothing is logged and nothing is written.
  */
 class TranscriptIndex(private val claudeDir: Path) {
@@ -47,6 +50,22 @@ class TranscriptIndex(private val claudeDir: Path) {
      */
     fun summary(cwd: Path, sessionId: String): TranscriptSummary? = transcriptOf(cwd, sessionId)?.let { summaryOf(it) }
 
+    /**
+     * The name given with /rename to the saved transcript of [sessionId] in the project folder of [cwd], with
+     * whitespace runs collapsed and cut to TranscriptIndex.MAX_TITLE characters. Null when the transcript has none,
+     * when it is missing or unreadable, or when the id is not a canonical UUID.
+     */
+    fun customTitle(cwd: Path, sessionId: String): String? {
+        val file = transcriptOf(cwd, sessionId) ?: return null
+        return try {
+            customTitleOf(file)
+        } catch (_: IOException) {
+            null
+        } catch (_: UncheckedIOException) {
+            null
+        }
+    }
+
     /** The project folder of [cwd] under the projects folder of [claudeDir]. */
     private fun projectDirOf(cwd: Path): Path = claudeDir.resolve("projects").resolve(encodeCwd(cwd))
 
@@ -56,6 +75,12 @@ class TranscriptIndex(private val claudeDir: Path) {
 
         /** Lines read at most from the head of a transcript to find its title. */
         const val MAX_TITLE_LINES = 400
+
+        /**
+         * Bytes read from the end of a transcript to find its last `custom-title` record, the name given with
+         * /rename. claude rewrites that record near the end of the file.
+         */
+        const val CUSTOM_TITLE_TAIL_BYTES = 64 * 1024
 
         /** claude's folder name for [cwd]: every character other than A-Z, a-z and 0-9 becomes '-'. */
         fun encodeCwd(cwd: Path): String = cwd.toString().replace(NON_ALPHANUMERIC, "-")
@@ -86,9 +111,9 @@ private fun transcriptFiles(projectDir: Path): List<Path> {
                 if (isTranscript(file)) files.add(file)
             }
         }
-    } catch (e: IOException) {
+    } catch (_: IOException) {
         // The folder could not be read completely: the files listed so far are kept.
-    } catch (e: UncheckedIOException) {
+    } catch (_: UncheckedIOException) {
         // The directory stream failed while iterating: the files listed so far are kept.
     }
     return files
@@ -107,22 +132,22 @@ private fun isTranscript(file: Path): Boolean {
 private fun isCanonicalUuid(text: String): Boolean =
     try {
         UUID.fromString(text).toString() == text.lowercase()
-    } catch (e: IllegalArgumentException) {
+    } catch (_: IllegalArgumentException) {
         false
     }
 
 /** The summary of one transcript file; null when it has no title or cannot be read. */
 private fun summaryOf(file: Path): TranscriptSummary? {
     return try {
-        val title = titleOf(file) ?: return null
+        val title = customTitleOf(file) ?: titleOf(file) ?: return null
         TranscriptSummary(
             sessionId = file.fileName.toString().removeSuffix(TRANSCRIPT_SUFFIX),
             title = title,
             updatedAt = Files.getLastModifiedTime(file).toInstant(),
         )
-    } catch (e: IOException) {
+    } catch (_: IOException) {
         null
-    } catch (e: UncheckedIOException) {
+    } catch (_: UncheckedIOException) {
         null
     }
 }
@@ -149,6 +174,37 @@ private fun titleOf(file: Path): String? {
 }
 
 /**
+ * The name given with /rename in [file]: the title of its last `custom-title` record, searched in its last
+ * TranscriptIndex.CUSTOM_TITLE_TAIL_BYTES bytes. The title is returned with whitespace runs collapsed and cut to
+ * TranscriptIndex.MAX_TITLE characters. A blank title does not count. Null when there is none. An IOException of the
+ * read propagates to the caller.
+ */
+private fun customTitleOf(file: Path): String? {
+    val (startsInside, tail) = Files.newByteChannel(file).use { channel ->
+        val size = channel.size()
+        val start = maxOf(0L, size - TranscriptIndex.CUSTOM_TITLE_TAIL_BYTES)
+        channel.position(start)
+        val buffer = ByteBuffer.allocate((size - start).toInt())
+        while (buffer.hasRemaining()) {
+            if (channel.read(buffer) == -1) break
+        }
+        buffer.flip()
+        (start > 0) to StandardCharsets.UTF_8.decode(buffer).toString()
+    }
+    // A tail that starts inside the file begins with a cut line: everything up to its first newline is dropped.
+    val text = if (startsInside) tail.substringAfter('\n', "") else tail
+    for (line in text.lines().asReversed()) {
+        // Cheap filter: only the lines that name the record are parsed.
+        if (!line.contains("custom-title")) continue
+        val record = parse(line) ?: continue
+        if (record.stringField("type") != "custom-title") continue
+        val title = record.stringField("customTitle")?.trim()
+        if (!title.isNullOrEmpty()) return cut(WHITESPACE.replace(title, " ").trim())
+    }
+    return null
+}
+
+/**
  * The texts that the user typed in a transcript line: the content of a user line that is neither a subagent line nor
  * a meta line. The content is a string or an array; in an array every text block is listed, in order, so blocks such
  * as "<ide_selection>" are listed too and are filtered by [promptText] and [fallbackText]. Empty for any other line.
@@ -161,7 +217,7 @@ private fun userTextsOf(line: String): List<String> {
     return when (content) {
         is JsonPrimitive -> if (content.isString) listOf(content.content) else emptyList()
         is JsonArray -> content
-            .mapNotNull { it as? JsonObject }
+            .filterIsInstance<JsonObject>()
             .filter { it.stringField("type") == "text" }
             .mapNotNull { it.stringField("text") }
         else -> emptyList()
@@ -215,7 +271,7 @@ private fun cut(title: String): String =
 private fun parse(line: String): JsonObject? =
     try {
         Json.parseToJsonElement(line) as? JsonObject
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         null
     }
 

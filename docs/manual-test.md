@@ -168,6 +168,8 @@ Setup: account A signed in and the test project folder. Send one prompt in a new
 4. Expected: its earlier messages are shown again in the chat. Ask what your first message was, and claude answers with the earlier context.
 5. Open the chat list of **Claude Code · A** for another, empty project folder.
 6. Expected: neither conversation is listed there.
+7. In a chat with **Claude Code · A** in the test project, send `/rename New title`, wait for the reply, then restart the IDE and open the chat list of **Claude Code · A** for the test project.
+8. Expected: the title of the chat changes to `New title` after the reply. The row of that chat in the chat list shows `New title` after the list is reopened, and again after the restart. The other conversation keeps its first prompt as the title.
 
 ### A3. Plan mode and accept-edits mode
 
@@ -275,7 +277,7 @@ Setup: two accounts signed in, **Personal** and **Codebit**, with the agents **C
 1. Open a new chat with **Claude Code · Personal** and send a message.
 2. Open the **Account** selector in the chat bar, after **Effort**, and choose **Codebit**. Expected: the chat says the account "Codebit" applies from the next message, and nothing else changes yet.
 3. Send another message. Expected: the chat says it now uses the account "Codebit", the account label shows Codebit, the reply keeps the context of the first message, and the usage widget shows the usage of Codebit.
-4. Check the copy in the default account after the switch. Expected: `<id>.jsonl` and the `<id>` folder of the chat no longer exist in `~/.claude/projects/<cwd>/` (the folder of **Personal**), the log `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` has the line `account switch origin removed session=<id> entries=<n>`, and Air's chat list shows the chat once.
+4. Check the original in the default account after the switch. Expected: `<id>.jsonl` and the `<id>` folder of the chat no longer exist in `~/.claude/projects/<cwd>/` (the folder of **Personal**), the log `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` has the line `account switch origin removed session=<id> entries=<n>`, and Air's chat list shows the chat once.
 5. Restart the IDE and open the chat from the list of **Claude Code · Personal**. Expected: the conversation is shown, and it resumes in Codebit.
 6. Open the list of **Claude Code · Codebit**. Expected: the chat does not appear there.
 

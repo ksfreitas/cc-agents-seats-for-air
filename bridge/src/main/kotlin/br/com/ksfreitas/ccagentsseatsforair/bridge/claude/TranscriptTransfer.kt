@@ -28,7 +28,8 @@ internal object TranscriptTransfer {
      * copied to `<target>/projects/<name>`, replacing what is there. Bytes are copied without being read or logged, and
      * nothing outside these entries is touched. Symbolic links are neither followed nor copied. Returns the number of
      * entries copied (0 when there is nothing to copy, or when [source] and [target] are the same folder, also when one
-     * is a symbolic link or junction to the other).
+     * is a symbolic link or junction to the other). Entries of a project folder that the target shares with the source
+     * count as copied without being written.
      * Throws [IOException] when a copy fails or a folder cannot be resolved. Before that, the entries this call wrote
      * into the target are deleted again, with the temporary files it left, so no half-copied entry of this call remains.
      */
@@ -124,6 +125,13 @@ internal object TranscriptTransfer {
                 if (!hasFile && !hasFolder) return@forEach
 
                 val targetProject = targetProjects.resolve(project.fileName)
+                // A project folder that the target shares with the source through a link already holds these entries.
+                // They count as copied so the chat is resumed, but nothing is written, because copying a folder onto
+                // itself would delete it.
+                if (isSameProject(project, targetProject)) {
+                    copied += (if (hasFile) 1 else 0) + (if (hasFolder) 1 else 0)
+                    return@forEach
+                }
                 checkDestination(targetProjects, targetProject)
                 Files.createDirectories(targetProject)
                 if (hasFile) {

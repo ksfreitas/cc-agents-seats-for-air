@@ -1,9 +1,11 @@
 package br.com.ksfreitas.ccagentsseatsforair.bridge.claude
 
 import java.io.IOException
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -205,6 +207,28 @@ class TranscriptTransferTest {
     }
 
     @Test
+    fun copyCountsButDoesNotWriteTheEntriesOfAProjectFolderThatTheTargetShares() {
+        write(transcriptOf(source), "main transcript")
+        write(agentOf(source), "agent transcript")
+        Files.createDirectories(target)
+        try {
+            Files.createSymbolicLink(target.resolve("projects"), source.resolve("projects"))
+        } catch (_: IOException) {
+            Assumptions.assumeTrue(false, "symbolic links are not available")
+        } catch (_: UnsupportedOperationException) {
+            Assumptions.assumeTrue(false, "symbolic links are not supported")
+        } catch (_: SecurityException) {
+            Assumptions.assumeTrue(false, "symbolic links are not permitted")
+        }
+
+        assertEquals(2, TranscriptTransfer.copy(source, target, SESSION_ID))
+
+        assertEquals("main transcript", Files.readString(transcriptOf(source)))
+        assertEquals("agent transcript", Files.readString(agentOf(source)))
+        assertFalse(Files.exists(transcriptOf(source).resolveSibling("$SESSION_ID.jsonl.tmp")))
+    }
+
+    @Test
     fun deleteRemovesTheTranscriptAndTheSubagentFolderInEveryProjectFolder() {
         write(transcriptOf(source), "main transcript")
         write(agentOf(source), "agent transcript")
@@ -307,5 +331,55 @@ class TranscriptTransferTest {
 
         assertNotNull(result.failure)
         assertEquals(0, result.removed)
+    }
+
+    @Test
+    fun deleteKeepsThePartialCountWhenALaterEntryFails() {
+        Assumptions.assumeTrue(
+            FileSystems.getDefault().supportedFileAttributeViews().contains("posix"),
+            "POSIX file permissions are not available",
+        )
+        Assumptions.assumeTrue(System.getProperty("user.name") != "root", "root can delete read-only folders")
+        write(transcriptOf(source), "main transcript")
+        val locked = folderOf(source).resolve("locked")
+        write(locked.resolve("stuck.jsonl"), "stuck")
+        // The file inside the read-only folder cannot be deleted, so the session folder cannot be deleted either.
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("r-x------"))
+        try {
+            val result = TranscriptTransfer.delete(source, SESSION_ID)
+
+            assertEquals(1, result.removed)
+            assertNotNull(result.failure)
+            assertFalse(Files.exists(transcriptOf(source), LinkOption.NOFOLLOW_LINKS))
+        } finally {
+            Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"))
+        }
+    }
+
+    @Test
+    fun deleteLeavesOnlyTheSharedProjectFolderAlone() {
+        write(transcriptOf(source), "main transcript")
+        write(agentOf(source), "agent transcript")
+        val other = source.resolve("projects").resolve(OTHER_PROJECT)
+        write(other.resolve("$SESSION_ID.jsonl"), "other project transcript")
+        write(other.resolve(SESSION_ID).resolve("subagents").resolve("agent-1.jsonl"), "other project agent")
+        Files.createDirectories(target.resolve("projects"))
+        try {
+            Files.createSymbolicLink(target.resolve("projects").resolve(PROJECT), projectOf(source))
+        } catch (_: IOException) {
+            Assumptions.assumeTrue(false, "symbolic links are not available")
+        } catch (_: UnsupportedOperationException) {
+            Assumptions.assumeTrue(false, "symbolic links are not supported")
+        } catch (_: SecurityException) {
+            Assumptions.assumeTrue(false, "symbolic links are not permitted")
+        }
+
+        val result = TranscriptTransfer.delete(source, SESSION_ID, keepSharedWith = target)
+
+        assertEquals(TranscriptTransfer.Deleted(2, 0), result)
+        assertTrue(Files.exists(transcriptOf(source)))
+        assertTrue(Files.exists(agentOf(source)))
+        assertFalse(Files.exists(other.resolve("$SESSION_ID.jsonl"), LinkOption.NOFOLLOW_LINKS))
+        assertFalse(Files.exists(other.resolve(SESSION_ID), LinkOption.NOFOLLOW_LINKS))
     }
 }

@@ -26,6 +26,7 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.FileTime
 import java.time.Instant
 import java.util.UUID
@@ -735,6 +736,92 @@ class SessionManagerTest {
     }
 
     @Test
+    fun `session info title follows a rename written to the transcript`() {
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        manager.prompt(sessionId, textPrompt("hello"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, customTitleLine(sessionId, "Renamed"))
+        manager.prompt(sessionId, textPrompt("second question"))
+
+        assertEquals(listOf("hello", "Renamed"), sessionInfoTitles())
+    }
+
+    @Test
+    fun `session info title is sent before the prompt that renamed it completes`() {
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val renamed = customTitleLine(sessionId, "Renamed")
+        factory.script(
+            TurnScript(
+                textTurnLines("Hi"),
+                beforeResult = { writeTranscriptIn(paths.defaultClaudeDir, sessionId, renamed) },
+            ),
+        )
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hello")).stopReason)
+
+        // The title is sent when the turn ends, before the prompt that renamed it returns.
+        assertEquals(listOf("hello", "Renamed"), sessionInfoTitles())
+    }
+
+    @Test
+    fun `an unchanged custom title is sent only once`() {
+        factory.script(turn("one"), turn("two"), turn("three"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        manager.prompt(sessionId, textPrompt("hello"))
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, customTitleLine(sessionId, "Renamed"))
+        manager.prompt(sessionId, textPrompt("second question"))
+        manager.prompt(sessionId, textPrompt("third question"))
+
+        assertEquals(listOf("hello", "Renamed"), sessionInfoTitles())
+    }
+
+    @Test
+    fun `a resumed session with a custom title announces it after its first turn`() {
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, customTitleLine(sessionId, "Saved name"))
+        factory.script(turn("ok"))
+        val manager = manager()
+        manager.loadSession(sessionId, cwd, null)
+
+        manager.prompt(sessionId, textPrompt("hi"))
+
+        assertEquals(listOf("Saved name"), sessionInfoTitles())
+    }
+
+    @Test
+    fun `a failure while announcing the custom title still completes the prompt`() {
+        val broken = ProfileStore(paths).add("Broken")
+        val configDir = broken.configDir!!
+        // A NUL character in the config dir makes claudeDirOf throw InvalidPathException when the title is read.
+        val profiles = Files.readString(paths.profilesFile)
+        Files.writeString(paths.profilesFile, profiles.replace(configDir, "$configDir\\u0000"))
+        factory.script(turn("ok"))
+        val manager = manager(broken.id)
+        val sessionId = newSessionId(manager)
+
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("hi")).stopReason }
+
+        assertEquals("end_turn", running.get(5, TimeUnit.SECONDS))
+        assertTrue(bridgeLogText().contains("title announce failed"), "the title announcement did not fail")
+    }
+
+    @Test
+    fun `listSessions shows the custom title`() {
+        val sessionId = UUID.randomUUID().toString()
+        writeTranscript(sessionId, USER_PROMPT_LINE, customTitleLine(sessionId, "Renamed"))
+
+        val summaries = manager().listSessions(cwd)
+
+        assertEquals(1, summaries.size)
+        assertEquals("Renamed", summaries.single().title)
+    }
+
+    @Test
     fun `new session sends the account label of its profile after the answer`() {
         val manager = manager()
         newSessionId(manager)
@@ -785,6 +872,25 @@ class SessionManagerTest {
         factory.script(turn("two"))
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("next")).stopReason)
         assertEquals(1, factory.launches.size)
+    }
+
+    @Test
+    fun `a rename during an autonomous turn is announced at its end`() {
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("start")).stopReason)
+        val runner = factory.runners.single()
+        runner.emit(listOf(INIT_LINE, AUTONOMOUS_TEXT))
+
+        // claude writes the /rename during the autonomous turn, before the result that ends it.
+        writeTranscriptIn(paths.defaultClaudeDir, sessionId, customTitleLine(sessionId, "Renamed"))
+        runner.emit(listOf(RESULT_WITH_USAGE))
+
+        assertEquals(listOf("start", "Renamed"), sessionInfoTitles())
+        val updates = client.updates.map { it.second }
+        val state = updates.single { it.string("sessionUpdate") == "async_task_state_update" }
+        assertEquals("completed", state.string("state"))
     }
 
     @Test
@@ -1197,7 +1303,7 @@ class SessionManagerTest {
     }
 
     @Test
-    fun `deleteSession removes the transcript from both accounts and the session accounts entry`() {
+    fun `deleteSession removes the chat from the accounts that still hold a copy and the session accounts entry`() {
         val work = ProfileStore(paths).add("Work")
         val sessionId = UUID.randomUUID().toString()
         val other = UUID.randomUUID().toString()
@@ -1341,6 +1447,32 @@ class SessionManagerTest {
     }
 
     @Test
+    fun `a switch waits for the detached runner to stop before copying`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        val origin = writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val runner = factory.runners.single()
+        // The stop is held until the test has appended the last line of the origin transcript.
+        val gate = CountDownLatch(1)
+        runner.stopGate = gate
+        val lastLine = """{"type":"user","message":{"role":"user","content":"last words"}}"""
+
+        val switching = CompletableFuture.runAsync { manager.setOption(sessionId, "account", work.id) }
+        assertTrue(runner.stopEntered.await(5, TimeUnit.SECONDS), "the switch did not stop the process")
+        val next = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("second")).stopReason }
+        Files.writeString(origin, "\n$lastLine", StandardOpenOption.APPEND)
+        gate.countDown()
+
+        switching.get(5, TimeUnit.SECONDS)
+        assertEquals("end_turn", next.get(5, TimeUnit.SECONDS))
+        val copy = projectFolderIn(configFolderOf(work)).resolve("$sessionId.jsonl")
+        assertTrue(Files.readString(copy).contains(lastLine), "the copy was made before the detached process stopped")
+    }
+
+    @Test
     fun `a started session with no transcript on disk switches without copying and starts with the session id`() {
         val work = ProfileStore(paths).add("Work")
         factory.script(turn("one"), turn("two"))
@@ -1427,6 +1559,11 @@ class SessionManagerTest {
         )
         assertFalse(client.chunks().any { it.contains(switchFailed) }, "chunks were ${client.chunks()}")
         assertTrue(client.chunks().contains(messages.get("account.switched", work.name)), "chunks were ${client.chunks()}")
+        assertTrue(
+            bridgeLogText().contains("account switch origin cleanup failed"),
+            "the cleanup failure was not logged",
+        )
+        assertTrue(Files.exists(originProject.resolve(sessionId)), "the origin subagent folder was removed")
     }
 
     @Test
@@ -1512,6 +1649,9 @@ class SessionManagerTest {
         val sessionId = newSessionId(manager)
         manager.prompt(sessionId, textPrompt("first"))
         writeTranscriptIn(paths.defaultClaudeDir, sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        val originSubagents = projectFolderIn(paths.defaultClaudeDir).resolve(sessionId).resolve("subagents")
+        Files.createDirectories(originSubagents)
+        Files.writeString(originSubagents.resolve("agent-1.jsonl"), ASSISTANT_HI_LINE)
         val workProjects = configFolderOf(work).resolve("projects")
         try {
             Files.createDirectories(configFolderOf(work))
@@ -1534,6 +1674,10 @@ class SessionManagerTest {
         assertTrue(
             Files.exists(projectFolderIn(paths.defaultClaudeDir).resolve("$sessionId.jsonl")),
             "the transcript was removed although both accounts share it",
+        )
+        assertTrue(
+            Files.exists(originSubagents.resolve("agent-1.jsonl")),
+            "the subagent folder was removed although both accounts share it",
         )
         assertEquals(sessionId, factory.launches[1].command.valueAfter("--resume"))
     }
@@ -1622,6 +1766,12 @@ class SessionManagerTest {
         client.updates.map { it.second }
             .filter { it.string("sessionUpdate") == "session_info_update" }
             .map { it.string("title").orEmpty() }
+
+    /** The text of the bridge log that this test wrote, or empty when nothing was logged. */
+    private fun bridgeLogText(): String {
+        val file = tmp.resolve("logs").resolve("bridge.log")
+        return if (Files.exists(file)) Files.readString(file) else ""
+    }
 
     /** The async_task_state_update objects with state failed that the client received, in send order. */
     private fun failedTaskUpdates(): List<JsonObject> =
@@ -1838,6 +1988,10 @@ private const val USER_PROMPT_LINE = """{"type":"user","message":{"role":"user",
 private const val ASSISTANT_HI_LINE =
     """{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Hi"}]}}"""
 
+/** The custom-title line that /rename writes to the saved transcript [sessionId], named [title]. */
+private fun customTitleLine(sessionId: String, title: String): String =
+    """{"type":"custom-title","customTitle":${JsonPrimitive(title)},"sessionId":"$sessionId"}"""
+
 /** A successful result line whose cumulative total_cost_usd is [total]. */
 private fun resultWithCost(total: Double): String =
     """{"type":"result","subtype":"success","is_error":false,"total_cost_usd":$total}"""
@@ -1887,8 +2041,15 @@ private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimiti
 /** The text of the content of a chunk update, or null. */
 private fun JsonObject.contentText(): String? = (this["content"] as? JsonObject)?.string("text")
 
-/** What the fake claude does after one user line: stdout lines, then an optional exit. */
-private data class TurnScript(val stdout: List<String>, val exit: Pair<Int, List<String>>? = null)
+/**
+ * What the fake claude does after one user line: stdout lines, then an optional exit. [beforeResult] runs just before
+ * the result line of the turn, so a test can change the transcript while the turn is still running.
+ */
+private data class TurnScript(
+    val stdout: List<String>,
+    val exit: Pair<Int, List<String>>? = null,
+    val beforeResult: (() -> Unit)? = null,
+)
 
 /**
  * Records every sent update and permission request. Permission requests get the configured
@@ -2019,7 +2180,11 @@ private class FakeRunner(private val factory: FakeFactory) : ClaudeRunner {
         factory.writeSignal.release()
         if (turn == null) return
         Thread {
-            turn.stdout.forEach { lineSink?.invoke(it) }
+            turn.stdout.forEach { line ->
+                // The result line ends the turn: the hook of the turn runs right before it.
+                if (line.startsWith("""{"type":"result",""")) turn.beforeResult?.invoke()
+                lineSink?.invoke(line)
+            }
             turn.exit?.let { (code, tail) -> finish(code, tail) }
         }.apply { isDaemon = true }.start()
     }
@@ -2035,7 +2200,16 @@ private class FakeRunner(private val factory: FakeFactory) : ClaudeRunner {
         lines.forEach { lineSink?.invoke(it) }
     }
 
+    /** When set, stop() waits for this latch (at most five seconds) before it ends the process. */
+    @Volatile
+    var stopGate: CountDownLatch? = null
+
+    /** Counted down when stop() is entered, before it waits for [stopGate]. */
+    val stopEntered = CountDownLatch(1)
+
     override fun stop() {
+        stopEntered.countDown()
+        stopGate?.await(5, TimeUnit.SECONDS)
         finish(143, emptyList())
     }
 

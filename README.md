@@ -84,7 +84,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 
 ## Chat list, history and delete
 
-- The chat list in Air shows the saved Claude Code conversations of the project folder for the agent's account, newest first, with the first prompt as the title. It includes conversations started in a terminal with that same account.
+- The chat list in Air shows the saved Claude Code conversations of the project folder for the agent's account, newest first, with the name given with `/rename` as the title, or else the first prompt. A `/rename` in the chat updates the chat's title after the reply. It includes conversations started in a terminal with that same account.
 - A conversation moved to another account with the **Account** selector is listed only under its original agent.
 - When a conversation moves away from the default account, its transcript is removed from `~/.claude` after the copy, so Air's built-in Claude Code integration does not keep an outdated second row of it.
 - Reopening a conversation from the list shows its saved history in the chat, and the next message continues it.
@@ -112,7 +112,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 - To manage accounts, open **Settings > AI > Air > CC Agents Seats for Air**, or choose **Tools > Manage Claude Accounts**. The accounts table has these actions:
   - **Add Account…** creates an account with the name you type.
   - **Rename…** changes the name of an account.
-  - **Remove…** removes an account from CC Agents Seats for Air. The dialog has the option **Also delete this account’s data (signs out and deletes its folder)**. The default account, **Personal**, cannot be removed, so **Remove…** is disabled when it is selected. A chat that was moved to this account from the default account exists only here, so removing the account with its data also deletes that chat.
+  - **Remove…** removes an account from CC Agents Seats for Air. The dialog has the option **Also delete this account’s data (signs out and deletes its folder)**. The default account, **Personal**, cannot be removed, so **Remove…** is disabled when it is selected. A chat that was moved to this account from the default account exists only here, so removing the account with its data also deletes that chat. Without deleting the data, the account folder stays on disk, but a chat that came from the default account is no longer listed in Air.
   - **Move Up** and **Move Down** move the selected account in the list. The order also applies to the agents in Air, after you restart the IDE.
   - **Sign In…** opens the sign-in dialog. It shows numbered steps with the account name, and a hint about a browser already signed in to another Claude account (sign out, or use a private window). The **Open Sign-In Page** and **Copy Link** buttons are in the dialog, and Claude Code's output appears in a monospace box. If Claude Code asks for a code, paste it in the wide **Code** field and press Enter to send it. The **Sign in from a terminal instead** link copies the command to run in a terminal. It is enabled only for an account that is not signed in.
   - **Sign Out** signs out that account. The other accounts are not affected. It is enabled only for a signed-in account.
@@ -261,7 +261,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 
 ## Lista de chats, histórico e exclusão
 
-- A lista de chats do Air mostra as conversas salvas do Claude Code na pasta do projeto, da mais recente para a mais antiga, com o primeiro prompt como título. Ela lista as conversas da conta do agente, inclusive as iniciadas em um terminal com a mesma conta.
+- A lista de chats do Air mostra as conversas salvas do Claude Code na pasta do projeto, da mais recente para a mais antiga, com o nome dado com `/rename` como título, ou, sem ele, o primeiro prompt. Um `/rename` no chat atualiza o título do chat depois da resposta. Ela lista as conversas da conta do agente, inclusive as iniciadas em um terminal com a mesma conta.
 - Uma conversa movida para outra conta pelo seletor **Conta** aparece somente sob o agente original.
 - Quando uma conversa sai da conta padrão, o transcrito dela é removido de `~/.claude` depois da cópia, para que a integração própria do Claude Code no Air não mantenha uma segunda linha desatualizada dela.
 - Ao reabrir uma conversa da lista, o histórico salvo aparece de novo no chat, e a próxima mensagem continua a conversa.
@@ -289,7 +289,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 - Para gerenciar as contas, abra **Configurações > AI > Air > CC Agents Seats for Air**, ou escolha **Ferramentas > Gerenciar contas do Claude**. A tabela de contas tem estas ações:
   - **Adicionar conta…** cria uma conta com o nome que você digitar.
   - **Renomear…** muda o nome de uma conta.
-  - **Remover…** remove uma conta do CC Agents Seats for Air. A janela tem a opção **Apagar também os dados desta conta (sai da conta e apaga a pasta dela)**. A conta padrão, **Pessoal**, não pode ser removida, então **Remover…** fica desabilitado quando ela está selecionada. Um chat que veio da conta padrão para esta conta existe só aqui, então remover a conta com os dados também apaga esse chat.
+  - **Remover…** remove uma conta do CC Agents Seats for Air. A janela tem a opção **Apagar também os dados desta conta (sai da conta e apaga a pasta dela)**. A conta padrão, **Pessoal**, não pode ser removida, então **Remover…** fica desabilitado quando ela está selecionada. Um chat que veio da conta padrão para esta conta existe só aqui, então remover a conta com os dados também apaga esse chat. Sem apagar os dados, a pasta da conta continua no disco, mas um chat que veio da conta padrão deixa de aparecer no Air.
   - **Mover para cima** e **Mover para baixo** movem a conta selecionada na lista. A ordem também vale para os agentes do Air, depois que a IDE for reiniciada.
   - **Entrar…** abre a janela de login, com etapas numeradas que mostram o nome da conta e uma dica sobre navegador já conectado a outra conta do Claude (saia dela, ou use uma janela privada). Os botões **Abrir página de login** e **Copiar link** ficam na janela, e a saída do Claude Code aparece em uma caixa monoespaçada. Se o Claude Code pedir um código, cole-o no campo **Código**, que é largo, e pressione Enter para enviar. O link **Entrar por um terminal** copia o comando para executar em um terminal. Fica habilitado somente para uma conta que não está conectada.
   - **Sair** desconecta essa conta. As outras contas não são afetadas. Fica habilitado somente para uma conta conectada.

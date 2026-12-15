@@ -106,3 +106,11 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **A stopping runner is awaited.** `Session.setAccount` publishes a latch while it stops a detached runner outside the lock, and `ensureProcess` waits for it (up to 10 s) before copying.
 - **Known gap.** Going back to the default account puts the transcript in `~/.claude` again (ADR-003). Not checked in a running Air: when the native row disappears.
 - Decision: [ADR-009](adr/009-account-switch-duplicate-chat-row.md).
+
+## rename-not-reflected-in-chat-list — 2026-12-15
+
+- **The name given with `/rename` is the title.** Claude Code saves it as the last `custom-title` record near the end of the transcript. `TranscriptIndex.summaryOf` reads it from the last 64 KiB of the file (`customTitleOf`) and falls back to the first prompt, so `session/list` and `TranscriptIndex.summary` (the origin agent's row after an account switch) show the name.
+- **The open chat is told after each turn.** At every `TurnEnd` (also of an autonomous turn) `Session.announceCustomTitle` reads `TranscriptIndex.customTitle` from the account in use and sends a `session_info_update` when the title changed since the last one sent (`announcedTitle`). A failure is logged by class and does not keep the prompt from settling.
+- **A shared project folder counts as copied.** `TranscriptTransfer.copy` writes nothing for a project folder that the target account shares with the source through a link, but counts its entries, so the chat is resumed after the switch (ADR-009).
+- **Known gap.** The 64 KiB window comes from a measurement, not from a contract of Claude Code. Not checked in a running Air: whether a second `session_info_update` updates the chat and whether the list row refreshes without reopening the list (see `docs/manual-test.md`, A2 steps 7 and 8).
+- Decision: [ADR-010](adr/010-rename-not-reflected-in-chat-list.md).
