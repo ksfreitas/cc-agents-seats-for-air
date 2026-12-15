@@ -103,15 +103,21 @@ object ClaudeCommand {
             "--mcp-config", mcpConfig.toAbsolutePath().toString(),
             "--permission-prompt-tool", PERMISSION_TOOL,
         )
-        val settings = userHome.resolve(".claude").resolve("settings.json")
-        if (configDir != null && Files.isRegularFile(settings)) {
-            args += listOf("--settings", settings.toString())
-        }
+        args += userSettingsArgs(configDir, userHome)
         return ClaudeLaunch(
             command = ClaudeLocator.command(claude, *args.toTypedArray()),
             env = ClaudeLocator.environmentFor(configDir, baseEnv, isWindows),
             workDir = cwd,
         )
+    }
+
+    /**
+     * `--settings <userHome>/.claude/settings.json` for an account with its own config folder, so that it gets the shared
+     * user settings (enabled plugins included); empty for the default account or when that file does not exist.
+     */
+    fun userSettingsArgs(configDir: String?, userHome: Path): List<String> {
+        val settings = userHome.resolve(".claude").resolve("settings.json")
+        return if (configDir != null && Files.isRegularFile(settings)) listOf("--settings", settings.toString()) else emptyList()
     }
 
     /** True for a token count of at most nine ASCII digits that is at least 100000. */

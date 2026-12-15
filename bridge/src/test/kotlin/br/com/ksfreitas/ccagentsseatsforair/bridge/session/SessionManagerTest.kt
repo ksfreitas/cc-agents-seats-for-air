@@ -36,6 +36,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -449,7 +450,7 @@ class SessionManagerTest {
     @Test
     fun `new session sends available commands with skills`() {
         writeSkill("my-skill")
-        val manager = manager(commandProbe = CommandProbe { _, _, _ -> commandsJson() })
+        val manager = manager(commandProbe = CommandProbe { _, _, _, _ -> commandsJson() })
 
         newSessionId(manager)
         val update = awaitAvailableCommands()
@@ -469,7 +470,7 @@ class SessionManagerTest {
     fun `skill reference in prompt is sent as slash command`() {
         writeSkill("my-skill")
         factory.script(turn("ok"))
-        val manager = manager(commandProbe = CommandProbe { _, _, _ -> commandsJson() })
+        val manager = manager(commandProbe = CommandProbe { _, _, _, _ -> commandsJson() })
         val sessionId = newSessionId(manager)
         awaitAvailableCommands()
 
@@ -483,7 +484,7 @@ class SessionManagerTest {
     @Test
     fun `probe failure sends no commands`() {
         val probed = CountDownLatch(1)
-        val manager = manager(commandProbe = CommandProbe { _, _, _ -> probed.countDown(); null })
+        val manager = manager(commandProbe = CommandProbe { _, _, _, _ -> probed.countDown(); null })
         newSessionId(manager)
 
         assertTrue(probed.await(5, TimeUnit.SECONDS), "the probe did not run")
@@ -492,6 +493,17 @@ class SessionManagerTest {
             client.updates.any { (_, update) -> update.string("sessionUpdate") == "available_commands_update" },
             "available_commands_update was sent",
         )
+    }
+
+    @Test
+    fun `command probe receives the user home of the bridge`() {
+        val received = AtomicReference<Path>()
+        val probed = CountDownLatch(1)
+        val manager = manager(commandProbe = CommandProbe { _, _, userHome, _ -> received.set(userHome); probed.countDown(); null })
+        newSessionId(manager)
+
+        assertTrue(probed.await(5, TimeUnit.SECONDS), "the probe did not run")
+        assertEquals(paths.userHome, received.get())
     }
 
     @Test
@@ -1413,7 +1425,7 @@ class SessionManagerTest {
         profile: String = "default",
         idleMillis: Long = 30 * 60 * 1000L,
         clock: () -> Long = System::currentTimeMillis,
-        commandProbe: CommandProbe = CommandProbe { _, _, _ -> null },
+        commandProbe: CommandProbe = CommandProbe { _, _, _, _ -> null },
     ): SessionManager =
         SessionManager(
             client,

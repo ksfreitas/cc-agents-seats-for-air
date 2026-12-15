@@ -25,6 +25,15 @@ Decision records live in [`docs/adr/`](adr/).
 
 Only the flows documented by finalized specs are described here; see the per-feature sections below.
 
+## plugin-skills-missing-on-non-default-profiles — 2026-12-15
+
+- **Two claude processes per chat.** The bridge starts claude in two ways:
+  - the chat session itself (`ClaudeCommand.build`);
+  - a short-lived command probe (`CommandProbe`). It sends the stream-json `initialize` request, without a model call, and its `commands` answer becomes the chat's `/` menu (`available_commands_update`, built in `SessionManager.sendAvailableCommands` with `SkillCatalog` marking skills).
+- **One rule for shared settings.** Both processes now apply `ClaudeCommand.userSettingsArgs(configDir, userHome)`. An account with its own config folder gets `--settings ~/.claude/settings.json`, so plugins enabled there load in both the chat and the probe. The default account (`configDir == null`) reads `~/.claude` natively and gets no flag.
+- **The menu is built once.** The probe runs once, when a session is created or loaded. An account switch in an open chat does not run it again.
+- Decision: [ADR-001](adr/001-plugin-skills-missing-on-non-default-profiles.md).
+
 ## wrong-icons-after-adding-profile — 2026-12-15
 
 - **How Air picks an agent's icon.** Air reads its private map `ACP_CATALOG_ICONS` once, when it builds each agent descriptor, and caches the descriptors (`catalogDescriptors`, under `cacheLock`). Air rereads `~/.jetbrains/acp.json` while the IDE runs, so adding an account builds a new descriptor right away.

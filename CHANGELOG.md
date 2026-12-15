@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The usage widget treats a plan window whose reset time has passed as reset.
 - Removed accounts no longer appear in the status bar widget.
 - Logs no longer include file paths.
+- Accounts other than the default one now list the skills and commands of plugins enabled in `~/.claude/settings.json` in the chat's `/` menu. The command probe now gets the shared settings, like the chat itself.
 - The Claude icon now also applies when the plugin is installed, updated or enabled without restarting the IDE, so new and existing agents no longer show the generic icon in conversations and thread tabs until a restart.
 - Changing a chat option (model, effort, mode or another setting, or the account) no longer stops Claude Code while a background agent or command is still running; the change applies once that work ends.
 - The notice that a setting applies after the current reply is shown once per reply, not once per changed option.

@@ -578,7 +578,7 @@ class SessionManager(
     private fun sendAvailableCommands(session: Session, profile: Profile, cwd: Path) {
         val config = ProfileStore(paths).load(messages.get("profile.default.name"))
         val claude = env.locateClaude(config.claudePath) ?: return
-        val commands = commandProbe.commands(claude, profile.configDir, cwd) ?: return
+        val commands = commandProbe.commands(claude, profile.configDir, paths.userHome, cwd) ?: return
         val claudeDir = claudeDirOf(profile, paths)
         val list = AvailableCommands.build(commands, SkillCatalog(claudeDir, cwd))
         // Counts only: command names and descriptions are never logged.

@@ -21,12 +21,20 @@ private const val STOP_TIMEOUT_SECONDS = 3L
 
 /** Asks claude for its slash commands and skills through the stream-json initialize control request. No model call is made. */
 fun interface CommandProbe {
-    /** The `commands` array of the initialize response, or null when claude cannot run, fails or times out. */
-    fun commands(claude: Path, configDir: String?, cwd: Path): JsonArray?
+    /**
+     * The `commands` array of the initialize response, or null when claude cannot run, fails or times out.
+     * [userHome] locates the shared `~/.claude/settings.json` that an account with its own config folder gets, as in a chat session.
+     */
+    fun commands(claude: Path, configDir: String?, userHome: Path, cwd: Path): JsonArray?
 
     companion object {
         /** Runs the real claude binary; at most 20 s. */
-        val DEFAULT: CommandProbe = CommandProbe { claude, configDir, cwd -> runProbe(claude, configDir, cwd) }
+        val DEFAULT: CommandProbe = CommandProbe { claude, configDir, userHome, cwd -> runProbe(claude, configDir, userHome, cwd) }
+
+        /** Arguments of the probe: the stream-json flags plus the same shared-settings rule as a chat session. */
+        fun probeArgs(configDir: String?, userHome: Path): List<String> =
+            listOf("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose") +
+                ClaudeCommand.userSettingsArgs(configDir, userHome)
 
         /** Extracts response.response.commands from one stdout line, or null when the line is not the matching control_response. */
         fun parseCommands(line: String, requestId: String): JsonArray? {
@@ -44,8 +52,8 @@ fun interface CommandProbe {
 }
 
 /** Starts claude, asks for its commands and stops it again. Returns null on any failure. */
-private fun runProbe(claude: Path, configDir: String?, cwd: Path): JsonArray? {
-    val process = startClaude(claude, configDir, cwd) ?: return null
+private fun runProbe(claude: Path, configDir: String?, userHome: Path, cwd: Path): JsonArray? {
+    val process = startClaude(claude, configDir, userHome, cwd) ?: return null
     try {
         return awaitCommands(process, "probe_" + UUID.randomUUID())
     } finally {
@@ -53,13 +61,10 @@ private fun runProbe(claude: Path, configDir: String?, cwd: Path): JsonArray? {
     }
 }
 
-/** Starts claude with the same command and environment as a session, in [cwd]; null when it cannot start. */
-private fun startClaude(claude: Path, configDir: String?, cwd: Path): Process? =
+/** Starts claude with the environment and shared settings of a session, in [cwd]; null when it cannot start. */
+private fun startClaude(claude: Path, configDir: String?, userHome: Path, cwd: Path): Process? =
     try {
-        val command = ClaudeLocator.command(
-            claude,
-            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-        )
+        val command = ClaudeLocator.command(claude, *CommandProbe.probeArgs(configDir, userHome).toTypedArray())
         val builder = ProcessBuilder(command).directory(cwd.toFile())
         builder.environment().clear()
         builder.environment().putAll(ClaudeLocator.environmentFor(configDir, System.getenv()))
