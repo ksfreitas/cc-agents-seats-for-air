@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The usage widget treats a plan window whose reset time has passed as reset.
 - Removed accounts no longer appear in the status bar widget.
 - Logs no longer include file paths.
+- The Claude icon now also applies when the plugin is installed, updated or enabled without restarting the IDE, so new and existing agents no longer show the generic icon in conversations and thread tabs until a restart.
 
 ## [0.1.13] - 2026-12-15
 

@@ -6,9 +6,10 @@ import javax.swing.Icon
 /**
  * Read-only map that answers [claude] for the agent ids of this plugin's acp.json entries and delegates every
  * other lookup to [original]. [valueOf] turns a key into its agent id string, or null when it is not an agent id.
+ * [original] is kept so that [ClaudeIconPatch.restore] can put Air's own map back.
  */
 class ClaudeIconMap(
-    private val original: Map<*, *>,
+    val original: Map<*, *>,
     private val claude: Icon,
     private val valueOf: (Any?) -> String?,
 ) : AbstractMap<Any?, Any?>() {
@@ -23,7 +24,7 @@ class ClaudeIconMap(
         private const val DYNAMIC_PREFIX = "acp.dynamic."
 
         /** Full id of an agent this plugin writes, when Air keeps the acp.json name as is. */
-        private val OWN_RAW_PREFIX = "acp." + AcpJsonSync.NAME_PREFIX
+        private const val OWN_RAW_PREFIX = "acp." + AcpJsonSync.NAME_PREFIX
 
         /** Full id of an agent this plugin writes, when Air sanitizes the acp.json name. */
         private const val OWN_SANITIZED_PREFIX = "acp.claude-code-"

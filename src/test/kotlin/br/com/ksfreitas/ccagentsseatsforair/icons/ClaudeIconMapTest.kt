@@ -56,4 +56,11 @@ class ClaudeIconMapTest {
         assertFalse(map.containsKey("y"))
         assertEquals(1, map.size)
     }
+
+    @Test
+    fun originalMapIsKeptForRestore() {
+        val original = mapOf("x" to icon())
+        val map = ClaudeIconMap(original, icon()) { it as? String }
+        assertSame(original, map.original)
+    }
 }

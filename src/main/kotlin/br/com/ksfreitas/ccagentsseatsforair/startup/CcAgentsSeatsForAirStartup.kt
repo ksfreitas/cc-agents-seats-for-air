@@ -2,6 +2,8 @@ package br.com.ksfreitas.ccagentsseatsforair.startup
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
+import br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconPatch
+import br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconSetting
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
@@ -10,13 +12,17 @@ import com.intellij.openapi.startup.ProjectActivity
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Runs once per IDE session, when the first project opens, off the EDT. It syncs the Air agent
- * list, warns when claude is missing or older than [ClaudeLocator.MIN_VERSION], and re-links the
- * shared items of every account, warning about the items that still cannot be shared. Warnings
- * only notify; nothing here blocks the IDE.
+ * Runs off the EDT whenever a project opens, including the projects already open when the plugin
+ * is loaded without a restart. Each time it applies the Claude icon patch when that option is on;
+ * the rest runs once per IDE session, when the first project opens. It syncs the Air agent list,
+ * warns when claude is missing or older than [ClaudeLocator.MIN_VERSION], and re-links the shared
+ * items of every account, warning about the items that still cannot be shared. Warnings only
+ * notify; nothing here blocks the IDE.
  */
 class CcAgentsSeatsForAirStartup : ProjectActivity {
     override suspend fun execute(project: Project) {
+        // appFrameCreated never fires for a plugin loaded without a restart, so the icon patch also runs here (it is idempotent).
+        if (ClaudeIconSetting.enabled) ClaudeIconPatch.apply()
         if (!ran.compareAndSet(false, true)) return
         // execute() already runs off the EDT, so the file and process work is done here.
         val result = CcAgentsSeatsForAirEnvironment.syncAgents()

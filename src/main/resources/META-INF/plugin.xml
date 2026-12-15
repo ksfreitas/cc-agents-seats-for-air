@@ -34,6 +34,7 @@
   </extensions>
   <applicationListeners>
     <listener class="br.com.ksfreitas.ccagentsseatsforair.startup.ClaudeIconAppListener" topic="com.intellij.ide.AppLifecycleListener"/>
+    <listener class="br.com.ksfreitas.ccagentsseatsforair.startup.ClaudeIconPluginListener" topic="com.intellij.ide.plugins.DynamicPluginListener"/>
   </applicationListeners>
   <actions>
     <action id="br.com.ksfreitas.ccagentsseatsforair.ManageAccounts" class="br.com.ksfreitas.ccagentsseatsforair.actions.ManageAccountsAction">

@@ -14,6 +14,7 @@ import javax.swing.Icon
  * Air takes the icon of an acp.json agent from a private, immutable map in an internal module
  * (`AcpCatalogAgentDescriptorKt.ACP_CATALOG_ICONS`) when it builds each agent descriptor. This replaces that
  * map with a [ClaudeIconMap] and drops Air's cached descriptors so they are rebuilt with the new icon.
+ * It runs at IDE start, when the plugin is loaded without a restart, and on Settings Apply; [restore] undoes it before the plugin is unloaded.
  *
  * Everything is reflective; any failure is logged and leaves Air as it was. Air updates may break it.
  */
@@ -26,6 +27,7 @@ object ClaudeIconPatch {
     private const val AGENT_ID_CLASS = "com.intellij.air.shared.core.thread.AgentId"
     private const val ICONS_CLASS = "com.intellij.air.shared.core.icons.AirSharedCoreIcons"
     private const val DESCRIPTOR_CACHE_FIELD = "catalogDescriptors"
+    private const val DESCRIPTOR_CACHE_LOCK_FIELD = "cacheLock"
 
     @Volatile
     private var applied = false
@@ -65,6 +67,28 @@ object ClaudeIconPatch {
         return false
     }
 
+    /** Puts Air's original icon map back and drops the cached descriptors, so an unloaded plugin leaves Air as it was. Never throws. */
+    @Synchronized
+    fun restore() {
+        if (!applied) return
+        try {
+            val contributor = acpContributor() ?: return
+            val field = Class.forName(ICON_MAP_OWNER, true, contributor.javaClass.classLoader).getDeclaredField(ICON_MAP_FIELD)
+            field.isAccessible = true
+            val current = field.get(null) as? ClaudeIconMap ?: return
+            writeStatic(field, current.original)
+            clearDescriptorCache(contributor)
+            applied = false
+            LOG.info("Claude icon: restored")
+        } catch (e: ReflectiveOperationException) {
+            LOG.warn("Claude icon: could not restore Air's icon map", e)
+        } catch (e: RuntimeException) {
+            LOG.warn("Claude icon: could not restore Air's icon map", e)
+        } catch (e: LinkageError) {
+            LOG.warn("Claude icon: could not restore Air's icon map", e)
+        }
+    }
+
     /** Air's ACP catalog contributor, whose class loader also sees the icon map, AgentId and Air's icons. */
     private fun acpContributor(): Any? {
         val point = ApplicationManager.getApplication().extensionArea
@@ -92,11 +116,20 @@ object ClaudeIconPatch {
             .invoke(unsafe, base, offset, value)
     }
 
-    /** Empties the contributor's descriptor cache, when present, so existing agents get the icon on the next snapshot. */
+    /**
+     * Empties the contributor's descriptor cache, when present, so existing agents get the icon on the next snapshot.
+     * Air guards that cache with its own lock, which is held here too when it exists.
+     */
     private fun clearDescriptorCache(contributor: Any) {
         try {
             val cache = contributor.javaClass.getDeclaredField(DESCRIPTOR_CACHE_FIELD).apply { isAccessible = true }.get(contributor)
-            (cache as? MutableMap<*, *>)?.clear()
+                as? MutableMap<*, *> ?: return
+            val lock = try {
+                contributor.javaClass.getDeclaredField(DESCRIPTOR_CACHE_LOCK_FIELD).apply { isAccessible = true }.get(contributor)
+            } catch (e: NoSuchFieldException) {
+                null
+            }
+            if (lock != null) synchronized(lock) { cache.clear() } else cache.clear()
         } catch (e: ReflectiveOperationException) {
             LOG.info("Claude icon: descriptor cache not cleared; restart the IDE if the icon does not show")
         }
