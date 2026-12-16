@@ -31,6 +31,7 @@ import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.InputValidatorEx
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.ui.ToolbarDecorator
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
@@ -100,8 +101,11 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** Result of the last check of the claude path field, shown under the field. */
     private val claudeInfo = JBLabel()
 
-    /** State of the catalog mode, shown next to its refresh button; set by [updateCatalogStatus] and [refreshCatalog]. */
-    private val catalogStatus = JBLabel()
+    /**
+     * State of the catalog mode, shown next to its refresh button; set by [updateCatalogStatus] and [refreshCatalog].
+     * The text is wrapped as HTML so a long status breaks into lines instead of widening the page.
+     */
+    private val catalogStatus = JBLabel().apply { isAllowAutoWrapping = true }
 
     // Values bound to the page controls. They change only on reset (taken from profiles.json) and
     // on apply (taken from the controls); the saved* fields hold what profiles.json has.
@@ -202,6 +206,8 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             }
             row {
                 cell(catalogStatus)
+                    .align(AlignX.FILL)
+                    .resizableColumn()
                 button(CatalogTexts.refresh()) { refreshCatalog() }
             }
         }
@@ -476,7 +482,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
 
     /** EDT: shows the catalog state next to the refresh button. The state is read in memory. */
     private fun updateCatalogStatus() {
-        catalogStatus.text = CatalogTexts.status(AgentCatalogService.getInstance().state)
+        catalogStatus.text = HtmlChunk.text(CatalogTexts.status(AgentCatalogService.getInstance().state)).wrapWith("html").toString()
     }
 
     /**
