@@ -1100,7 +1100,11 @@ internal class Session(
         return "perm-$permissionCount"
     }
 
-    /** Sends [text] to the client as an agent_message_chunk. */
+    /**
+     * Sends [text] to the client as an agent_message_chunk. The text is trimmed and framed by a blank line before and
+     * after, because the client joins consecutive message chunks: the notice is its own paragraph and cannot run into
+     * the text that precedes it or the model's text that follows it.
+     */
     internal fun sendText(text: String) {
         client.sendUpdate(
             id,
@@ -1108,7 +1112,7 @@ internal class Session(
                 put("sessionUpdate", "agent_message_chunk")
                 putJsonObject("content") {
                     put("type", "text")
-                    put("text", text)
+                    put("text", "\n\n" + text.trim() + "\n\n")
                 }
             },
         )

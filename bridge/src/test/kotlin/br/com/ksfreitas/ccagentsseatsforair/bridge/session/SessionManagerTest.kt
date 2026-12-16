@@ -174,7 +174,7 @@ class SessionManagerTest {
 
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
 
-        assertEquals(listOf(messages.get("claude.notFound")), client.chunks())
+        assertEquals(listOf(notice(messages.get("claude.notFound"))), client.chunks())
         assertTrue(factory.launches.isEmpty())
     }
 
@@ -187,7 +187,7 @@ class SessionManagerTest {
 
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
 
-        val warning = messages.get("claude.tooOld", "2.1.300", ClaudeLocator.MIN_VERSION)
+        val warning = notice(messages.get("claude.tooOld", "2.1.300", ClaudeLocator.MIN_VERSION))
         assertTrue(client.chunks().contains(warning), "chunks were ${client.chunks()}")
         assertEquals(1, factory.launches.size)
     }
@@ -202,7 +202,7 @@ class SessionManagerTest {
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("first")).stopReason)
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
 
-        val warning = messages.get("claude.versionUnknown", ClaudeLocator.MIN_VERSION)
+        val warning = notice(messages.get("claude.versionUnknown", ClaudeLocator.MIN_VERSION))
         assertEquals(1, client.chunks().count { it == warning })
         assertEquals(1, factory.launches.size)
     }
@@ -216,7 +216,7 @@ class SessionManagerTest {
 
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
 
-        assertEquals(listOf(messages.get("profile.notConnected", name)), client.chunks())
+        assertEquals(listOf(notice(messages.get("profile.notConnected", name))), client.chunks())
         assertTrue(factory.launches.isEmpty())
     }
 
@@ -377,7 +377,7 @@ class SessionManagerTest {
         manager.cancel(sessionId)
 
         assertEquals("cancelled", running.get(5, TimeUnit.SECONDS))
-        assertEquals(1, client.chunks().count { it == messages.get("mode.deferred") })
+        assertEquals(1, client.chunks().count { it == notice(messages.get("mode.deferred")) })
     }
 
     @Test
@@ -455,7 +455,7 @@ class SessionManagerTest {
 
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("x")).stopReason)
 
-        assertEquals(messages.get("process.exited", 1, "boom"), client.chunks().last())
+        assertEquals(notice(messages.get("process.exited", 1, "boom")), client.chunks().last())
     }
 
     @Test
@@ -884,10 +884,10 @@ class SessionManagerTest {
 
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
 
-        val limits = client.chunks().filter { it.startsWith("Claude plan:") }
+        val limits = client.chunks().filter { it.contains("Claude plan:") }
         assertEquals(2, limits.size, "chunks were ${client.chunks()}")
-        assertTrue(limits[0].startsWith("Claude plan: 5-hour limit is at 85% (resets "), limits[0])
-        assertTrue(limits[1].startsWith("Claude plan: 5-hour limit reached (resets "), limits[1])
+        assertTrue(limits[0].startsWith("\n\nClaude plan: 5-hour limit is at 85% (resets "), limits[0])
+        assertTrue(limits[1].startsWith("\n\nClaude plan: 5-hour limit reached (resets "), limits[1])
         assertEquals("rejected", UsageStore(paths).load(Profile.DEFAULT_ID)!!.windows.getValue("five_hour").status)
     }
 
@@ -1159,7 +1159,7 @@ class SessionManagerTest {
 
         assertTrue(factory.runners.single().isAlive, "the process was stopped while a background task runs")
         assertTrue(failedTaskUpdates().isEmpty(), "a background task was failed: ${failedTaskUpdates()}")
-        assertEquals(1, client.chunks().count { it == messages.get("config.deferred") })
+        assertEquals(1, client.chunks().count { it == notice(messages.get("config.deferred")) })
     }
 
     @Test
@@ -1233,7 +1233,7 @@ class SessionManagerTest {
         factory.runners.single().emit(listOf(RESULT_SUCCESS))
 
         assertEquals("end_turn", running.get(5, TimeUnit.SECONDS))
-        assertEquals(1, client.chunks().count { it == messages.get("config.deferred") })
+        assertEquals(1, client.chunks().count { it == notice(messages.get("config.deferred")) })
 
         // The first change restarts claude on the next prompt, so the second turn runs on the new process.
         val next = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("again")).stopReason }
@@ -1242,7 +1242,26 @@ class SessionManagerTest {
         factory.runners.last().emit(listOf(RESULT_SUCCESS))
 
         assertEquals("end_turn", next.get(5, TimeUnit.SECONDS))
-        assertEquals(2, client.chunks().count { it == messages.get("config.deferred") })
+        assertEquals(2, client.chunks().count { it == notice(messages.get("config.deferred")) })
+    }
+
+    @Test
+    fun `deferred notice starts and ends with a blank line so the client cannot glue it to the text around it`() {
+        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("partial"))))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+
+        manager.setOption(sessionId, "effort", "high")
+        factory.runners.single().emit(listOf(RESULT_SUCCESS))
+
+        assertEquals("end_turn", running.get(5, TimeUnit.SECONDS))
+        val sentence = messages.get("config.deferred")
+        val notices = client.chunks().filter { it.contains(sentence) }
+        assertEquals(1, notices.size, "chunks were ${client.chunks()}")
+        assertTrue(notices.single().startsWith("\n\n"), "notice was ${notices.single()}")
+        assertTrue(notices.single().endsWith("\n\n"), "notice was ${notices.single()}")
     }
 
     @Test
@@ -1375,7 +1394,7 @@ class SessionManagerTest {
 
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
 
-        assertEquals(messages.get("profile.notConnected", work.name), client.chunks().last())
+        assertEquals(notice(messages.get("profile.notConnected", work.name)), client.chunks().last())
         assertEquals(1, factory.launches.size, "claude was started")
         assertFalse(Files.exists(configFolderOf(work).resolve("projects")), "the transcript was copied")
         assertEquals(work.id, manager.settings(sessionId).account)
@@ -1399,7 +1418,7 @@ class SessionManagerTest {
 
         val origin = ProfileStore(paths).load().find(Profile.DEFAULT_ID)!!.name
         assertTrue(
-            client.chunks().contains(messages.get("account.switchFailed", work.name, origin)),
+            client.chunks().contains(notice(messages.get("account.switchFailed", work.name, origin))),
             "chunks were ${client.chunks()}",
         )
         assertEquals(2, factory.launches.size)
@@ -1618,7 +1637,10 @@ class SessionManagerTest {
 
         manager.prompt(sessionId, textPrompt("second"))
 
-        assertTrue(client.chunks().contains(messages.get("account.switched", work.name)), "chunks were ${client.chunks()}")
+        assertTrue(
+            client.chunks().contains(notice(messages.get("account.switched", work.name))),
+            "chunks were ${client.chunks()}",
+        )
         assertEquals(work.id, accountValueOf(configUpdates().last()["configOptions"]!!.jsonArray))
         assertEquals(work.id, manager.settings(sessionId).account)
     }
@@ -1766,7 +1788,10 @@ class SessionManagerTest {
             "the subagent folder was not copied",
         )
         assertFalse(client.chunks().any { it.contains(switchFailed) }, "chunks were ${client.chunks()}")
-        assertTrue(client.chunks().contains(messages.get("account.switched", work.name)), "chunks were ${client.chunks()}")
+        assertTrue(
+            client.chunks().contains(notice(messages.get("account.switched", work.name))),
+            "chunks were ${client.chunks()}",
+        )
         assertTrue(
             bridgeLogText().contains("account switch origin cleanup failed"),
             "the cleanup failure was not logged",
@@ -2303,6 +2328,9 @@ private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimiti
 
 /** The text of the content of a chunk update, or null. */
 private fun JsonObject.contentText(): String? = (this["content"] as? JsonObject)?.string("text")
+
+/** A notice as Session.sendText sends it: the text framed by a blank line before and after. */
+private fun notice(text: String): String = "\n\n$text\n\n"
 
 /**
  * What the fake claude does after one user line: stdout lines, then an optional exit. [beforeResult] runs just before
