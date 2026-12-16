@@ -8,6 +8,11 @@
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
+    <p>0.1.28</p>
+    <ul>
+      <li>The chat toolbar now starts with the model, effort and permission mode from Claude Code's settings, and passes them to claude. A custom model id shows as its own value, and permissions.defaultMode is honoured. A project's .claude settings cannot start a chat in Bypass permissions or Auto.</li>
+      <li>The Settings option for the legacy agents is gone: they are kept automatically for 14 days after the update, only for accounts that already existed, and then removed.</li>
+    </ul>
     <p>0.1.27</p>
     <ul>
       <li>Fixed: chats made before catalog mode no longer show twice in Air's chat list and can be deleted. Each account keeps a legacy agent in acp.json with its old name; deleting a row removes only the row, and the conversation stays under the account's agent. A Settings option turns the legacy agents off.</li>

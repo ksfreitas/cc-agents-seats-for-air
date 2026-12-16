@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-16
+
 ### Changed
 
 - The Settings option **Keep the agents of chats made before catalog mode** is gone. The legacy agents that let you delete old chat rows are now kept automatically for 14 days from the first time the catalog mode is on after the update, only for accounts that already existed, and then removed.
