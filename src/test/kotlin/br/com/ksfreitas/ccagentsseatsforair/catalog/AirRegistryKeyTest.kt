@@ -59,6 +59,22 @@ class AirRegistryKeyTest {
     }
 
     @Test
+    fun `isFreeOrOurs is true for a Windows-style path to a catalog file from another OS`() {
+        access.values[PATH_KEY] = """C:\Users\someone\.cc-agents-seats-for-air\catalog\registry-e158db1752d0.json"""
+        access.values[URL_KEY] = ""
+
+        assertTrue(key.isFreeOrOurs())
+    }
+
+    @Test
+    fun `isFreeOrOurs is true for a macOS-style path to a catalog file from another OS`() {
+        access.values[PATH_KEY] = "/Users/someone/.cc-agents-seats-for-air/catalog/registry-e158db1752d0.json"
+        access.values[URL_KEY] = ""
+
+        assertTrue(key.isFreeOrOurs())
+    }
+
+    @Test
     fun `isFreeOrOurs is false when the path is elsewhere`() {
         access.values[PATH_KEY] = outsideFile
         access.values[URL_KEY] = ""
@@ -69,6 +85,22 @@ class AirRegistryKeyTest {
     @Test
     fun `isFreeOrOurs is false when the path only shares the catalog dir name as a prefix`() {
         access.values[PATH_KEY] = catalogDir.resolveSibling("catalog-other").resolve("registry.json").toString()
+        access.values[URL_KEY] = ""
+
+        assertFalse(key.isFreeOrOurs())
+    }
+
+    @Test
+    fun `isFreeOrOurs is false for a Windows-style path to another catalog folder`() {
+        access.values[PATH_KEY] = """C:\Users\someone\other\catalog\registry-e158db1752d0.json"""
+        access.values[URL_KEY] = ""
+
+        assertFalse(key.isFreeOrOurs())
+    }
+
+    @Test
+    fun `isFreeOrOurs is false for a catalog file without a hash in its name`() {
+        access.values[PATH_KEY] = """C:\Users\someone\.cc-agents-seats-for-air\catalog\registry.json"""
         access.values[URL_KEY] = ""
 
         assertFalse(key.isFreeOrOurs())
@@ -111,6 +143,16 @@ class AirRegistryKeyTest {
     @Test
     fun `reset gives the key back when the path is ours`() {
         access.values[PATH_KEY] = catalogDir.resolve("registry-abc123.json").toString()
+
+        key.reset()
+
+        assertEquals(listOf(PATH_KEY), access.resetKeys)
+        assertEquals("", access.values[PATH_KEY])
+    }
+
+    @Test
+    fun `reset gives the key back when the path is a catalog file from another OS`() {
+        access.values[PATH_KEY] = """C:\Users\someone\.cc-agents-seats-for-air\catalog\registry-e158db1752d0.json"""
 
         key.reset()
 
