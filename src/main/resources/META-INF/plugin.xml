@@ -8,6 +8,12 @@
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
+    <p>0.1.27</p>
+    <ul>
+      <li>Fixed: chats made before catalog mode no longer show twice in Air's chat list and can be deleted. Each account keeps a legacy agent in acp.json with its old name; deleting a row removes only the row, and the conversation stays under the account's agent. A Settings option turns the legacy agents off.</li>
+      <li>Fixed: a catalog path synced from another operating system is recognized as the plugin's own, so the catalog mode no longer falls back to acp.json because of it.</li>
+      <li>Fixed: the catalog status line in Settings wraps instead of showing a horizontal scrollbar.</li>
+    </ul>
     <p>0.1.25</p>
     <ul>
       <li>Catalog mode: each Claude account is an agent in Air's Agents screen, with a card, its own icon and the chat. A Settings option shows the status and turns the mode off; when the mode cannot start, the plugin falls back to acp.json and says why.</li>

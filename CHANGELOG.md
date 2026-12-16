@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-16
+
 ### Fixed
 
 - Chats made before catalog mode showed twice in Air's chat list, once with no icon, and that row could not be deleted. Each account now keeps a legacy agent in `acp.json` with its old name, so Air can delete those rows; deleting one removes only the row, and the conversation stays under the account's agent with the icon. The Settings option **Keep the agents of chats made before catalog mode** turns them off.
