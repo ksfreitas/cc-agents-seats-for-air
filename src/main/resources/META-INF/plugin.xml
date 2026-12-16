@@ -8,11 +8,12 @@
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
-    <p>0.1.21</p>
+    <p>0.1.25</p>
     <ul>
       <li>Catalog mode: each Claude account is an agent in Air's Agents screen, with a card, its own icon and the chat. A Settings option shows the status and turns the mode off; when the mode cannot start, the plugin falls back to acp.json and says why.</li>
       <li>Removed the Claude icon option in Settings and the experimental icon patch; agents keep Air's generic icon.</li>
       <li>Fixed: compatible with IntelliJ IDEA 2026.2.6 again; the plugin no longer uses internal platform APIs.</li>
+      <li>Fixed: notices from the bridge now appear as their own paragraph instead of being glued to the reply text.</li>
     </ul>
     <p>0.1.19</p>
     <ul>

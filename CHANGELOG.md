@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-16
+
 ### Added
 
 - Catalog mode: each Claude account is an agent in Air's Agents screen, with a card, its own icon and the chat. A Settings option (**Show the accounts as connectors in Air**) shows the status and turns the mode off; when the mode cannot start, the plugin falls back to `acp.json` and says why.
@@ -17,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The plugin is compatible with IntelliJ IDEA 2026.2.6 again and no longer uses internal platform APIs.
+- Notices from the bridge (for example the one about a setting applied from the next message) now appear as their own paragraph instead of being glued to the text of the reply.
 
 ## [0.1.19] - 2026-12-15
 
