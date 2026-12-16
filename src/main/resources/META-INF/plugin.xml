@@ -10,6 +10,7 @@
   <change-notes><![CDATA[
     <p>0.1.21</p>
     <ul>
+      <li>Catalog mode: each Claude account is an agent in Air's Agents screen, with a card, its own icon and the chat. A Settings option shows the status and turns the mode off; when the mode cannot start, the plugin falls back to acp.json and says why.</li>
       <li>Removed the Claude icon option in Settings and the experimental icon patch; agents keep Air's generic icon.</li>
       <li>Fixed: compatible with IntelliJ IDEA 2026.2.6 again; the plugin no longer uses internal platform APIs.</li>
     </ul>
@@ -60,6 +61,9 @@
     <applicationConfigurable parentId="com.intellij.air.settings" id="br.com.ksfreitas.ccagentsseatsforair.settings" instance="br.com.ksfreitas.ccagentsseatsforair.settings.CcAgentsSeatsForAirConfigurable" key="settings.displayName"/>
     <statusBarWidgetFactory id="CcAgentsSeatsForAirUsage" implementation="br.com.ksfreitas.ccagentsseatsforair.usage.UsageStatusBarWidgetFactory" order="after positionWidget"/>
   </extensions>
+  <applicationListeners>
+    <listener class="br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogAppListener" topic="com.intellij.ide.AppLifecycleListener"/>
+  </applicationListeners>
   <actions>
     <action id="br.com.ksfreitas.ccagentsseatsforair.ManageAccounts" class="br.com.ksfreitas.ccagentsseatsforair.actions.ManageAccountsAction">
       <add-to-group group-id="ToolsMenu" anchor="last"/>

@@ -39,8 +39,13 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 
+// Enables the live registry signature test (SignedRegistryLiveTest) when -Pcatalog.live is given; off by default.
+tasks.test { providers.gradleProperty("catalog.live").orNull?.let { systemProperty("catalog.live", it) } }
+
 dependencies {
     implementation(project(":shared"))
+    // Verifies the OpenPGP signature of the official ACP registry bundle; the platform's own BouncyCastle module is internal.
+    implementation("org.bouncycastle:bcpg-jdk18on:1.80")
     // Provided by the IDE at runtime; not bundled into the plugin.
     compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 

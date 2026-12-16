@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Catalog mode: each Claude account is an agent in Air's Agents screen, with a card, its own icon and the chat. A Settings option (**Show the accounts as connectors in Air**) shows the status and turns the mode off; when the mode cannot start, the plugin falls back to `acp.json` and says why.
+
 ### Removed
 
 - The "Claude icon" option in **Settings** and the experimental icon patch. Agents keep Air's generic icon until Air offers a public way to set one.

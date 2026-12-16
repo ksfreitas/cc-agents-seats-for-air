@@ -2,8 +2,8 @@
 
 **Status:** Accepted
 **Date:** 2026-12-15
-**Feature:** air-plugin-only-connector (phases 1 and 2; the catalog connector of the same spec is not decided yet)
-**Spec:** [Spec in progress](../../specs/air-plugin-only-connector/spec.md) (it moves to `specs/archived/` when the whole feature is finalized)
+**Feature:** air-plugin-only-connector
+**Spec:** [Archived spec](../../specs/archived/air-plugin-only-connector/spec.md)
 
 ## Context
 
@@ -36,8 +36,7 @@ Local findings, with the verifier run against the same code compiled against `pl
 ## Consequences
 
 - Air agents show the generic icon until Air offers a public way to set one. The agents are still registered only through `~/.jetbrains/acp.json`.
-- The plugin has no reflective or internal API left, which is what the Marketplace asks for. Publishing still needs the trademark checks recorded in AGENTS.md.
-- Plugin zips for the Marketplace must be built without a local IDE. Zips built with `-PlatformLocalPath` stay valid for the owner's own use.
+- The plugin has no reflective or internal API left, which is what the Marketplace asks for.- Plugin zips for the Marketplace must be built without a local IDE. Zips built with `-PlatformLocalPath` stay valid for the owner's own use.
 - The verifier needs about 4 minutes and downloads both IDEs (about 2 GB). It is not part of `build`.
 - The pinned EAP build (`263.9005.22`) needs a refresh when the Marketplace verifies a newer one.
 

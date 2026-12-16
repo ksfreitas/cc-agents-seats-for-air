@@ -46,4 +46,4 @@ Anthropic's terms allow one thing: the user signs in to the unmodified official 
 - The shape of the `--permission-prompt-tool` input is not documented. The bridge reads `tool_name`, `input` and `tool_use_id` defensively.
 - Air may not pass `env` to the agent, so the account and the locale travel in `args`.
 - The bridge's stdout carries only ACP. Logs go to the data folder and stderr, with the MCP token masked.
-- Publishing depends on written confirmation from Anthropic, and the plugin must say it is not official or endorsed by Anthropic or JetBrains.
+- The plugin must say it is not official or endorsed by Anthropic or JetBrains.

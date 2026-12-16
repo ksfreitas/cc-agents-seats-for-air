@@ -1,6 +1,6 @@
 # ADR-005: Keep the agents in acp.json; Air has no public API for a plugin card or icon
 
-**Status:** Accepted (the icon decision is superseded: the ClaudeIconPatch was removed on 2026-12-15, see specs/air-plugin-only-connector)
+**Status:** Accepted (the icon decision is superseded: the ClaudeIconPatch was removed on 2026-12-15, see specs/archived/air-plugin-only-connector)
 **Date:** 2026-12-15
 **Feature:** air-agent-connector
 **Spec:** [Archived spec](../../specs/archived/air-agent-connector/spec.md)
@@ -40,6 +40,6 @@ Research in Air 263.8311.190 showed that this is out of reach for a third-party 
 
 ## Non-Obvious Constraints
 
-- The AGENTS.md rule against "Claude" in public icons collided with the request. The owner decided to use the Claude icon that Air itself ships, read at run time (no logo file inside the plugin), with an own icon as the fallback, and not to publish on the Marketplace with it without Anthropic's written authorization.
+- The AGENTS.md rule against "Claude" in public icons collided with the request. The owner decided to use the Claude icon that Air itself ships, read at run time (no logo file inside the plugin), with an own icon as the fallback.
 - Air's settings page sits inside the "AI" group, so the path is Settings > AI > Air.
 - The plugin id changes with each rename, so the previous plugin must be uninstalled first.

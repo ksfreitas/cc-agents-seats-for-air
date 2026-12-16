@@ -43,5 +43,4 @@ The spec lists the decisions already taken for each open point, not the options 
 
 ## Non-Obvious Constraints
 
-- Before any public release, the use of "CC" and "Claude Code" in the name must be confirmed with Anthropic (trademark), and "for Air" with the JetBrains Marketplace rules (AGENTS.md).
 - Old specs and the old CHANGELOG entries keep the previous names on purpose, so do not "fix" them.

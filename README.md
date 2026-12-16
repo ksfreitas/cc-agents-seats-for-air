@@ -66,8 +66,9 @@ Air Claude Accounts replaces the Agent Seats plugin. The two plugins have differ
 
 1. Open **Settings > AI > Air > CC Agents Seats for Air**, or choose **Tools > Manage Claude Accounts**. The default account, **Personal**, is already there. It has its own Claude Code folder, so click **Sign In…** on it once before its first chat.
 2. To add another account, click **Add Account…**, type a name, select the account and click **Sign In…**. The sign-in dialog runs Claude Code's own login (`claude auth login`), and its **Open Sign-In Page** button opens Anthropic's sign-in flow in the browser.
-3. Restart the IDE so that Air lists the new agents.
-4. In the Air chat, start a new chat and choose **Claude Code · <account>**, for example **Claude Code · Work**.
+3. With catalog mode off, or when it has fallen back to `acp.json`, restart the IDE so that Air lists the new agents.
+4. In catalog mode (the default), open Air's **Agents** screen, find the new account under **Available** and click **Install** once. Its chat opens after that (see [Catalog mode](#catalog-mode)).
+5. In the Air chat, start a new chat and choose **Claude Code · <account>**, for example **Claude Code · Work**.
 ## Chat modes
 
 The chat mode picker offers all Claude Code permission modes:
@@ -108,10 +109,40 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 
 ## How it works
 
-- The plugin writes one agent entry per account into `~/.jetbrains/acp.json`, keeping any other agents you already have there. Air reads this file, so restart the IDE after you add or remove an account.
+- With catalog mode off, or when it cannot start, the plugin writes one agent entry per account into `~/.jetbrains/acp.json`, keeping any other agents you already have there. Air reads this file, so restart the IDE after you add or remove an account. In catalog mode, the accounts are served by the local catalog instead (see [Catalog mode](#catalog-mode)).
 - Each agent starts a small bridge that speaks the Agent Client Protocol (ACP) with Air. The bridge ships with the plugin and runs on the IDE's Java runtime.
 - For each chat, the bridge runs the official `claude` command in headless mode (`claude -p`, with stream-JSON input and output), using the configuration folder of the chat's account. It does not use the Claude Agent SDK or any third-party adapter.
 - Text, thinking, tool calls and edit diffs appear in the Air chat. Tool permission requests appear as Air's own permission prompts.
+
+## Catalog mode
+
+With the plugin installed, each Claude account appears in Air's **Agents** screen as its own agent, with a card, its own icon and the **Chat** line. A new account first shows under **Available**. Click **Install** once on each account, and it moves to **Installed** and its chat opens. The other agents of the official catalog keep appearing in that screen and stay up to date.
+
+How it works:
+
+- The plugin writes a local catalog that adds your accounts to the official catalog. It downloads the official catalog and checks it with JetBrains' OpenPGP signature before using it.
+- It points Air's Registry setting `air.acp.registry.path` at that catalog file, so Air reads it instead of its default catalog.
+- A small helper that the plugin starts serves a tiny archive and the account icon. It listens only on `127.0.0.1`.
+- The catalog is rebuilt when the official catalog changes (checked at start and every 6 hours) and when you add, rename or remove an account.
+
+The first time the mode turns on, a notification explains the **Install** step.
+
+The mode turns itself off when it cannot start. The accounts then go back to `~/.jetbrains/acp.json`, Air uses the catalog it would use without the plugin, and the plugin shows one notification per IDE session with the reason. It tries again every 6 hours and when you click **Refresh Catalog**. The reasons are:
+
+- Air has no `air.acp.registry.path` setting, which happens with an Air version that does not support it.
+- Another ACP registry source is already set, such as `air.acp.registry.url` or a path to another file. The plugin does not change it.
+- There is no verified official catalog yet, for example on the first start without a network.
+- The operating system or processor is not supported by the catalog.
+- The local helper could not start.
+- The bridge file of the plugin is missing. Reinstall the plugin.
+
+To switch the mode off, open **Settings > AI > Air > CC Agents Seats for Air** and clear **Show the accounts as connectors in Air**. The plugin gives the Registry key back, and the accounts return to `~/.jetbrains/acp.json`. The page also shows the state of the catalog and has a **Refresh Catalog** button.
+
+If the IDE closed unexpectedly (for example, it crashed or was killed), the key can keep pointing at the plugin's catalog file. The plugin gives the key back when the IDE closes normally. To clean the key by hand, open **Help > Find Action**, search for **Registry**, find `air.acp.registry.path` and reset it to its default value.
+
+Chats started before catalog mode stay reachable through the plugin's session list (the bridge's `session/list`). Air may not reopen them from its own list on its own, because the agents have new ids.
+
+JetBrains does not document `air.acp.registry.path`. It may change or disappear in an Air update; then the plugin falls back to `acp.json` and tells you.
 
 ## Accounts and sharing
 
@@ -121,7 +152,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
   - **Add Account…** creates an account with the name you type.
   - **Rename…** changes the name of an account.
   - **Remove…** removes an account from CC Agents Seats for Air. The dialog has the option **Also delete this account’s data (signs out and deletes its folder)**. The default account, **Personal**, cannot be removed, so **Remove…** is disabled when it is selected. A chat that was moved to this account from the default account also keeps its copy in the default account, which stays listed there, so removing the account, with or without its data, deletes only this account’s copy.
-  - **Move Up** and **Move Down** move the selected account in the list. The order also applies to the agents in Air, after you restart the IDE.
+  - **Move Up** and **Move Down** move the selected account in the list. In the `acp.json` mode, the order also applies to the agents in Air, after you restart the IDE.
   - **Sign In…** opens the sign-in dialog. It shows numbered steps with the account name, and a hint about a browser already signed in to another Claude account (sign out, or use a private window). The **Open Sign-In Page** and **Copy Link** buttons are in the dialog, and Claude Code's output appears in a monospace box. If Claude Code asks for a code, paste it in the wide **Code** field and press Enter to send it. The **Sign in from a terminal instead** link copies the command to run in a terminal. It is enabled only for an account that is not signed in.
   - **Sign Out** signs out that account. The other accounts are not affected. It is enabled only for a signed-in account.
   - **Refresh Status** updates the status shown in the table.
@@ -135,7 +166,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 
 ## Known limitations
 
-- Agents show Air's generic icon in the Air agent picker, and they have no card on Air's Agents page. Air exposes no public API for either. A supported fix needs JetBrains to add an icon field to `~/.jetbrains/acp.json` or a public API.
+- In the fallback to `~/.jetbrains/acp.json`, which is used when catalog mode is off or cannot start, agents show Air's generic icon in the Air agent picker, and they have no card on Air's Agents page. Air exposes no public API for either. A supported fix needs JetBrains to add an icon field to `~/.jetbrains/acp.json` or a public API. In catalog mode, each account is an agent in Air's Agents screen with the plugin's own icon (see [Catalog mode](#catalog-mode)).
 - Chats created before this version may keep an old second row in Air's chat list, from JetBrains Air's built-in Claude Code integration. The row stays until it is deleted. After the chat has been opened in the plugin, deleting that row removes only the old copy in `~/.claude`.
 
 ## Privacy and security
@@ -143,6 +174,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 - CC Agents Seats for Air never reads, copies, stores, logs or transmits your Claude credentials or tokens, such as `.credentials.json`, Keychain entries or OAuth tokens.
 - Sign-in happens only through `claude auth login`, Anthropic's own flow. CC Agents Seats for Air does not collect or relay your login.
 - The local permission server listens only on `127.0.0.1` and requires a random token.
+- In catalog mode, the plugin downloads the official agent catalog from `resources.jetbrains.com` (at start, every 6 hours and on **Refresh Catalog**) and checks its OpenPGP signature. The catalog helper listens only on `127.0.0.1` and answers `GET` requests for two fixed files.
 - Log files in `~/.cc-agents-seats-for-air/logs` are written without credentials, and the permission token is redacted.
 - The plugin runs only the `claude` binary you installed, unmodified, and does not disable any of its sign-in methods.
 
@@ -250,8 +282,9 @@ O Air Claude Accounts substitui o plugin Agent Seats. Os dois plugins têm ids d
 
 1. Abra **Configurações > AI > Air > CC Agents Seats for Air**, ou escolha **Ferramentas > Gerenciar contas do Claude**. A conta padrão, **Pessoal**, já está lá. Ela tem a própria pasta do Claude Code, então clique em **Entrar…** nela uma vez antes do primeiro chat.
 2. Para adicionar outra conta, clique em **Adicionar conta…**, digite um nome, selecione a conta e clique em **Entrar…**. A janela de login executa o login oficial do Claude Code (`claude auth login`), e o botão **Abrir página de login** abre no navegador o fluxo de login da Anthropic.
-3. Reinicie a IDE para que o Air liste os novos agentes.
-4. No chat do Air, abra um novo chat e escolha **Claude Code · <conta>**, por exemplo **Claude Code · Trabalho**.
+3. Com o modo catálogo desligado, ou quando ele está na reserva em `acp.json`, reinicie a IDE para que o Air liste os novos agentes.
+4. Com o modo catálogo ligado (o padrão), abra a tela **Agents** do Air, encontre a conta nova em **Available** e clique em **Install** uma vez. O chat dela abre depois disso (veja [Modo catálogo](#modo-catálogo)).
+5. No chat do Air, abra um novo chat e escolha **Claude Code · <conta>**, por exemplo **Claude Code · Trabalho**.
 ## Modos do chat
 
 O seletor de modo do chat oferece todos os modos de permissão do Claude Code:
@@ -292,10 +325,40 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 
 ## Como funciona
 
-- O plugin grava uma entrada de agente por conta em `~/.jetbrains/acp.json`, mantendo os outros agentes que você já tiver ali. O Air lê esse arquivo, então reinicie a IDE depois de adicionar ou remover uma conta.
+- Com o modo catálogo desligado, ou quando ele não consegue iniciar, o plugin grava uma entrada de agente por conta em `~/.jetbrains/acp.json`, mantendo os outros agentes que você já tiver ali. O Air lê esse arquivo, então reinicie a IDE depois de adicionar ou remover uma conta. No modo catálogo, as contas são servidas pelo catálogo local (veja [Modo catálogo](#modo-catálogo)).
 - Cada agente inicia uma pequena bridge que fala o Agent Client Protocol (ACP) com o Air. A bridge vem com o plugin e roda no runtime Java da IDE.
 - Para cada chat, a bridge executa o comando oficial `claude` em modo programático (`claude -p`, com entrada e saída em stream-JSON), usando a pasta de configuração da conta do chat. Não são usados o Claude Agent SDK nem adaptadores de terceiros.
 - Texto, raciocínio, chamadas de ferramentas e diffs de edição aparecem no chat do Air. Os pedidos de permissão de ferramentas aparecem nas próprias janelas de permissão do Air.
+
+## Modo catálogo
+
+Com o plugin instalado, cada conta do Claude aparece na tela **Agents** do Air como um agente próprio, com card, ícone próprio e a linha **Chat**. Uma conta nova aparece primeiro em **Available**. Clique em **Install** uma vez em cada conta, e ela passa para **Installed** e o chat dela abre. Os outros agentes do catálogo oficial continuam aparecendo nessa tela e ficam atualizados.
+
+Como funciona:
+
+- O plugin grava um catálogo local que acrescenta as suas contas ao catálogo oficial. Ele baixa o catálogo oficial e confere a assinatura OpenPGP da JetBrains antes de usá-lo.
+- Ele aponta a configuração de Registry do Air `air.acp.registry.path` para esse arquivo de catálogo, então o Air lê esse catálogo em vez do catálogo padrão.
+- Um pequeno auxiliar que o plugin inicia entrega um arquivo compactado mínimo e o ícone da conta. Ele escuta somente em `127.0.0.1`.
+- O catálogo é recriado quando o catálogo oficial muda (verificado no início e a cada 6 horas) e quando você adiciona, renomeia ou remove uma conta.
+
+Na primeira vez que o modo é ligado, uma notificação explica a etapa **Install**.
+
+O modo se desliga sozinho quando não consegue iniciar. As contas voltam para `~/.jetbrains/acp.json`, o Air usa o catálogo que usaria sem o plugin, e o plugin mostra uma notificação por sessão da IDE com o motivo. Ele tenta de novo a cada 6 horas e quando você clica em **Atualizar catálogo**. Os motivos são:
+
+- o Air não tem a configuração `air.acp.registry.path`, o que acontece com uma versão do Air que não a suporta;
+- outra fonte de registro ACP já está configurada, como `air.acp.registry.url` ou o caminho de outro arquivo. O plugin não altera essa configuração;
+- ainda não há um catálogo oficial verificado, por exemplo no primeiro início sem rede;
+- o sistema operacional ou o processador não é suportado pelo catálogo;
+- o auxiliar local não conseguiu iniciar;
+- o arquivo da bridge do plugin não foi encontrado. Reinstale o plugin.
+
+Para desligar o modo, abra **Configurações > AI > Air > CC Agents Seats for Air** e desmarque **Mostrar as contas como conectores no Air**. O plugin devolve a chave do Registry, e as contas voltam para `~/.jetbrains/acp.json`. A página também mostra o estado do catálogo e tem o botão **Atualizar catálogo**.
+
+Se a IDE fechou de forma inesperada (por exemplo, travou ou foi encerrada à força), a chave pode continuar apontando para o arquivo de catálogo do plugin. O plugin devolve a chave quando a IDE fecha normalmente. Para limpar a chave à mão, abra **Ajuda > Find Action**, pesquise **Registry**, encontre `air.acp.registry.path` e volte a chave ao valor padrão.
+
+Os chats iniciados antes do modo catálogo continuam acessíveis pela lista de sessões do plugin (o `session/list` da bridge). O Air pode não reabrir sozinho um chat antigo pela lista dele, porque os agentes têm ids novos.
+
+A JetBrains não documenta o `air.acp.registry.path`. Ele pode mudar ou sumir numa atualização do Air; nesse caso o plugin volta ao `acp.json` e avisa você.
 
 ## Contas e compartilhamento
 
@@ -305,7 +368,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
   - **Adicionar conta…** cria uma conta com o nome que você digitar.
   - **Renomear…** muda o nome de uma conta.
   - **Remover…** remove uma conta do CC Agents Seats for Air. A janela tem a opção **Apagar também os dados desta conta (sai da conta e apaga a pasta dela)**. A conta padrão, **Pessoal**, não pode ser removida, então **Remover…** fica desabilitado quando ela está selecionada. Um chat que veio da conta padrão para esta conta também mantém a cópia dele na conta padrão, onde continua listado, então remover a conta, com ou sem os dados, apaga somente a cópia desta conta.
-  - **Mover para cima** e **Mover para baixo** movem a conta selecionada na lista. A ordem também vale para os agentes do Air, depois que a IDE for reiniciada.
+  - **Mover para cima** e **Mover para baixo** movem a conta selecionada na lista. No modo `acp.json`, a ordem também vale para os agentes do Air, depois que a IDE for reiniciada.
   - **Entrar…** abre a janela de login, com etapas numeradas que mostram o nome da conta e uma dica sobre navegador já conectado a outra conta do Claude (saia dela, ou use uma janela privada). Os botões **Abrir página de login** e **Copiar link** ficam na janela, e a saída do Claude Code aparece em uma caixa monoespaçada. Se o Claude Code pedir um código, cole-o no campo **Código**, que é largo, e pressione Enter para enviar. O link **Entrar por um terminal** copia o comando para executar em um terminal. Fica habilitado somente para uma conta que não está conectada.
   - **Sair** desconecta essa conta. As outras contas não são afetadas. Fica habilitado somente para uma conta conectada.
   - **Atualizar estado** atualiza o estado mostrado na tabela.
@@ -319,7 +382,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 
 ## Limitações conhecidas
 
-- Os agentes mostram o ícone genérico do Air no seletor de agentes, e não têm cartão na página Agents do Air. O Air não oferece API pública para nenhum dos dois. Uma solução oficial exigiria que a JetBrains adicionasse um campo de ícone ao `~/.jetbrains/acp.json` ou uma API pública.
+- Na reserva em `~/.jetbrains/acp.json`, usada quando o modo catálogo está desligado ou não consegue iniciar, os agentes mostram o ícone genérico do Air no seletor de agentes, e não têm cartão na página Agents do Air. O Air não oferece API pública para nenhum dos dois. Uma solução oficial exigiria que a JetBrains adicionasse um campo de ícone ao `~/.jetbrains/acp.json` ou uma API pública. No modo catálogo, cada conta é um agente na tela Agents do Air, com o ícone próprio do plugin (veja [Modo catálogo](#modo-catálogo)).
 - Chats criados antes desta versão podem manter uma segunda linha antiga na lista de chats do Air, vinda da integração própria do Claude Code no JetBrains Air. Essa linha fica até ser apagada. Depois que o chat for aberto no plugin, apagar essa linha remove só a cópia antiga em `~/.claude`.
 
 ## Privacidade e segurança
@@ -327,6 +390,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 - O CC Agents Seats for Air nunca lê, copia, guarda, registra em log nem transmite suas credenciais ou tokens do Claude, como `.credentials.json`, entradas do Keychain ou tokens OAuth.
 - O login acontece somente pelo `claude auth login`, o fluxo da própria Anthropic. O CC Agents Seats for Air não coleta nem repassa o seu login.
 - O servidor local de permissões escuta somente em `127.0.0.1` e exige um token aleatório.
+- No modo catálogo, o plugin baixa o catálogo oficial de agentes de `resources.jetbrains.com` (no início, a cada 6 horas e em **Atualizar catálogo**) e confere a assinatura OpenPGP. O auxiliar local escuta somente em `127.0.0.1` e responde a requisições `GET` para dois arquivos fixos.
 - Os logs em `~/.cc-agents-seats-for-air/logs` são gravados sem credenciais, e o token de permissão aparece mascarado.
 - O plugin executa somente o binário `claude` que você instalou, sem modificações, e não desativa nenhum dos métodos de login dele.
 

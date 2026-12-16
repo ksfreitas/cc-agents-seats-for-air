@@ -27,6 +27,9 @@ class CcAgentsSeatsForAirPaths(
     /** Plan limits and session cost per profile, one `<profileId>.json` each (`usage/`). */
     val usageDir: Path = home.resolve("usage")
 
+    /** Merged ACP catalog, official copy and catalog state (`catalog/`). */
+    val catalogDir: Path = home.resolve("catalog")
+
     /** Profiles and global preferences (`profiles.json`). */
     val profilesFile: Path = home.resolve("profiles.json")
 

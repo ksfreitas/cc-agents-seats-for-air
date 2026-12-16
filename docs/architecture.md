@@ -44,7 +44,7 @@ Only the flows documented by finalized specs are described here; see the per-fea
 
 ## claude-chat-multi-account — 2026-12-15
 
-- **One bridge per account.** The plugin writes one `~/.jetbrains/acp.json` entry per account, named "Claude Code · <account>", that runs `java -jar cc-agents-seats-for-air-bridge.jar --profile <id> --locale <tag>`. Air starts it and speaks ACP v1 over stdio.
+- **One bridge per account.** In the `acp.json` mode (the fallback of catalog mode, see below), the plugin writes one `~/.jetbrains/acp.json` entry per account, named "Claude Code · <account>", that runs `java -jar cc-agents-seats-for-air-bridge.jar --profile <id> --locale <tag>`. Air starts it and speaks ACP v1 over stdio.
 - **One claude process per chat.** The bridge runs `claude -p` with stream-json in and out, `--session-id` on the first start, and `--resume` on a later start only when the session's transcript in the account's folder holds a `user` or `assistant` line (a Stop before claude recorded the first prompt leaves none, so the next start uses `--session-id` again), with the account's `CLAUDE_CONFIG_DIR`. The default account uses `<data folder>/profiles/default/claude`, like the other accounts (ADR-011).
 - **Permissions.** A small MCP HTTP server inside the bridge (127.0.0.1, random port and token) offers the `approve` tool, passed as `--permission-prompt-tool`. Each call becomes a `session/request_permission` in Air.
 - **What is shared between accounts.** Every account, the default one included, has `<data folder>/profiles/<id>/claude` with a `CLAUDE.md` that imports `@~/.claude/CLAUDE.md`, links to `skills`, `agents`, `commands` and `plugins`, and `--settings ~/.claude/settings.json`. Login, `.claude.json` and history stay per account. `~/.claude` is the legacy folder of the default account: its chats are listed and copied when opened (ADR-011).
@@ -55,11 +55,11 @@ Only the flows documented by finalized specs are described here; see the per-fea
 
 ## air-agent-connector — 2026-12-15
 
-- **No native card.** A third-party plugin cannot register an Air agent (the needed modules are internal to the `jetbrains` namespace), so the agents stay in `~/.jetbrains/acp.json` with Air's generic icon.
+- **No native card (`acp.json` mode, the fallback).** A third-party plugin cannot register an Air agent (the needed modules are internal to the `jetbrains` namespace), so in that mode the agents stay in `~/.jetbrains/acp.json` with Air's generic icon. Catalog mode lists them with their own card (see below).
 - **Settings.** The application and project settings pages sit under Air's settings group (`parentId="com.intellij.air.settings"`, a string reference only). `ManageAccountsAction` (Tools menu and Find Action) opens them from anywhere.
-- **Icon.** Agents show Air's generic icon. The plugin does not change Air's icon map.
+- **Icon (`acp.json` mode, the fallback).** Agents show Air's generic icon. The plugin does not change Air's icon map. Catalog entries have their own icon, served locally (see below).
 - **Data folder move.** `resolveHome` moves an old data folder to the current one with a plain rename, so no credential file is opened. It retries at the next start if a file is open.
-- **Known gap.** No card on the Agents screen. Agents show Air's generic icon until Air offers a public way to set one.
+- **Known gap (`acp.json` mode).** No card on the Agents screen. Agents show Air's generic icon until Air offers a public way to set one. Catalog mode avoids this while it is Active.
 - Decision: [ADR-005](adr/005-air-agent-connector.md).
 
 ## rename-to-cc-agents-seats-for-air — 2026-12-15
@@ -79,7 +79,7 @@ Only the flows documented by finalized specs are described here; see the per-fea
 
 ## settings-screen-polish — 2026-12-15
 
-- **Account order is a setting.** The order of `profiles.json` is the order of the agents in `~/.jetbrains/acp.json` and of the chat's **Account** selector. The usage tooltip lists accounts by id. The settings table has Move Up and Move Down; `ProfileStore.reorder(ids)` saves the whole id list (`ProfileOperations.reorder` then syncs the Air agents).
+- **Account order is a setting.** The order of `profiles.json` is the order of the agents in `~/.jetbrains/acp.json` (`acp.json` mode, the fallback) and of the chat's **Account** selector. The usage tooltip lists accounts by id. The settings table has Move Up and Move Down; `ProfileStore.reorder(ids)` saves the whole id list (`ProfileOperations.reorder` then syncs the Air agents).
 - **Saves and reloads share one serial executor** on the settings page, so quick moves are written in order and a reload never reads the file before a queued save. A `moveEpoch` makes a reload keep a move made while it was loading.
 - **`AcpJsonSync` keeps order.** The plugin's keys fill, in the desired order, the positions their keys already have in `agent_servers`; third-party servers do not move; keys without a slot fill the remaining slots in the desired order, and what is left goes at the end. A reorder alone is a change (written with the `.bak` backup).
 - **Toolbar by state.** `Row` keeps the `AuthState` and whether the check answered; Sign In, Sign Out and Remove are enabled from the selected row, and `ActivityTracker` makes the toolbar re-evaluate when a status arrives.
@@ -118,9 +118,27 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Known gaps.** A chat created before the upgrade keeps its old native row until it is deleted. A symbolic-linked project folder in `~/.claude` is not deleted by `session/delete` (unchanged from before). Two concurrent loads of one legacy chat share one temporary file name; not reproduced.
 - Decision: [ADR-011](adr/011-default-account-own-config-folder.md).
 
-## air-plugin-only-connector (phases 1 and 2: Marketplace-clean build) — 2026-12-15
+## air-plugin-only-connector (Marketplace-clean build) — 2026-12-15
 
 - **No private or internal API.** The experimental icon patch (reflection on Air's icon map) and its listeners and setting were removed. Air agents keep the generic icon. `bridgeJar()` finds the bridge from the jar of its own class (`PathManager.getJarPathForClass`) through the pure functions `pluginDirOf` and `bridgeJarIn`.
 - **Verification.** `verifyPlugin` runs against IntelliJ IDEA 2026.2.6 and the latest 2026.3 EAP, and fails on compatibility problems and internal API usage. `jvmDefault = NO_COMPATIBILITY` avoids Kotlin bridges to deprecated default methods of platform interfaces.
 - **Release guard.** `-Prelease` with a local IDE fails the build at task-graph time. `ArchitectureRulesTest` bans reflection on platform classes, `sun.misc.Unsafe`, the `com.intellij.air.` package and the internal plugin-descriptor APIs.
-- **Still pending in the same spec:** the local ACP catalog connector (phases 3 to 6). Decision record: [ADR-013](adr/013-marketplace-clean-build.md).
+- Decision: [ADR-013](adr/013-marketplace-clean-build.md).
+
+## air-plugin-only-connector (catalog mode) — 2026-12-15
+
+- **Components** (package `br.com.ksfreitas.ccagentsseatsforair.catalog`):
+  - `AgentCatalogService` is the application service that owns the mode and disposes it on unload. `AgentCatalogEngine` is its state machine, run on one serial background executor, with a 6 h timer from the application scheduler. `CatalogDeps` holds the interfaces and `ProductionCatalogDeps` wires them to the plugin; `CatalogSetting` is the `catalogMode` preference (on by default), and `CatalogTexts` holds the status and fallback texts.
+  - `OfficialCatalogFetcher` downloads `registry.zip` from JetBrains and keeps the last valid copy in `catalog/official/`. `SignedRegistryVerifier` checks it with BouncyCastle, and `JetBrainsMasterKey` holds the embedded master key and checks its fingerprint on load. Each of the three required entries (`registry.json`, `registry.json.asc`, `keys.gpg`) is read up to 10 MB; a larger, missing or repeated one makes the copy invalid, and the other entries of the zip are not read. The download has a 30 s connect timeout and a 30 s read timeout, with no limit on its total time or size.
+  - `CatalogComposer` is pure: it merges the official `agents` with one entry per account, drops old `cc-agents-seats-` entries, and names the file `registry-<12 hex digits of the content SHA-256>.json`. `CatalogPlatform` maps the OS and CPU to a catalog platform key.
+  - `LocalCatalogServer` is the `HttpServer` on `127.0.0.1` that answers `GET` for two fixed paths (`agent.zip` and `icon.svg`). `AgentArchive` builds the deterministic zip with one `README.txt`, and `AgentAssets` provides that text and the icon from `agentIcon/`.
+  - `AirRegistryKey` is the only code that reads or writes `air.acp.registry.path` and `air.acp.registry.url`, through the public `Registry` API.
+  - `CatalogAppListener` (`AppLifecycleListener`) starts the mode on `appFrameCreated` and hands the key back on `appWillBeClosed`. `CcAgentsSeatsForAirStartup` also calls `start()`, for a plugin loaded without a restart.
+- **States.** `Off`, `Starting`, `Active` and `Fallback(reason)`. The reasons are `NO_KEY` (Air has no path key), `FOREIGN_REGISTRY` (the URL key or another path is set), `NO_OFFICIAL` (no valid official copy, for example an offline first start), `UNSUPPORTED_PLATFORM`, `SERVER` (the helper did not start) and `NO_BRIDGE`. In `Off` and `Fallback` the accounts are in `acp.json`; in `Active` the plugin's entries are removed from it.
+- **Start.** `start()` moves to `Starting` and queues the work. `prepare()` checks, in order, the key, the foreign setting, the platform, the bridge jar and the official catalog (network first, cached copy as fallback). `activate()` starts the server, publishes the archive and icon, writes `registry-<hash>.json`, points the key at it, clears the plugin's `acp.json` entries, deletes the older `registry-*.json` files, saves `catalog-state.json` and enters `Active`. The first activation shows the one-time notice. Before every change of the key, at the start and at each refresh, the plugin checks again that the key is free or ours: when the URL key is set, or the path points outside `catalog/`, the mode falls back with `FOREIGN_REGISTRY`.
+- **Fallback.** `enterFallback(reason)` stops the server, hands the key back except for `NO_KEY` and `FOREIGN_REGISTRY` (where the key is not the plugin's), restores the accounts in `acp.json`, and notifies once per IDE session.
+- **Account change.** `CcAgentsSeatsForAirEnvironment.syncAgents()` clears the plugin's `acp.json` entries while the mode is active, and calls `refresh(false)`. That recomposes the catalog from the cached official copy and the current accounts, and it changes the key only when the content hash changes.
+- **6-hour refresh and button.** The timer and **Refresh Catalog** call `refresh(true)`. In `Active` the official catalog is read again from the network, then the catalog is recomposed. In `Off` or `Fallback` the start runs again, when the option is on.
+- **Stop.** `stop(resetKey = true)` runs on `appWillBeClosed`, when the option is turned off in Settings (which then writes `acp.json` again), and in `dispose()` on unload, which also cancels the timer. `stop` stops the server and resets the key only when its value is inside the plugin's `catalog/` folder.
+- **Settings status line.** It has its own text for `Starting`. It is read again 1 and 6 seconds after **Apply** and after **Refresh Catalog**, so it changes by itself within a few seconds. A start still running after that shows its state when the page is reopened.
+- Decision: [ADR-014](adr/014-air-catalog-connector.md). The `acp.json` mode (ADR-005) stays as the fallback.

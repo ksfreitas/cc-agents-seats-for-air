@@ -159,17 +159,23 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
             AcpAgentEntry(
                 key = NAME_PREFIX + profile.name,
                 command = javaPath,
-                args = listOf(
-                    "-Dfile.encoding=UTF-8",
-                    "-jar",
-                    bridgeJar,
-                    "--profile",
-                    profile.id,
-                    "--locale",
-                    localeTag,
-                ),
+                args = bridgeArgs(profile.id, bridgeJar, localeTag),
                 useIdeMcp = config.useIdeMcp,
             )
         }
+
+        /**
+         * Arguments that run [bridgeJar] for the profile [profileId] with [localeTag]. Shared with the
+         * merged catalog, so both launch the bridge the same way.
+         */
+        fun bridgeArgs(profileId: String, bridgeJar: String, localeTag: String): List<String> = listOf(
+            "-Dfile.encoding=UTF-8",
+            "-jar",
+            bridgeJar,
+            "--profile",
+            profileId,
+            "--locale",
+            localeTag,
+        )
     }
 }

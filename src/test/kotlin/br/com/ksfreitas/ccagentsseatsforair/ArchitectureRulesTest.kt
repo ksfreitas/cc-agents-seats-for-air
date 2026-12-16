@@ -38,6 +38,24 @@ class ArchitectureRulesTest {
         assertTrue("Forbidden API usages found:\n" + hits.joinToString("\n"), hits.isEmpty())
     }
 
+    /** Only the owner file may name the Air Registry keys; hits are reported as path:line, like the rule above. */
+    @Test
+    fun registryKeysAppearOnlyInTheOwnerFile() {
+        val root = findProjectRoot()
+        val files = SOURCE_DIRS.flatMap { relativeDir -> kotlinFilesUnder(root.resolve(relativeDir)) }
+
+        val hits = mutableListOf<String>()
+        for (file in files) {
+            val relativePath = root.relativize(file).toString().replace('\\', '/')
+            if (relativePath == REGISTRY_KEY_OWNER) continue
+            val lines = Files.readAllLines(file, Charsets.UTF_8)
+            lines.forEachIndexed { index, line ->
+                if (line.contains(REGISTRY_KEY_PREFIX)) hits.add("$relativePath:${index + 1}: $REGISTRY_KEY_PREFIX")
+            }
+        }
+        assertTrue("Air Registry keys used outside $REGISTRY_KEY_OWNER:\n" + hits.joinToString("\n"), hits.isEmpty())
+    }
+
     /** Walks up from the working directory until the directory that holds src/main/kotlin is found. */
     private fun findProjectRoot(): Path {
         val start = Paths.get("").toAbsolutePath()
@@ -77,6 +95,12 @@ class ArchitectureRulesTest {
             literal("PluginManager." + "getPluginByClass"),
             ACCESSIBLE_FLAG_SOURCE to Regex(ACCESSIBLE_FLAG_SOURCE),
         )
+
+        // The only main-source file allowed to name the Air Registry keys, as a project-relative path with forward slashes.
+        const val REGISTRY_KEY_OWNER = "src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/catalog/AirRegistryKey.kt"
+
+        // Assembled from pieces at runtime so that the key prefix never appears as a plain literal in this file.
+        const val REGISTRY_KEY_PREFIX = "air.acp." + "registry"
 
         /** A plain-text fragment, matched literally. */
         fun literal(text: String): Pair<String, Regex> = text to Regex(Regex.escape(text))

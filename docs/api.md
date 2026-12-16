@@ -17,6 +17,7 @@ java -Dfile.encoding=UTF-8 -jar cc-agents-seats-for-air-bridge.jar --profile <ac
 
 - Key: `Claude Code · <account name>`. Fields owned by the plugin: `command` (the java of the IDE runtime), `args` (the command line above) and `use_idea_mcp` (from `profiles.json` `useIdeMcp`).
 - The plugin changes only the keys listed in `state.json` `acpKeys`, keeps every other key and field, writes atomically and keeps an `acp.json.bak` backup.
+- While the catalog mode is Active, the plugin removes its own entries from this file, because Air reads those accounts from the local catalog instead. The entries are written again when the mode falls back or is switched off in Settings. Third-party keys are kept.
 
 ### Files in the data folder (`~/.cc-agents-seats-for-air/`)
 

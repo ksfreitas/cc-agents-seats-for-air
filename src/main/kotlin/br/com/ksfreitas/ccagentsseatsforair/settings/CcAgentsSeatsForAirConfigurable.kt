@@ -1,6 +1,10 @@
 package br.com.ksfreitas.ccagentsseatsforair.settings
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
+import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
+import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
+import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogSetting
+import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogTexts
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
@@ -41,6 +45,7 @@ import com.intellij.util.ui.ColumnInfo
 import com.intellij.util.ui.ListTableModel
 import java.awt.Component
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import javax.swing.Icon
 import javax.swing.JComponent
 import javax.swing.ListSelectionModel
@@ -95,12 +100,21 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** Result of the last check of the claude path field, shown under the field. */
     private val claudeInfo = JBLabel()
 
+    /** State of the catalog mode, shown next to its refresh button; set by [updateCatalogStatus] and [refreshCatalog]. */
+    private val catalogStatus = JBLabel()
+
     // Values bound to the page controls. They change only on reset (taken from profiles.json) and
     // on apply (taken from the controls); the saved* fields hold what profiles.json has.
     private var claudePathText = ""
     private var useIdeMcpValue = true
     private var savedClaudePath = ""
     private var savedUseIdeMcp = true
+
+    /**
+     * The catalog mode as read on reset. The catalog check box is bound to [CatalogSetting.enabled] directly;
+     * apply compares the value it wrote with this one to start or stop the catalog.
+     */
+    private var savedCatalogMode = true
 
     /**
      * Counts the reloads. A reload, or a status check queued by an older reload, that finds a newer
@@ -181,6 +195,15 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                     .comment(CcAgentsSeatsForAirBundle.message("settings.useIdeMcp.comment"))
                     .bindSelected({ useIdeMcpValue }, { useIdeMcpValue = it })
             }
+            row {
+                checkBox(CatalogTexts.mode())
+                    .comment(CatalogTexts.modeComment())
+                    .bindSelected({ CatalogSetting.enabled }, { CatalogSetting.enabled = it })
+            }
+            row {
+                cell(catalogStatus)
+                button(CatalogTexts.refresh()) { refreshCatalog() }
+            }
         }
         return dialogPanel
     }
@@ -188,6 +211,8 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** Reloads the bound values and the accounts; the framework calls this when the page opens. */
     override fun reset() {
         super.reset()
+        savedCatalogMode = CatalogSetting.enabled
+        updateCatalogStatus()
         reload(bindValues = true)
     }
 
@@ -210,6 +235,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
      */
     override fun apply() {
         super.apply()
+        applyCatalogMode()
         val path = claudePathText.trim()
         val mcp = useIdeMcpValue
         val pathChanged = path != savedClaudePath
@@ -408,6 +434,64 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 claudeField.text = located
                 refreshClaudeInfo()
             }, ModalityState.any())
+        }
+    }
+
+    /**
+     * Starts or stops the catalog mode when its check box changed in this apply. The apply has already
+     * written [CatalogSetting.enabled], so the new value is compared with the one read on reset. Turning
+     * it off gives the Registry key back and writes the accounts to acp.json; turning it on starts the
+     * catalog. Both run on a pooled thread. The status line is then set on the EDT, and again after 1 and 6 seconds.
+     */
+    private fun applyCatalogMode() {
+        val enabledNow = CatalogSetting.enabled
+        if (enabledNow == savedCatalogMode) return
+        savedCatalogMode = enabledNow
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val service = AgentCatalogService.getInstance()
+            if (enabledNow) {
+                service.start()
+            } else {
+                service.stop(resetKey = true)
+                CcAgentsSeatsForAirEnvironment.syncAgents()
+            }
+        }
+        updateCatalogStatus()
+        scheduleCatalogStatusUpdates()
+    }
+
+    /**
+     * Queues a catalog refresh and then shows the catalog state. refresh() only queues the work, so the
+     * status line is set on the EDT right after it, and again after 1 and 6 seconds.
+     */
+    private fun refreshCatalog() {
+        val app = ApplicationManager.getApplication()
+        app.executeOnPooledThread {
+            val service = AgentCatalogService.getInstance()
+            service.refresh(true)
+            app.invokeLater({ updateCatalogStatus() }, ModalityState.any())
+        }
+        scheduleCatalogStatusUpdates()
+    }
+
+    /** EDT: shows the catalog state next to the refresh button. The state is read in memory. */
+    private fun updateCatalogStatus() {
+        catalogStatus.text = CatalogTexts.status(AgentCatalogService.getInstance().state)
+    }
+
+    /**
+     * Shows the catalog state again after 1 and 6 seconds, because the engine works in the background and
+     * the state changes after the work queued by [applyCatalogMode] or [refreshCatalog] has run. Each refresh
+     * runs on the EDT and does nothing when the status line is no longer showing, that is, the page is closed.
+     */
+    private fun scheduleCatalogStatusUpdates() {
+        val app = ApplicationManager.getApplication()
+        for (delaySeconds in listOf(1L, 6L)) {
+            AppExecutorUtil.getAppScheduledExecutorService().schedule({
+                app.invokeLater({
+                    if (catalogStatus.isShowing) updateCatalogStatus()
+                }, ModalityState.any())
+            }, delaySeconds, TimeUnit.SECONDS)
         }
     }
 

@@ -1,6 +1,8 @@
 package br.com.ksfreitas.ccagentsseatsforair.notifications
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
+import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogTexts
+import br.com.ksfreitas.ccagentsseatsforair.catalog.FallbackReason
 import br.com.ksfreitas.ccagentsseatsforair.settings.CcAgentsSeatsForAirConfigurable
 import com.intellij.notification.Notification
 import com.intellij.notification.NotificationAction
@@ -108,6 +110,32 @@ object CcAgentsSeatsForAirNotifier {
             CcAgentsSeatsForAirBundle.message("profile.remove.dataNotDeleted", path.toString()),
             NotificationType.WARNING,
         ).notify(project)
+    }
+
+    /** Tells the user, the first time ever, that the accounts are connectors in Air and need one Install each. */
+    fun catalogEnabled() {
+        Notification(
+            GROUP_ID,
+            CcAgentsSeatsForAirBundle.message("notification.catalog.enabled.title"),
+            CcAgentsSeatsForAirBundle.message("notification.catalog.enabled.content"),
+            NotificationType.INFORMATION,
+        ).notify(null)
+    }
+
+    /** Tells the user that the catalog mode did not start, why, and that the agents stay in acp.json. */
+    fun catalogFallback(reason: FallbackReason) {
+        Notification(
+            GROUP_ID,
+            CcAgentsSeatsForAirBundle.message("notification.catalog.fallback.title"),
+            CatalogTexts.fallbackReason(reason),
+            NotificationType.WARNING,
+        )
+            .addAction(
+                NotificationAction.createSimpleExpiring(CcAgentsSeatsForAirBundle.message("notification.action.openSettings")) {
+                    ShowSettingsUtil.getInstance().showSettingsDialog(null, CcAgentsSeatsForAirConfigurable::class.java)
+                },
+            )
+            .notify(null)
     }
 
     /** Tells the user that the default account now has its own config folder and must be signed in there once. */

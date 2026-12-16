@@ -1,6 +1,7 @@
 package br.com.ksfreitas.ccagentsseatsforair.startup
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
+import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
@@ -33,6 +34,9 @@ class CcAgentsSeatsForAirStartup : ProjectActivity {
         }
         checkClaude(project)
         checkSharing(project)
+        // appFrameCreated does not fire for a plugin that is loaded without a restart, so start the catalog
+        // mode here too. It does nothing when it is already running or the preference is off.
+        AgentCatalogService.getInstance().start()
     }
 
     /** Warns when claude is not installed, or when the installed version is older than the minimum. */

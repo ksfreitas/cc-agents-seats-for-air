@@ -3,11 +3,13 @@ package br.com.ksfreitas.ccagentsseatsforair
 import br.com.ksfreitas.ccagentsseatsforair.acp.AcpJsonException
 import br.com.ksfreitas.ccagentsseatsforair.acp.AcpJsonSync
 import br.com.ksfreitas.ccagentsseatsforair.acp.SyncResult
+import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
 import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
 import br.com.ksfreitas.ccagentsseatsforair.shared.CorruptJsonException
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
 import com.intellij.DynamicBundle
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.SystemInfo
@@ -56,18 +58,55 @@ object CcAgentsSeatsForAirEnvironment {
     fun localeTag(): String = DynamicBundle.getLocale().toLanguageTag()
 
     /**
-     * Loads profiles (creating the default one with the localized name), builds the agent entries
-     * and syncs acp.json. Returns null when the bridge jar is missing, profiles.json cannot be read,
-     * or acp.json cannot be written; the user is notified in each case. Must not be called on the EDT.
+     * Brings the Air agents in line with the profiles. While the catalog mode serves the accounts (or is
+     * starting to), acp.json gets an empty list, so only the plugin's own entries are removed, and the catalog
+     * service is asked to recompose; otherwise the accounts are written to acp.json. Returns null when the
+     * sync could not run; the user is notified in that case, except for a missing bridge jar, which is not
+     * reported here. Must not be called on the EDT.
+     *
+     * An emptying sync reports `changed = false`: Air picks the accounts up from the catalog without a restart,
+     * so the "restart the IDE" notice does not apply to it.
      */
     fun syncAgents(): SyncResult? {
+        val service = catalogService()
+        val catalogMode = service?.isCatalogMode() == true
+        var result = if (catalogMode) clearAcpJson() else syncAcpJson()
+        if (service != null) {
+            if (service.isCatalogMode()) {
+                service.refresh(false)
+            } else if (catalogMode) {
+                // The catalog mode fell back while acp.json was being emptied: the accounts must be there.
+                result = syncAcpJson()
+            }
+        }
+        return result
+    }
+
+    /** The catalog service, or null when it was not created yet (nothing is serving the accounts then). */
+    private fun catalogService(): AgentCatalogService? =
+        ApplicationManager.getApplication()?.getServiceIfCreated(AgentCatalogService::class.java)
+
+    /**
+     * Removes the plugin's own entries from acp.json and keeps the third-party ones. Used while the catalog
+     * mode serves the accounts. Returns null when acp.json could not be written.
+     */
+    fun clearAcpJson(): SyncResult? =
+        syncWith { AcpJsonSync(paths).sync(emptyList()).copy(changed = false) }
+
+    /**
+     * Loads profiles (creating the default one with the localized name), builds the agent entries
+     * and syncs acp.json. Returns null when the bridge jar is missing, profiles.json cannot be read,
+     * or acp.json cannot be written. The user is notified in the last two cases only; a missing bridge jar
+     * is not reported here. Must not be called on the EDT.
+     * This is the acp.json mode, used when the catalog mode is off or fell back.
+     */
+    fun syncAcpJson(): SyncResult? {
         val jar = bridgeJar()
         if (jar == null) {
             log.warn("CC Agents Seats for Air bridge jar not found; acp.json was not updated")
-            CcAgentsSeatsForAirNotifier.bridgeMissing(null)
             return null
         }
-        return try {
+        return syncWith {
             val config = ProfileStore(paths).load(CcAgentsSeatsForAirBundle.message("profile.default.name"))
             val entries = AcpJsonSync.desiredEntries(
                 config,
@@ -76,6 +115,13 @@ object CcAgentsSeatsForAirEnvironment {
                 localeTag(),
             )
             AcpJsonSync(paths).sync(entries)
+        }
+    }
+
+    /** Runs [sync] and turns its failures into a notification and a null result. */
+    private fun syncWith(sync: () -> SyncResult): SyncResult? {
+        return try {
+            sync()
         } catch (e: CorruptJsonException) {
             log.warn("profiles.json could not be read: ${e.javaClass.simpleName}")
             CcAgentsSeatsForAirNotifier.profilesCorrupt(null, e.path.toString())

@@ -1,6 +1,6 @@
 # ADR-002: The Claude icon patch follows the plugin's dynamic load and unload
 
-**Status:** Superseded: the ClaudeIconPatch was removed on 2026-12-15 (see ADR-005 and specs/air-plugin-only-connector)
+**Status:** Superseded: the ClaudeIconPatch was removed on 2026-12-15 (see ADR-005 and specs/archived/air-plugin-only-connector)
 **Date:** 2026-12-15
 **Feature:** wrong-icons-after-adding-profile
 **Spec:** [Archived spec](../../specs/archived/wrong-icons-after-adding-profile/plan.md)
