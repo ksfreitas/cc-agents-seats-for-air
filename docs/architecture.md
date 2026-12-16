@@ -156,3 +156,14 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Automatic window.** The Settings option and `LegacyAgentsSetting` are gone. `LegacyAgentsPolicy` opens a window once (14 days when the default profile is older than one hour or its `createdAt` cannot be read, expired at once on a fresh install) and keeps it in `state.json` under `legacyAgents`, covering the accounts that existed then. `write` keeps a readable window already stored, inside `JsonFiles.update`.
 - **Expiry.** After the window `clearAcpJson()` removes the plugin's `acp.json` entries with `changed = false`; deleting the `legacyAgents` field opens a new window.
 - Decision: [ADR-016](adr/016-legacy-agents-automatic-window.md).
+
+## settings-defaults-and-prompt-suggestions — 2026-12-16
+
+- **Toolbar defaults from settings.** `SessionManager.settingsDefaults` calls `ClaudeSettingsDefaults.resolve(cwd, configDir, userHome, env::variable)` in `createSession` and passes the result to `Session(initialDefaults = ...)`, so `session/new`, and `session/load` or `session/resume` of a chat not yet open, start with the settings' model, effort and permission mode.
+- **Priority.** The environment comes first, and only for model and effort (`ANTHROPIC_MODEL`, `CLAUDE_CODE_EFFORT_LEVEL`). Then the files: `~/.claude/settings.json` when the account has a config folder (it is also the `--settings` file), then `<cwd>/.claude/settings.local.json`, `<cwd>/.claude/settings.json` and the account's `settings.json`.
+- **Project files are less trusted.** Their `defaultMode` may only be `default`, `acceptEdits`, `plan` or `dontAsk`, and a project file that is a symbolic link is never read.
+- **Reading never fails a chat.** A file over 1 MiB, with a BOM, corrupt or too deeply nested gives no value, and any error gives the built-in defaults. Settings files are never written.
+- **Custom model ids.** `ClaudeCommand.isCustomModelId` accepts ids outside the fixed aliases, starting with an alphanumeric character. `ModeOptions.isValid` and `configOptions` accept and list such an id as its own value while it is the chat's model.
+- **Environment access.** `BridgeEnvironment.variable` is the bridge's only environment read for this; the test fakes return their own map.
+- **Prompt suggestions (item 4): deferred.** `claude` 2.1.347 did not emit `prompt_suggestion` in five tries. The design, including the reflection into Air's chat input, waits in the archived plan.
+- Decision: [ADR-017](adr/017-settings-defaults-and-prompt-suggestions.md).

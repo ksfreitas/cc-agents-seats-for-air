@@ -36,6 +36,9 @@ object ClaudeCommand {
 
     private val MAX_BUDGET_VALUES = setOf("none", "1", "5", "10", "25", "50")
 
+    /** A full model id or alias such as `claude-opus-5-5` or `opus[1m]`; the first character is alphanumeric so the value can never be read as a CLI flag. */
+    private val CUSTOM_MODEL_ID = Regex("^[A-Za-z0-9][A-Za-z0-9._:\\[\\]-]{0,79}$")
+
     /** Leading slash in front of a Windows drive letter, as in "/C:/x". */
     private val WINDOWS_DRIVE_PREFIX = Regex("^/(?=[A-Za-z]:)")
 
@@ -48,8 +51,9 @@ object ClaudeCommand {
      * `--chrome` for "on" and `--no-chrome` for "off". [safeMode] adds `--safe-mode` for "on". [maxBudget]
      * adds `--max-budget-usd` unless it is "none". These four follow `--autocompact`.
      * `--settings` is added only when [configDir] is set and `userHome/.claude/settings.json` exists.
-     * Throws [IllegalArgumentException] when [mode], [model], [effort], [fallbackModel], [chrome], [safeMode]
-     * or [maxBudget] is not supported, or when [autocompact] is neither "auto" nor a token count of at least 100000.
+     * A [model] is accepted when it is one of the aliases or a custom model id (see [isCustomModelId]). Throws
+     * [IllegalArgumentException] when [mode], [model], [effort], [fallbackModel], [chrome], [safeMode] or [maxBudget]
+     * is not accepted, or when [autocompact] is neither "auto" nor a token count of at least 100000.
      */
     fun build(
         claude: Path,
@@ -71,7 +75,7 @@ object ClaudeCommand {
         isWindows: Boolean = ClaudeLocator.isWindowsOs(),
     ): ClaudeLaunch {
         require(mode in MODES) { "Unsupported permission mode: $mode" }
-        require(model in MODELS) { "Unsupported model: $model" }
+        require(model in MODELS || isCustomModelId(model)) { "Unsupported model: $model" }
         require(effort in EFFORTS) { "Unsupported effort: $effort" }
         require(autocompact == "auto" || isAutocompactTokens(autocompact)) {
             "Unsupported autocompact: $autocompact"
@@ -110,6 +114,9 @@ object ClaudeCommand {
             workDir = cwd,
         )
     }
+
+    /** True when [value] is a model id outside the fixed list that is still safe to pass as `--model` (see CUSTOM_MODEL_ID). */
+    fun isCustomModelId(value: String): Boolean = CUSTOM_MODEL_ID.matches(value)
 
     /**
      * `--settings <userHome>/.claude/settings.json` for an account with a config folder (every account, the default one

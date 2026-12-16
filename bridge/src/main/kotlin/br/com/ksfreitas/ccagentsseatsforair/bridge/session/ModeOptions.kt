@@ -1,5 +1,6 @@
 package br.com.ksfreitas.ccagentsseatsforair.bridge.session
 
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeCommand
 import br.com.ksfreitas.ccagentsseatsforair.bridge.i18n.BridgeMessages
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import kotlinx.serialization.json.JsonArray
@@ -105,11 +106,12 @@ object ModeOptions {
     /**
      * True when [value] is one of the values advertised for the config option [configId]. Unknown config ids are never
      * valid. [ACCOUNT_CONFIG_ID] is always false here: its values come from profiles.json, and the SessionManager checks
-     * them against that file before it calls this function.
+     * them against that file before it calls this function. The model also accepts a custom model id, a value read from
+     * Claude Code's settings (see [ClaudeCommand.isCustomModelId]).
      */
     fun isValid(configId: String, value: String): Boolean = when (configId) {
         CONFIG_ID -> value in MODE_IDS
-        MODEL_CONFIG_ID -> value in MODEL_IDS
+        MODEL_CONFIG_ID -> value in MODEL_IDS || ClaudeCommand.isCustomModelId(value)
         EFFORT_CONFIG_ID -> value in EFFORT_IDS
         ACCOUNT_CONFIG_ID -> false
         AUTOCOMPACT_CONFIG_ID -> value in AUTOCOMPACT_IDS
@@ -138,6 +140,7 @@ object ModeOptions {
      * auto-compact setting (id "autocompact", no category), the fallback model (id "fallbackModel"), Claude in
      * Chrome (id "chrome"), safe mode (id "safeMode") and the spending limit (id "maxBudget"). The options without
      * a category are the account and the last four. The current value of each option is taken from [settings].
+     * When the model of [settings] is not one of [MODEL_IDS], the model option also lists it, right after "default".
      */
     fun configOptions(settings: SessionSettings, accounts: List<AccountChoice>, messages: BridgeMessages): JsonArray = buildJsonArray {
         add(
@@ -157,7 +160,15 @@ object ModeOptions {
                 name = messages.get("config.model.name"),
                 description = messages.get("config.model.desc"),
                 currentValue = settings.model,
-                values = MODEL_IDS.map { id -> namedValue(id, "config.model.$id", messages) },
+                values = MODEL_IDS.flatMap { id ->
+                    val value = namedValue(id, "config.model.$id", messages)
+                    // A custom model id from Claude Code's settings is listed right after the "default" entry.
+                    if (id == "default" && settings.model !in MODEL_IDS) {
+                        listOf(value, rawValue(settings.model))
+                    } else {
+                        listOf(value)
+                    }
+                },
             ),
         )
         add(
@@ -278,5 +289,11 @@ object ModeOptions {
     private fun namedValue(id: String, nameKey: String, messages: BridgeMessages): JsonObject = buildJsonObject {
         put("value", id)
         put("name", messages.get(nameKey))
+    }
+
+    /** A value whose name is the id itself, for a custom model id that has no bundle key. */
+    private fun rawValue(id: String): JsonObject = buildJsonObject {
+        put("value", id)
+        put("name", id)
     }
 }

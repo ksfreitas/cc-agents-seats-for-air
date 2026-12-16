@@ -427,6 +427,140 @@ class SessionManagerTest {
     }
 
     @Test
+    fun `claude code settings pre-select the mode, model and effort of a new chat`() {
+        writeUserSettings("""{"model":"opus","effortLevel":"high","permissions":{"defaultMode":"acceptEdits"}}""")
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals(
+            SessionSettings(mode = "acceptEdits", model = "opus", effort = "high"),
+            manager.settings(sessionId),
+        )
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        val command = factory.launches.single().command
+        assertEquals("opus", command.valueAfter("--model"))
+        assertEquals("high", command.valueAfter("--effort"))
+        assertEquals("acceptEdits", command.valueAfter("--permission-mode"))
+    }
+
+    @Test
+    fun `a custom model id of claude code settings is the model of a new chat and is launched as it is`() {
+        writeUserSettings("""{"model":"claude-opus-5-5"}""")
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("claude-opus-5-5", manager.settings(sessionId).model)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        assertEquals("claude-opus-5-5", factory.launches.single().command.valueAfter("--model"))
+    }
+
+    @Test
+    fun `without claude code settings a new chat keeps the built-in defaults`() {
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        val settings = manager.settings(sessionId)
+        assertEquals(Session.DEFAULT_MODE, settings.mode)
+        assertEquals("default", settings.model)
+        assertEquals("default", settings.effort)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        val command = factory.launches.single().command
+        assertFalse(command.contains("--model"), "the launch has a --model flag: $command")
+        assertFalse(command.contains("--effort"), "the launch has an --effort flag: $command")
+        assertEquals("default", command.valueAfter("--permission-mode"))
+    }
+
+    @Test
+    fun `a pre-selected model can be set back to the default`() {
+        writeUserSettings("""{"model":"opus"}""")
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        assertEquals("opus", manager.settings(sessionId).model)
+
+        manager.setOption(sessionId, "model", "default")
+
+        assertEquals("default", manager.settings(sessionId).model)
+    }
+
+    @Test
+    fun `the ANTHROPIC_MODEL variable is the model of a new chat instead of claude code settings`() {
+        writeUserSettings("""{"model":"opus"}""")
+        env.variables = mapOf("ANTHROPIC_MODEL" to "haiku")
+        val manager = manager()
+
+        val sessionId = newSessionId(manager)
+
+        assertEquals("haiku", manager.settings(sessionId).model)
+    }
+
+    @Test
+    fun `a new chat reads claude code settings when it opens, not when an earlier chat did`() {
+        writeUserSettings("""{"model":"opus"}""")
+        val manager = manager()
+        val first = newSessionId(manager)
+
+        writeUserSettings("""{"model":"haiku"}""")
+        val second = newSessionId(manager)
+
+        assertEquals("opus", manager.settings(first).model)
+        assertEquals("haiku", manager.settings(second).model)
+    }
+
+    @Test
+    fun `loadSession takes the model of claude code settings`() {
+        writeUserSettings("""{"model":"opus"}""")
+        val sessionId = UUID.randomUUID().toString()
+        val manager = manager()
+
+        manager.loadSession(sessionId, cwd, null)
+
+        assertEquals("opus", manager.settings(sessionId).model)
+    }
+
+    @Test
+    fun `setOption rejects a model value that is not a model id`() {
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        val error = assertThrows(AcpError::class.java) { manager.setOption(sessionId, "model", "a b") }
+
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, error.code)
+        assertEquals(SessionSettings(), manager.settings(sessionId))
+    }
+
+    @Test
+    fun `setOption accepts a custom model id and the launch passes it as it is`() {
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        manager.setOption(sessionId, "model", "claude-opus-5-5")
+        assertEquals("claude-opus-5-5", manager.settings(sessionId).model)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        assertEquals("claude-opus-5-5", factory.launches.single().command.valueAfter("--model"))
+    }
+
+    @Test
+    fun `setOption accepts a model id with the 1m context suffix and the launch passes it as it is`() {
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        manager.setOption(sessionId, "model", "opus[1m]")
+        assertEquals("opus[1m]", manager.settings(sessionId).model)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        assertEquals("opus[1m]", factory.launches.single().command.valueAfter("--model"))
+    }
+
+    @Test
     fun `idle session releases its claude process and the next prompt resumes`() {
         factory.script(recorded(turn("one")), turn("two"))
         var now = 0L
@@ -2160,6 +2294,12 @@ class SessionManagerTest {
         }
     }
 
+    /** Writes the user settings of Claude Code, ~/.claude/settings.json, which is the settings file of the default account. */
+    private fun writeUserSettings(json: String) {
+        Files.createDirectories(paths.defaultClaudeDir)
+        Files.writeString(paths.defaultClaudeDir.resolve("settings.json"), json)
+    }
+
     /** Writes the saved transcript [sessionId] with [lines] into the project folder claude uses for [cwd]. */
     private fun writeTranscript(sessionId: String, vararg lines: String) {
         val project = cwd.toString().replace(Regex("[^A-Za-z0-9]"), "-")
@@ -2406,6 +2546,9 @@ private class FakeEnv(
     /** Config folders whose login is not connected. */
     val signedOut: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** Values of the environment variables the bridge reads; a name not in this map is unset. */
+    var variables: Map<String, String> = emptyMap()
+
     override fun locateClaude(configured: String?): Path? = claudePath
 
     override fun claudeVersion(claude: Path): String? = version
@@ -2417,6 +2560,8 @@ private class FakeEnv(
     }
 
     override fun now(): Instant = clock
+
+    override fun variable(name: String): String? = variables[name]
 }
 
 /** Records launches and written lines. Each written user line consumes the next scripted turn. */

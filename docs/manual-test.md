@@ -392,6 +392,26 @@ Setup: an installation of version 0.1.21 or earlier (acp.json mode), account A s
 5. Open the row with the plugin's icon for the same conversation. Expected: its history appears, and the next prompt gets an answer.
 6. To see the window end, set `"until"` of `legacyAgents` in `~/.cc-agents-seats-for-air/state.json` to a full UTC instant in the past, for example `"until": "2020-01-01T00:00:00Z"` (a value in another format, such as `2026-12-01`, cannot be read and opens the window again), and restart the IDE. Expected: the **Claude Code · A** key is gone from `~/.jetbrains/acp.json`, and Air's agent picker lists only the catalog agents.
 
+### A23. Settings defaults in a new chat
+
+Setup: account A is signed in. No `ANTHROPIC_MODEL` or `CLAUDE_CODE_EFFORT_LEVEL` environment variable is set, and no `model`, `effortLevel` or `permissions.defaultMode` is set in `.claude/settings.json` or `.claude/settings.local.json` of the test project, or in `~/.cc-agents-seats-for-air/profiles/<id>/claude/settings.json` of account A. Back up `~/.claude/settings.json` if it exists, and keep the backup outside the project. The IDE runs in English (in Portuguese the labels are **Médio** and **Aceitar edições**).
+
+1. Add these keys to `~/.claude/settings.json`, keeping its other keys (create the file if it does not exist):
+
+   ```json
+   {
+     "model": "sonnet",
+     "effortLevel": "medium",
+     "permissions": {
+       "defaultMode": "acceptEdits"
+     }
+   }
+   ```
+
+2. Start a new chat with **Claude Code · A**, before sending any prompt. Expected: the toolbar shows **Sonnet**, **Medium** and **Accept edits**.
+3. Send a short prompt. Expected: the reply arrives, `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` has the line `settings defaults model=sonnet effort=medium mode=acceptEdits`, and a later `init model=` line names a Sonnet model.
+4. Remove the `model`, `effortLevel` and `permissions` keys from `~/.claude/settings.json`, or restore the backup (delete the file if it did not exist before). Start a new chat. Expected: the toolbar shows the defaults again: **Account default**, **Default** and **Ask before actions**.
+
 ## Before publishing
 
 - [ ] `README.md` and the `plugin.xml` description contain the disclaimer: the plugin is not official and is not endorsed by Anthropic or JetBrains, and each person uses their own account under Anthropic's terms.

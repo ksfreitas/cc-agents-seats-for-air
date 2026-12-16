@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The Settings option **Keep the agents of chats made before catalog mode** is gone. The legacy agents that let you delete old chat rows are now kept automatically for 14 days from the first time the catalog mode is on after the update, only for accounts that already existed, and then removed.
+- The chat toolbar now starts with the model, effort and permission mode from Claude Code's settings, instead of the account default and **Ask before actions**. A custom model id shows as its own value. `permissions.defaultMode` is honoured now: before, a new chat always started with `--permission-mode default`. A project's `.claude/settings.json` or `.claude/settings.local.json` cannot start a chat in **Bypass permissions** or **Auto**; only your own settings files can.
 
 ## [0.1.27] - 2026-12-16
 

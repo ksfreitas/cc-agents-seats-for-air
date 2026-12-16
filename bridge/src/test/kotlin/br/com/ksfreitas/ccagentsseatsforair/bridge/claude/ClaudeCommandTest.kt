@@ -120,6 +120,32 @@ class ClaudeCommandTest {
     }
 
     @Test
+    fun customModelIdIsPassedAsModelArg() {
+        val argv = launch(model = "claude-opus-5-5").command
+        val index = argv.indexOf("--model")
+        assertEquals(listOf("--model", "claude-opus-5-5"), argv.subList(index, index + 2))
+    }
+
+    @Test
+    fun bracketedModelAliasIsAccepted() {
+        val argv = launch(model = "opus[1m]").command
+        assertEquals("opus[1m]", argv[argv.indexOf("--model") + 1])
+    }
+
+    @Test
+    fun modelIdThatIsNotASafeTokenThrows() {
+        assertThrows(IllegalArgumentException::class.java) { launch(model = "a b") }
+        assertThrows(IllegalArgumentException::class.java) { launch(model = "-x") }
+        assertThrows(IllegalArgumentException::class.java) { launch(model = "") }
+    }
+
+    @Test
+    fun customModelIdIsLimitedTo80Characters() {
+        assertTrue(ClaudeCommand.isCustomModelId("a".repeat(80)))
+        assertFalse(ClaudeCommand.isCustomModelId("a".repeat(81)))
+    }
+
+    @Test
     fun defaultFallbackChromeSafeModeAndBudgetAddNoFlags() {
         val argv = launch().command
         assertFalse(argv.contains("--fallback-model"))

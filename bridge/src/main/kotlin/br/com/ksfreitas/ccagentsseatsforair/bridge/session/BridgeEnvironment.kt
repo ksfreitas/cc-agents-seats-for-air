@@ -19,6 +19,9 @@ interface BridgeEnvironment {
     /** Current instant, used by the login cache. */
     fun now(): Instant
 
+    /** The value of the environment variable [name] of the bridge process, or null. */
+    fun variable(name: String): String?
+
     /** Production environment: real claude lookup, version probe, login probe and clock. */
     object Default : BridgeEnvironment {
         override fun locateClaude(configured: String?): Path? = ClaudeLocator.locate(configured)
@@ -29,5 +32,7 @@ interface BridgeEnvironment {
             AuthStatus.check(claude, configDir)
 
         override fun now(): Instant = Instant.now()
+
+        override fun variable(name: String): String? = System.getenv(name)
     }
 }

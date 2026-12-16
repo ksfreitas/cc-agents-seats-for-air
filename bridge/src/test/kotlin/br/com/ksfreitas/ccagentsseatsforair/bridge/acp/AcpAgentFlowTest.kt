@@ -833,6 +833,8 @@ class AcpAgentFlowTest {
 
     /** Fixed claude path, a supported version and a connected login. */
     private class FakeEnv(private val claudePath: Path) : BridgeEnvironment {
+        var variables: Map<String, String> = emptyMap()
+
         override fun locateClaude(configured: String?): Path = claudePath
 
         override fun claudeVersion(claude: Path): String = "2.1.400"
@@ -841,6 +843,8 @@ class AcpAgentFlowTest {
             AuthStatus(AuthState.CONNECTED, "claude.ai", null, null)
 
         override fun now(): Instant = Instant.parse("2026-01-01T00:00:00Z")
+
+        override fun variable(name: String): String? = variables[name]
     }
 
     private companion object {

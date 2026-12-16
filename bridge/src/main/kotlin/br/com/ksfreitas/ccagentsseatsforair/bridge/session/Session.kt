@@ -132,7 +132,8 @@ internal class PreflightCache(private val env: BridgeEnvironment) {
  * One ACP session: an account, a working directory, one MCP permission server and at most one
  * `claude` process. Turns run one at a time. The process is kept between turns and restarted
  * with --resume after a cancel, a crash, a changed setting or an idle release. A session that was
- * loaded from a saved transcript ([resumed]) starts its first process with --resume as well.
+ * loaded from a saved transcript ([resumed]) starts its first process with --resume as well. [initialDefaults] gives
+ * the mode, model and effort the chat starts with, read from Claude Code's settings; null fields keep the built-in defaults.
  *
  * The account can change in the chat ([setAccount]). The change is scheduled, and it is applied before the next
  * claude start: when claude already started, the transcript is copied to the new account, the association is
@@ -154,6 +155,7 @@ internal class Session(
     private val accounts: SessionAccounts,
     private val clock: () -> Long = System::currentTimeMillis,
     resumed: Boolean = false,
+    initialDefaults: SettingsDefaults = SettingsDefaults(),
     private val onAccountChanged: (Session) -> Unit = {},
 ) {
     // Skill names of the command list sent to the client. "$name" in a prompt becomes "/name" for these.
@@ -170,9 +172,9 @@ internal class Session(
     // The account this session started with. It becomes the origin in session-accounts.json for a new entry; an existing
     // entry keeps its own origin.
     private val originId: String = initialProfile.id
-    private var mode = DEFAULT_MODE
-    private var model = "default"
-    private var effort = "default"
+    private var mode = initialDefaults.mode ?: DEFAULT_MODE
+    private var model = initialDefaults.model ?: "default"
+    private var effort = initialDefaults.effort ?: "default"
     private var autocompact = "auto"
     private var fallbackModel = "none"
     private var chrome = "default"

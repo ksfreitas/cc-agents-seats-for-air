@@ -25,6 +25,7 @@ Specs: [specs/archived/claude-chat-multi-account/](specs/archived/claude-chat-mu
 - Air's agent registration, Agents page cards, agent icons and agent settings live in internal modules (visibility="internal", namespace "jetbrains"). Do not depend on them, use reflection on them or declare the "jetbrains" namespace; agents are registered through ~/.jetbrains/acp.json (fallback) or through the local catalog (`catalog/`, see below). The only link with Air is its Registry keys `air.acp.registry.path` and `air.acp.registry.url`, which only `catalog/AirRegistryKey.kt` may touch; the local catalog server listens on 127.0.0.1 only. No `sun.misc.Unsafe` and no `setAccessible` on platform or Air classes; ArchitectureRulesTest enforces it.
 - Process calls never run on the EDT.
 - Bridge stdout carries only ACP messages. Logs go to `~/.cc-agents-seats-for-air/logs` and stderr.
+- Project-level Claude settings (`<cwd>/.claude/settings.json` and `settings.local.json`) are untrusted: never take `bypassPermissions` or `auto` from them, and never follow symbolic links when reading them (see `ClaudeSettingsDefaults.kt` and ADR-017).
 
 ## Hard rules (terms of use)
 

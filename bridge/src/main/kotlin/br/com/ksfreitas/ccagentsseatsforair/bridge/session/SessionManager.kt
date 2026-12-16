@@ -269,7 +269,8 @@ class SessionManager(
      * moved to (see [accountOf]), or on [bridgeProfile]. With [resumeIfPossible], the session resumes claude when a
      * transcript of [sessionId] exists in that account. A chat found only in the legacy folder of the account is first
      * copied to its own folder (see [adoptLegacyTranscript]). With [replay], the saved conversation is sent to the client
-     * before the probe starts. Only the call that creates the session replays it.
+     * before the probe starts. Only the call that creates the session replays it. The mode, model and effort start from
+     * Claude Code's settings (see [ClaudeSettingsDefaults]).
      */
     private fun createSession(
         sessionId: String,
@@ -283,6 +284,7 @@ class SessionManager(
         if (resumeIfPossible) adoptLegacyTranscript(account, sessionId)
         val resumed = resumeIfPossible && transcriptExists(account, sessionId)
         if (resumeIfPossible) log.info("session/load resumed=$resumed")
+        val defaults = settingsDefaults(cwd, account)
         val session = Session(
             id = sessionId,
             initialProfile = account,
@@ -298,6 +300,7 @@ class SessionManager(
             accounts = accounts,
             clock = clock,
             resumed = resumed,
+            initialDefaults = defaults,
             onAccountChanged = { changed -> client.sendUpdate(changed.id, configUpdate(changed)) },
         )
         // Requests run on several threads, so two loads of one id may race; the first one wins.
@@ -306,6 +309,23 @@ class SessionManager(
         if (replay) replayTranscript(sessionId, account, cwd)
         submitCommandProbe(session, account, cwd)
         return session
+    }
+
+    /**
+     * The mode, model and effort that Claude Code's settings choose for a chat of [account] in [cwd] (see
+     * [ClaudeSettingsDefaults]). Never fails: a config folder that is not a valid path, or any other error, gives the
+     * built-in defaults, so a chat always opens.
+     */
+    private fun settingsDefaults(cwd: Path, account: Profile): SettingsDefaults = try {
+        val configDir = account.configDir?.let { Path.of(it) }
+        ClaudeSettingsDefaults.resolve(cwd, configDir, paths.userHome, env::variable).also { found ->
+            log.info(
+                "settings defaults model=${found.model ?: "-"} effort=${found.effort ?: "-"} mode=${found.mode ?: "-"}",
+            )
+        }
+    } catch (e: RuntimeException) {
+        log.info("settings defaults unavailable: ${e.javaClass.simpleName}")
+        SettingsDefaults()
     }
 
     /**
