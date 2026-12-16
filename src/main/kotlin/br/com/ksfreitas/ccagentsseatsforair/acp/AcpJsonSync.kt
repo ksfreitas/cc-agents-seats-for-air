@@ -108,6 +108,14 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
         SyncResult(changed, keys)
     }
 
+    /**
+     * The sync used while the catalog mode serves the accounts. A non-null [legacy] list is written like any sync and
+     * reports the real `changed`, because Air reads acp.json only at start. A null list removes the plugin's entries and
+     * reports `changed = false`: Air picks the accounts up from the catalog without a restart.
+     */
+    fun syncForCatalogMode(legacy: List<AcpAgentEntry>?): SyncResult =
+        if (legacy == null) sync(emptyList()).copy(changed = false) else sync(legacy)
+
     /** Parses acp.json as a JSON object, skipping one leading byte-order mark. Never renames or repairs the file. */
     private fun readRoot(file: Path): JsonObject {
         val parsed = try {
@@ -165,17 +173,46 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
         }
 
         /**
-         * Arguments that run [bridgeJar] for the profile [profileId] with [localeTag]. Shared with the
-         * merged catalog, so both launch the bridge the same way.
+         * Legacy entries: one per profile, with the same key as [desiredEntries], running the bridge with --legacy.
+         * Air derives the agent id of a chat row from the acp.json key ("Claude Code · Personal" becomes
+         * acp.claude-code-personal), so the key must stay identical to the one written before catalog mode.
+         * These agents let Air delete the rows it kept from that time; they list nothing and keep the transcripts.
          */
-        fun bridgeArgs(profileId: String, bridgeJar: String, localeTag: String): List<String> = listOf(
-            "-Dfile.encoding=UTF-8",
-            "-jar",
-            bridgeJar,
-            "--profile",
-            profileId,
-            "--locale",
-            localeTag,
-        )
+        fun legacyEntries(
+            config: ProfilesConfig,
+            javaPath: String,
+            bridgeJar: String,
+            localeTag: String,
+        ): List<AcpAgentEntry> = config.profiles.map { profile ->
+            AcpAgentEntry(
+                key = NAME_PREFIX + profile.name,
+                command = javaPath,
+                args = bridgeArgs(profile.id, bridgeJar, localeTag, legacy = true),
+                useIdeMcp = false,
+            )
+        }
+
+        /**
+         * Arguments that run [bridgeJar] for the profile [profileId] with [localeTag]. Shared with the
+         * merged catalog, so both launch the bridge the same way. With [legacy] set, `--legacy` is appended
+         * at the end (see [legacyEntries]).
+         */
+        fun bridgeArgs(
+            profileId: String,
+            bridgeJar: String,
+            localeTag: String,
+            legacy: Boolean = false,
+        ): List<String> {
+            val args = listOf(
+                "-Dfile.encoding=UTF-8",
+                "-jar",
+                bridgeJar,
+                "--profile",
+                profileId,
+                "--locale",
+                localeTag,
+            )
+            return if (legacy) args + "--legacy" else args
+        }
     }
 }

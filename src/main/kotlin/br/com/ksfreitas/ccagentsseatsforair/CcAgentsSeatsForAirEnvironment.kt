@@ -1,9 +1,11 @@
 package br.com.ksfreitas.ccagentsseatsforair
 
+import br.com.ksfreitas.ccagentsseatsforair.acp.AcpAgentEntry
 import br.com.ksfreitas.ccagentsseatsforair.acp.AcpJsonException
 import br.com.ksfreitas.ccagentsseatsforair.acp.AcpJsonSync
 import br.com.ksfreitas.ccagentsseatsforair.acp.SyncResult
 import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
+import br.com.ksfreitas.ccagentsseatsforair.catalog.LegacyAgentsSetting
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
 import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
 import br.com.ksfreitas.ccagentsseatsforair.shared.CorruptJsonException
@@ -59,13 +61,13 @@ object CcAgentsSeatsForAirEnvironment {
 
     /**
      * Brings the Air agents in line with the profiles. While the catalog mode serves the accounts (or is
-     * starting to), acp.json gets an empty list, so only the plugin's own entries are removed, and the catalog
+     * starting to), acp.json gets only the legacy agents (or nothing, see [clearAcpJson]), and the catalog
      * service is asked to recompose; otherwise the accounts are written to acp.json. Returns null when the
      * sync could not run; the user is notified in that case, except for a missing bridge jar, which is not
      * reported here. Must not be called on the EDT.
      *
-     * An emptying sync reports `changed = false`: Air picks the accounts up from the catalog without a restart,
-     * so the "restart the IDE" notice does not apply to it.
+     * An emptying sync reports `changed = false`: Air picks the accounts up from the catalog without a restart.
+     * Writing the legacy agents reports the real value, since Air reads acp.json at start.
      */
     fun syncAgents(): SyncResult? {
         val service = catalogService()
@@ -87,11 +89,27 @@ object CcAgentsSeatsForAirEnvironment {
         ApplicationManager.getApplication()?.getServiceIfCreated(AgentCatalogService::class.java)
 
     /**
-     * Removes the plugin's own entries from acp.json and keeps the third-party ones. Used while the catalog
-     * mode serves the accounts. Returns null when acp.json could not be written.
+     * Used while the catalog mode serves the accounts. With [LegacyAgentsSetting] on, acp.json gets one legacy
+     * agent per account (see [AcpJsonSync.legacyEntries]) and the real `changed` is reported, because Air sees
+     * them only after a restart; otherwise only the plugin's own entries are removed and `changed` is false.
+     * Third-party entries are kept. Returns null when acp.json could not be written.
      */
-    fun clearAcpJson(): SyncResult? =
-        syncWith { AcpJsonSync(paths).sync(emptyList()).copy(changed = false) }
+    fun clearAcpJson(): SyncResult? {
+        val jar = if (LegacyAgentsSetting.enabled) bridgeJar() else null
+        return syncWith {
+            // Null when the option is off or the bridge jar is missing: the plugin's entries are removed instead.
+            val legacy: List<AcpAgentEntry>? = jar?.let { bridge ->
+                val config = ProfileStore(paths).load(CcAgentsSeatsForAirBundle.message("profile.default.name"))
+                AcpJsonSync.legacyEntries(
+                    config,
+                    CcAgentsSeatsForAirPaths.toPortable(javaExecutable()),
+                    CcAgentsSeatsForAirPaths.toPortable(bridge),
+                    localeTag(),
+                )
+            }
+            AcpJsonSync(paths).syncForCatalogMode(legacy)
+        }
+    }
 
     /**
      * Loads profiles (creating the default one with the localized name), builds the agent entries

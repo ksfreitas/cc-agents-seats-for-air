@@ -5,6 +5,7 @@ import br.com.ksfreitas.ccagentsseatsforair.bridge.BridgeLog
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeLaunch
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeRunner
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeRunnerFactory
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptIndex
 import br.com.ksfreitas.ccagentsseatsforair.bridge.i18n.BridgeMessages
 import br.com.ksfreitas.ccagentsseatsforair.bridge.session.BridgeEnvironment
 import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
@@ -24,6 +25,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -422,6 +424,158 @@ class AcpAgentFlowTest {
         assertEquals("Claude Code", authStatus.str("detail"))
     }
 
+    @Test
+    fun `legacy initialize advertises the session delete capability`() {
+        val h = harness(legacy = true)
+
+        val result = resultOf(h.call("initialize", buildJsonObject { put("protocolVersion", 1) }))
+
+        val sessionCapabilities = result.getValue("agentCapabilities").jsonObject
+            .getValue("sessionCapabilities").jsonObject
+        assertTrue(sessionCapabilities.containsKey("delete"), "no delete capability in $sessionCapabilities")
+        assertTrue(sessionCapabilities.containsKey("list"), "no list capability in $sessionCapabilities")
+    }
+
+    @Test
+    fun `legacy session list answers no sessions even when a transcript is saved for the cwd`() {
+        saveTranscript(UUID.randomUUID().toString())
+        val h = harness(legacy = true)
+
+        val result = resultOf(h.call("session/list", buildJsonObject { put("cwd", cwd.toString()) }))
+
+        assertTrue(result.getValue("sessions").jsonArray.isEmpty(), "sessions not empty in $result")
+        assertFalse(result.containsKey("nextCursor"))
+    }
+
+    @Test
+    fun `legacy session delete answers an empty object and keeps the transcript on disk`() {
+        val sessionId = UUID.randomUUID().toString()
+        val transcript = saveTranscript(sessionId)
+        val h = harness(legacy = true)
+        // Positive control: the transcript is on disk and a non-legacy agent on the same home lists it,
+        // so the file check below cannot pass only because the file was never there.
+        assertTrue(Files.exists(transcript), "no transcript at $transcript")
+        val normal = harness(legacy = false)
+        val listed = resultOf(normal.call("session/list", buildJsonObject { put("cwd", cwd.toString()) }))
+            .getValue("sessions").jsonArray.map { it.jsonObject.str("sessionId") }
+        assertTrue(sessionId in listed, "non-legacy session/list does not list $sessionId: $listed")
+        // The chat was moved to another account, so session-accounts.json holds an entry for it.
+        val (accountsFile, seededEntry) = seedSessionAccount(sessionId)
+
+        val reply = h.call("session/delete", buildJsonObject { put("sessionId", sessionId) })
+
+        assertEquals(JsonObject(emptyMap()), reply["result"])
+        assertTrue(Files.exists(transcript), "legacy delete removed $transcript")
+        val storedEntry = Json.parseToJsonElement(Files.readString(accountsFile)).jsonObject
+            .getValue("sessions").jsonObject[sessionId]
+        assertEquals(seededEntry, storedEntry, "legacy delete changed the session-accounts entry of $sessionId")
+    }
+
+    @Test
+    fun `legacy session new answers invalid request with the english read-only message`() {
+        val h = harness(legacy = true)
+
+        val reply = h.call("session/new", newSessionParams())
+
+        assertEquals(AcpErrorCodes.INVALID_REQUEST, errorCodeOf(reply))
+        assertEquals(LEGACY_READ_ONLY_EN, errorMessageOf(reply))
+    }
+
+    @Test
+    fun `legacy session new answers the read-only message in pt-BR when the locale is pt-BR`() {
+        val h = harness(locale = "pt-BR", legacy = true)
+
+        val reply = h.call("session/new", newSessionParams())
+
+        assertEquals(AcpErrorCodes.INVALID_REQUEST, errorCodeOf(reply))
+        val message = errorMessageOf(reply)
+        assertTrue(message.startsWith(LEGACY_READ_ONLY_PT_BR_PREFIX), "unexpected message: $message")
+    }
+
+    @Test
+    fun `legacy session load answers invalid request with the read-only message`() {
+        val h = harness(legacy = true)
+
+        val reply = h.call("session/load", loadParams(UUID.randomUUID().toString()))
+
+        assertEquals(AcpErrorCodes.INVALID_REQUEST, errorCodeOf(reply))
+        assertEquals(LEGACY_READ_ONLY_EN, errorMessageOf(reply))
+    }
+
+    @Test
+    fun `legacy session resume answers invalid request with the read-only message`() {
+        val h = harness(legacy = true)
+
+        val reply = h.call("session/resume", loadParams(UUID.randomUUID().toString()))
+
+        assertEquals(AcpErrorCodes.INVALID_REQUEST, errorCodeOf(reply))
+        assertEquals(LEGACY_READ_ONLY_EN, errorMessageOf(reply))
+    }
+
+    @Test
+    fun `legacy session prompt answers invalid request and starts no claude process`() {
+        val h = harness(legacy = true)
+
+        val reply = h.call(
+            "session/prompt",
+            buildJsonObject {
+                put("sessionId", UUID.randomUUID().toString())
+                putJsonArray("prompt") {}
+            },
+        )
+
+        assertEquals(AcpErrorCodes.INVALID_REQUEST, errorCodeOf(reply))
+        assertEquals(LEGACY_READ_ONLY_EN, errorMessageOf(reply))
+        assertEquals(0, factory.created.get(), "the legacy agent started a claude process")
+    }
+
+    @Test
+    fun `legacy authenticate answers an empty object`() {
+        val h = harness(legacy = true)
+
+        val reply = h.call("authenticate", buildJsonObject {})
+
+        assertEquals(JsonObject(emptyMap()), reply["result"])
+    }
+
+    @Test
+    fun `legacy session cancel notification is ignored and the agent keeps answering`() {
+        val h = harness(legacy = true)
+
+        h.notify("session/cancel", buildJsonObject { put("sessionId", UNKNOWN_SESSION) })
+        val result = resultOf(h.call("session/list", buildJsonObject { put("cwd", cwd.toString()) }))
+
+        assertTrue(result.getValue("sessions").jsonArray.isEmpty(), "sessions not empty in $result")
+        assertFalse(result.containsKey("nextCursor"))
+    }
+
+    @Test
+    fun `legacy session set_mode answers method not found`() {
+        val h = harness(legacy = true)
+
+        val reply = h.call("session/set_mode", modeParams(UNKNOWN_SESSION, "plan"))
+
+        assertEquals(AcpErrorCodes.METHOD_NOT_FOUND, errorCodeOf(reply))
+    }
+
+    @Test
+    fun `legacy session list without cwd answers invalid params`() {
+        val h = harness(legacy = true)
+
+        val reply = h.call("session/list", buildJsonObject {})
+
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, errorCodeOf(reply))
+    }
+
+    @Test
+    fun `legacy session delete without sessionId answers invalid params`() {
+        val h = harness(legacy = true)
+
+        val reply = h.call("session/delete", buildJsonObject {})
+
+        assertEquals(AcpErrorCodes.INVALID_PARAMS, errorCodeOf(reply))
+    }
+
     private fun configParams(sessionId: String, configId: String, value: String): JsonObject = buildJsonObject {
         put("sessionId", sessionId)
         put("configId", configId)
@@ -434,7 +588,42 @@ class AcpAgentFlowTest {
         putJsonArray("mcpServers") {}
     }
 
-    private fun harness(): Harness = Harness().also { harnesses += it }
+    private fun harness(locale: String = "en", legacy: Boolean = false): Harness =
+        Harness(locale, legacy).also { harnesses += it }
+
+    /**
+     * Writes `<sessionId>.jsonl` in the project folder of the test cwd under the default profile's claude folder,
+     * where claude keeps the transcripts of that cwd, and returns the file.
+     */
+    private fun saveTranscript(sessionId: String): Path {
+        val projectDir = CcAgentsSeatsForAirPaths(userHome = tmp).profileConfigDir(Profile.DEFAULT_ID)
+            .resolve("projects")
+            .resolve(TranscriptIndex.encodeCwd(cwd))
+        Files.createDirectories(projectDir)
+        return Files.writeString(projectDir.resolve("$sessionId.jsonl"), TRANSCRIPT_LINE + "\n")
+    }
+
+    /**
+     * Writes session-accounts.json with one entry for [sessionId]: the chat moved from the default account to another
+     * one. Returns the file and the entry as written, so the test can compare the stored entry later.
+     */
+    private fun seedSessionAccount(sessionId: String): Pair<Path, JsonObject> {
+        val work = ProfileStore(CcAgentsSeatsForAirPaths(userHome = tmp)).add("Work")
+        val entry = buildJsonObject {
+            put("origin", Profile.DEFAULT_ID)
+            put("account", work.id)
+            putJsonArray("copies") {}
+            put("updatedAt", "2026-01-01T00:00:00Z")
+        }
+        val root = buildJsonObject {
+            put("version", 1)
+            put("sessions", buildJsonObject { put(sessionId, entry) })
+        }
+        val file = CcAgentsSeatsForAirPaths(userHome = tmp).sessionAccountsFile
+        Files.createDirectories(file.parent)
+        Files.writeString(file, Json.encodeToString(JsonElement.serializer(), root))
+        return file to entry
+    }
 
     private fun newSessionParams(): JsonObject = buildJsonObject {
         put("cwd", cwd.toString())
@@ -479,14 +668,14 @@ class AcpAgentFlowTest {
     }
 
     /** AcpAgent wired to a real AcpConnection over piped streams, with a fake claude. */
-    private inner class Harness {
+    private inner class Harness(locale: String, legacy: Boolean) {
         private val pipeOut = PipedOutputStream()
         private val input = PipedInputStream(pipeOut)
         private val output = LineCollector()
         private val connection = AcpConnection(input, output)
         private val agent = AcpAgent(
             connection = connection,
-            args = BridgeArgs("default", "en", tmp),
+            args = BridgeArgs("default", locale, tmp, legacy = legacy),
             log = BridgeLog(tmp.resolve("logs").resolve("bridge-test.log")),
             paths = CcAgentsSeatsForAirPaths(userHome = tmp),
             runnerFactory = factory,
@@ -581,6 +770,9 @@ class AcpAgentFlowTest {
     private class FakeFactory : ClaudeRunnerFactory {
         val written = CopyOnWriteArrayList<String>()
 
+        /** Number of runners handed out, one for each claude process the agent starts. */
+        val created = AtomicInteger(0)
+
         /** Released once for every user line written to any fake process. */
         val writeSignal = Semaphore(0)
 
@@ -593,7 +785,10 @@ class AcpAgentFlowTest {
 
         fun nextTurn(): List<String>? = turns.poll()
 
-        override fun create(launch: ClaudeLaunch): ClaudeRunner = FakeRunner(this)
+        override fun create(launch: ClaudeLaunch): ClaudeRunner {
+            created.incrementAndGet()
+            return FakeRunner(this)
+        }
     }
 
     /** A claude stand-in. Its scripted stdout is replayed on a separate thread. */
@@ -656,6 +851,15 @@ class AcpAgentFlowTest {
         const val RESULT_SUCCESS = """{"type":"result","subtype":"success","is_error":false}"""
         const val RESULT_WITH_USAGE =
             """{"type":"result","subtype":"success","is_error":false,"usage":{"input_tokens":12,"output_tokens":5}}"""
+        const val TRANSCRIPT_LINE = """{"type":"user","message":{"role":"user","content":"hi"}}"""
+
+        /** The read-only message of a legacy agent in English, as the bundle must say it. */
+        const val LEGACY_READ_ONLY_EN =
+            "This agent only keeps the chats made before catalog mode, so you can delete them from Air's list. " +
+                "To continue a chat or start a new one, use the agent with the same name that has the plugin icon."
+
+        /** Start of the read-only message of a legacy agent in pt-BR. */
+        const val LEGACY_READ_ONLY_PT_BR_PREFIX = "Este agente só mantém as conversas criadas antes do modo catálogo"
 
         fun textDelta(text: String): String =
             """{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"$text"}}}"""
@@ -666,6 +870,9 @@ private fun resultOf(reply: JsonObject): JsonObject = reply.getValue("result").j
 
 private fun errorCodeOf(reply: JsonObject): Int =
     reply.getValue("error").jsonObject.getValue("code").jsonPrimitive.content.toInt()
+
+private fun errorMessageOf(reply: JsonObject): String =
+    reply.getValue("error").jsonObject.getValue("message").jsonPrimitive.content
 
 /** The string value of [key], or null when it is missing or not a JSON primitive. */
 private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull

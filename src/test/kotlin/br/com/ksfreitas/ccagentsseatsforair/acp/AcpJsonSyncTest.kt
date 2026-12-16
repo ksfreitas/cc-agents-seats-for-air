@@ -422,4 +422,137 @@ class AcpJsonSyncTest {
         assertEquals(listOf("Other Agent", ksfreitas, pessoal), servers.keys.toList())
         assertEquals("other", servers.obj("Other Agent")!!.string("command"))
     }
+
+    @Test
+    fun legacyEntriesKeepTheKeysOfDesiredEntriesAndAddTheLegacyFlag() {
+        val profiles = config(pessoalProfile, ksfreitasProfile)
+        val desired = AcpJsonSync.desiredEntries(profiles, javaPath, bridgeJar, "pt-BR")
+
+        val legacy = AcpJsonSync.legacyEntries(profiles, javaPath, bridgeJar, "pt-BR")
+
+        assertEquals(desired.map { it.key }, legacy.map { it.key })
+        listOf(pessoalProfile, ksfreitasProfile).zip(legacy).forEach { (profile, entry) ->
+            assertEquals(AcpJsonSync.bridgeArgs(profile.id, bridgeJar, "pt-BR", legacy = true), entry.args)
+            assertEquals(javaPath, entry.command)
+            assertEquals("--legacy", entry.args.last())
+            assertFalse(entry.useIdeMcp)
+            assertEquals(false, entry.toJson().bool("use_idea_mcp"))
+        }
+    }
+
+    @Test
+    fun syncOfLegacyEntriesThenEmptyRemovesThemAndKeepsForeignServers() {
+        Files.createDirectories(paths.acpJsonFile.parent)
+        Files.writeString(
+            paths.acpJsonFile,
+            """
+            {
+              "agent_servers": {
+                "Other Agent": {"command": "other", "args": []}
+              }
+            }
+            """.trimIndent(),
+        )
+        val sync = AcpJsonSync(paths)
+        sync.sync(AcpJsonSync.legacyEntries(config(pessoalProfile, ksfreitasProfile), javaPath, bridgeJar, "pt-BR"))
+
+        sync.sync(emptyList())
+
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(setOf("Other Agent"), servers.keys)
+        assertEquals("other", servers.obj("Other Agent")!!.string("command"))
+        assertEquals(emptyList<String>(), stateKeys())
+    }
+
+    @Test
+    fun syncOfLegacyEntriesThenDesiredReplacesArgsInPlace() {
+        val sync = AcpJsonSync(paths)
+        sync.sync(AcpJsonSync.legacyEntries(config(pessoalProfile, ksfreitasProfile), javaPath, bridgeJar, "pt-BR"))
+
+        sync.sync(sampleEntries())
+
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(listOf(pessoal, ksfreitas), servers.keys.toList())
+        assertEquals(listOf(pessoal, ksfreitas), stateKeys())
+        sampleEntries().forEach { entry ->
+            val args = servers.obj(entry.key)!!.arr("args")!!.map { (it as JsonPrimitive).content }
+            assertEquals(entry.args, args)
+            assertFalse(args.contains("--legacy"))
+        }
+    }
+
+    @Test
+    fun syncOfLegacyEntriesTwiceReportsNoChangeTheSecondTime() {
+        val sync = AcpJsonSync(paths)
+        val legacy = AcpJsonSync.legacyEntries(config(pessoalProfile, ksfreitasProfile), javaPath, bridgeJar, "pt-BR")
+        sync.sync(legacy)
+        val before = Files.readAllBytes(paths.acpJsonFile)
+
+        val second = sync.sync(legacy)
+
+        assertFalse(second.changed)
+        assertArrayEquals(before, Files.readAllBytes(paths.acpJsonFile))
+    }
+
+    @Test
+    fun syncForCatalogModeWithLegacyEntriesReportsChangeOnceThenNoChange() {
+        val legacy = AcpJsonSync.legacyEntries(config(pessoalProfile, ksfreitasProfile), javaPath, bridgeJar, "pt-BR")
+        val sync = AcpJsonSync(paths)
+
+        val first = sync.syncForCatalogMode(legacy)
+        val second = sync.syncForCatalogMode(legacy)
+
+        assertTrue(first.changed)
+        assertFalse(second.changed)
+        assertEquals(legacy.map { it.key }, stateKeys())
+    }
+
+    @Test
+    fun syncForCatalogModeWithNullRemovesPluginEntriesKeepsForeignAndReportsNoChange() {
+        Files.createDirectories(paths.acpJsonFile.parent)
+        Files.writeString(
+            paths.acpJsonFile,
+            """
+            {
+              "agent_servers": {
+                "Other Agent": {"command": "other", "args": []}
+              }
+            }
+            """.trimIndent(),
+        )
+        val sync = AcpJsonSync(paths)
+        sync.syncForCatalogMode(AcpJsonSync.legacyEntries(config(pessoalProfile, ksfreitasProfile), javaPath, bridgeJar, "pt-BR"))
+
+        val result = sync.syncForCatalogMode(null)
+
+        assertFalse(result.changed)
+        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
+        assertEquals(setOf("Other Agent"), servers.keys)
+        assertEquals("other", servers.obj("Other Agent")!!.string("command"))
+        assertEquals(emptyList<String>(), stateKeys())
+    }
+
+    @Test
+    fun syncForCatalogModeWithNullOnAFileWithoutPluginKeysChangesNothing() {
+        Files.createDirectories(paths.acpJsonFile.parent)
+        val original = """{"agent_servers": {"Other Agent": {"command": "other", "args": []}}}"""
+        Files.writeString(paths.acpJsonFile, original)
+
+        val result = AcpJsonSync(paths).syncForCatalogMode(null)
+
+        assertFalse(result.changed)
+        assertEquals(original, Files.readString(paths.acpJsonFile))
+        assertFalse(Files.exists(backup()))
+    }
+
+    @Test
+    fun bridgeArgsWithoutLegacyIsUnchanged() {
+        val args = AcpJsonSync.bridgeArgs("default", bridgeJar, "pt-BR")
+
+        assertFalse(args.contains("--legacy"))
+        assertEquals(
+            listOf("-Dfile.encoding=UTF-8", "-jar", bridgeJar, "--profile", "default", "--locale", "pt-BR"),
+            args,
+        )
+    }
 }

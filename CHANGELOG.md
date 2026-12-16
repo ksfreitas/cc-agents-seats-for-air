@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Chats made before catalog mode showed twice in Air's chat list, once with no icon, and that row could not be deleted. Each account now keeps a legacy agent in `acp.json` with its old name, so Air can delete those rows; deleting one removes only the row, and the conversation stays under the account's agent with the icon. The Settings option **Keep the agents of chats made before catalog mode** turns them off.
+- A catalog path synced from another operating system (Settings Sync copies the Air registry path key between machines) is now recognized as the plugin's own, so the catalog mode no longer falls back to `acp.json` because of it and the stale value is reset.
+- The catalog status line in Settings now wraps instead of widening the page and showing a horizontal scrollbar.
+
 ## [0.1.25] - 2026-12-16
 
 ### Added

@@ -24,7 +24,7 @@ fun main(argv: Array<String>) {
     }
     log.info(
         "bridge ${BridgeVersion.version} starting, profile=${parsed.profile}, " +
-            "locale=${parsed.locale}, java=${System.getProperty("java.version")}",
+            "locale=${parsed.locale}, legacy=${parsed.legacy}, java=${System.getProperty("java.version")}",
     )
 
     val connection = AcpConnection(System.`in`, System.out, log = { log.info(it) })

@@ -7,17 +7,18 @@ Interfaces that Air, the IDE or other modules may depend on. Implementation deta
 ### Bridge command line
 
 ```
-java -Dfile.encoding=UTF-8 -jar cc-agents-seats-for-air-bridge.jar --profile <account id> [--locale <BCP 47 tag>] [--home <path>]
+java -Dfile.encoding=UTF-8 -jar cc-agents-seats-for-air-bridge.jar --profile <account id> [--locale <BCP 47 tag>] [--home <path>] [--legacy]
 ```
 
 - `--profile` is required. `--locale` defaults to `en`. `--home` is for tests and defaults to `~/.cc-agents-seats-for-air`.
+- `--legacy` is optional. The plugin adds it as the last argument of the one entry per account that it writes while catalog mode is on and the Settings option **Keep the agents of chats made before catalog mode** is on. It starts the bridge in legacy mode, described under Requests handled.
 - stdout carries only ACP. Logs go to `<home>/logs/` and stderr.
 
 ### Entry in `~/.jetbrains/acp.json`
 
 - Key: `Claude Code · <account name>`. Fields owned by the plugin: `command` (the java of the IDE runtime), `args` (the command line above) and `use_idea_mcp` (from `profiles.json` `useIdeMcp`).
 - The plugin changes only the keys listed in `state.json` `acpKeys`, keeps every other key and field, writes atomically and keeps an `acp.json.bak` backup.
-- While the catalog mode is Active, the plugin removes its own entries from this file, because Air reads those accounts from the local catalog instead. The entries are written again when the mode falls back or is switched off in Settings. Third-party keys are kept.
+- While the catalog mode is Active, the plugin removes its own entries from this file, or replaces them with legacy entries (`--legacy`) while the Settings option **Keep the agents of chats made before catalog mode** is on, because Air reads those accounts from the local catalog instead. The entries are written again when the mode falls back or is switched off in Settings. Third-party keys are kept.
 
 ### Files in the data folder (`~/.cc-agents-seats-for-air/`)
 
@@ -33,6 +34,7 @@ java -Dfile.encoding=UTF-8 -jar cc-agents-seats-for-air-bridge.jar --profile <ac
 - The protocol version in the `initialize` answer is always `1`.
 - Capabilities: `loadSession` is true; prompts accept text and embedded context (no image or audio); MCP servers over `http` and `sse`; `sessionCapabilities` has `list` and `delete`. `resume` is not advertised, so Air reopens chats with `session/load`, which replays the saved conversation.
 - Requests handled: `initialize`, `session/new`, `session/list`, `session/load`, `session/resume`, `session/delete`, `session/prompt`, `session/set_mode`, `session/set_model`, `session/set_config_option` and `_session/async_task/stop`. The notification `session/cancel` is also handled.
+- Legacy mode (`--legacy`) handles only `initialize` (same capabilities), `authenticate`, `session/list` (always an empty list) and `session/delete` (which keeps the transcript), and ignores `session/cancel`. `session/new`, `session/load`, `session/resume` and `session/prompt` are refused with `-32600` and a localized message that points to the agent with the plugin icon.
 - Sent to Air: `session/update` (message and thought chunks, `tool_call`, `tool_call_update`, `plan`, `current_mode_update`, `config_option_update`), `session/request_permission` and `_auth/status_update`.
 - Permission options: `allow_once`, `allow_always` and `reject_once`. Any other answer, a cancel or an error denies.
 - Modes: `default`, `acceptEdits`, `auto`, `dontAsk`, `plan` and `bypassPermissions`.

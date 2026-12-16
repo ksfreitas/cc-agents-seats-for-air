@@ -140,7 +140,7 @@ To switch the mode off, open **Settings > AI > Air > CC Agents Seats for Air** a
 
 If the IDE closed unexpectedly (for example, it crashed or was killed), the key can keep pointing at the plugin's catalog file. The plugin gives the key back when the IDE closes normally. To clean the key by hand, open **Help > Find Action**, search for **Registry**, find `air.acp.registry.path` and reset it to its default value.
 
-Chats started before catalog mode stay reachable through the plugin's session list (the bridge's `session/list`). Air may not reopen them from its own list on its own, because the agents have new ids.
+Chats started before catalog mode appear twice in Air's chat list, once with no icon and once with the plugin's icon. While catalog mode is on, the plugin keeps one legacy agent per account in `~/.jetbrains/acp.json`, with the name it had before (**Claude Code · <account>**), so Air can delete the old rows; the Settings option **Keep the agents of chats made before catalog mode** controls these agents and is on by default. Deleting a row with no icon removes only that row, and the conversation stays under the account's agent with the icon; the legacy agent lists no chats, and starting or opening a chat with it only shows a message that points to the agent with the icon. When the list is clean, turn the option off and restart the IDE, because Air sees changes to `acp.json` only after an IDE restart.
 
 JetBrains does not document `air.acp.registry.path`. It may change or disappear in an Air update; then the plugin falls back to `acp.json` and tells you.
 
@@ -168,6 +168,7 @@ JetBrains does not document `air.acp.registry.path`. It may change or disappear 
 
 - In the fallback to `~/.jetbrains/acp.json`, which is used when catalog mode is off or cannot start, agents show Air's generic icon in the Air agent picker, and they have no card on Air's Agents page. Air exposes no public API for either. A supported fix needs JetBrains to add an icon field to `~/.jetbrains/acp.json` or a public API. In catalog mode, each account is an agent in Air's Agents screen with the plugin's own icon (see [Catalog mode](#catalog-mode)).
 - Chats created before this version may keep an old second row in Air's chat list, from JetBrains Air's built-in Claude Code integration. The row stays until it is deleted. After the chat has been opened in the plugin, deleting that row removes only the old copy in `~/.claude`.
+- While the option **Keep the agents of chats made before catalog mode** is on, Air's agent picker shows a second **Claude Code · <account>** without an icon. It is used only for the old chat rows.
 
 ## Privacy and security
 
@@ -356,7 +357,7 @@ Para desligar o modo, abra **Configurações > AI > Air > CC Agents Seats for Ai
 
 Se a IDE fechou de forma inesperada (por exemplo, travou ou foi encerrada à força), a chave pode continuar apontando para o arquivo de catálogo do plugin. O plugin devolve a chave quando a IDE fecha normalmente. Para limpar a chave à mão, abra **Ajuda > Find Action**, pesquise **Registry**, encontre `air.acp.registry.path` e volte a chave ao valor padrão.
 
-Os chats iniciados antes do modo catálogo continuam acessíveis pela lista de sessões do plugin (o `session/list` da bridge). O Air pode não reabrir sozinho um chat antigo pela lista dele, porque os agentes têm ids novos.
+Os chats iniciados antes do modo catálogo aparecem duas vezes na lista de chats do Air, uma delas sem ícone e outra com o ícone do plugin. Com o modo catálogo ligado, o plugin mantém um agente legado por conta em `~/.jetbrains/acp.json`, com o nome que tinha antes (**Claude Code · <conta>**), para que o Air possa apagar as linhas antigas; a opção **Manter os agentes das conversas criadas antes do modo catálogo**, nas configurações, controla esses agentes e vem ligada por padrão. Apagar uma linha sem ícone remove só essa linha, e a conversa continua no agente da conta que tem o ícone; o agente legado não lista chats, e iniciar ou abrir um chat com ele só mostra uma mensagem que aponta para o agente com o ícone. Quando a lista estiver limpa, desligue a opção e reinicie a IDE, porque o Air só percebe mudanças no `acp.json` depois de reiniciar a IDE.
 
 A JetBrains não documenta o `air.acp.registry.path`. Ele pode mudar ou sumir numa atualização do Air; nesse caso o plugin volta ao `acp.json` e avisa você.
 
@@ -384,6 +385,7 @@ A JetBrains não documenta o `air.acp.registry.path`. Ele pode mudar ou sumir nu
 
 - Na reserva em `~/.jetbrains/acp.json`, usada quando o modo catálogo está desligado ou não consegue iniciar, os agentes mostram o ícone genérico do Air no seletor de agentes, e não têm cartão na página Agents do Air. O Air não oferece API pública para nenhum dos dois. Uma solução oficial exigiria que a JetBrains adicionasse um campo de ícone ao `~/.jetbrains/acp.json` ou uma API pública. No modo catálogo, cada conta é um agente na tela Agents do Air, com o ícone próprio do plugin (veja [Modo catálogo](#modo-catálogo)).
 - Chats criados antes desta versão podem manter uma segunda linha antiga na lista de chats do Air, vinda da integração própria do Claude Code no JetBrains Air. Essa linha fica até ser apagada. Depois que o chat for aberto no plugin, apagar essa linha remove só a cópia antiga em `~/.claude`.
+- Enquanto a opção **Manter os agentes das conversas criadas antes do modo catálogo** estiver ligada, o seletor de agentes do Air mostra um segundo **Claude Code · <conta>** sem ícone. Ele é usado só para as linhas antigas de chats.
 
 ## Privacidade e segurança
 

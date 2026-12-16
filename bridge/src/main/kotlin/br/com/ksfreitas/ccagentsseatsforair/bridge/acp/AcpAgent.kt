@@ -28,7 +28,8 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * ACP agent side of the bridge. Answers initialize and authenticate, and routes session/new, session/list,
  * session/load, session/resume, session/delete, session/prompt, session/cancel, session/set_mode,
- * session/set_model and session/set_config_option to a [SessionManager].
+ * session/set_model and session/set_config_option to a [SessionManager]. With [BridgeArgs.legacy] it answers only
+ * initialize, authenticate, an empty session/list and a session/delete that keeps the transcript.
  */
 class AcpAgent(
     private val connection: AcpConnection,
@@ -75,6 +76,10 @@ class AcpAgent(
 
     /** Registers the ACP handlers on the connection. */
     fun register() {
+        if (args.legacy) {
+            registerLegacy()
+            return
+        }
         connection.onRequest("initialize") { params -> initialize(params) }
         connection.onRequest("authenticate") { buildJsonObject {} }
         connection.onRequest("session/new") { params -> newSessionRequest(params) }
@@ -88,6 +93,32 @@ class AcpAgent(
         connection.onRequest("session/set_config_option") { params -> setConfigOptionRequest(params) }
         connection.onRequest("_session/async_task/stop") { params -> stopAsyncTaskRequest(params) }
         connection.onNotification("session/cancel") { params -> cancelNotification(params) }
+    }
+
+    /**
+     * Handlers of the legacy agent: the acp.json agent that keeps the chat rows Air saved before catalog mode, so
+     * Air can delete them. It lists nothing, so it adds no row; session/delete drops only Air's row and keeps the
+     * transcript, which the account's catalog agent still lists; opening or starting a chat is refused.
+     */
+    private fun registerLegacy() {
+        connection.onRequest("initialize") { params -> initialize(params) }
+        connection.onRequest("authenticate") { buildJsonObject {} }
+        connection.onRequest("session/list") { params ->
+            cwdParam(params)
+            log.info("session/list legacy count=0")
+            buildJsonObject { putJsonArray("sessions") {} }
+        }
+        connection.onRequest("session/delete") { params ->
+            val sessionId = sessionIdParam(params)
+            log.info("session/delete legacy sessionId=$sessionId transcript kept")
+            buildJsonObject {}
+        }
+        for (method in listOf("session/new", "session/load", "session/resume", "session/prompt")) {
+            connection.onRequest(method) {
+                throw AcpError(AcpErrorCodes.INVALID_REQUEST, messages.get("legacy.agent.readOnly"))
+            }
+        }
+        connection.onNotification("session/cancel") { }
     }
 
     /** Stops every session; called when the ACP input closes or the JVM exits. Idempotent. */

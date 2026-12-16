@@ -5,7 +5,9 @@ import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
 import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
 import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogSetting
 import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogTexts
+import br.com.ksfreitas.ccagentsseatsforair.catalog.LegacyAgentsSetting
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
+import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
 import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
@@ -37,9 +39,11 @@ import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.dsl.builder.Align
 import com.intellij.ui.dsl.builder.AlignX
+import com.intellij.ui.dsl.builder.Cell
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
+import com.intellij.ui.dsl.builder.selected
 import com.intellij.ui.table.JBTable
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.ui.ColumnInfo
@@ -120,6 +124,9 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
      */
     private var savedCatalogMode = true
 
+    /** The legacy agents option as read on reset; apply compares the value it wrote with this one. */
+    private var savedLegacyAgents = true
+
     /**
      * Counts the reloads. A reload, or a status check queued by an older reload, that finds a newer
      * one started is dropped.
@@ -182,6 +189,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.refresh"), AllIcons.Actions.Refresh) { reload(bindValues = false) })
             .addExtraAction(extraAction(CcAgentsSeatsForAirBundle.message("settings.action.repair"), AllIcons.Actions.Checked) { repairSharing() })
 
+        lateinit var catalogBox: Cell<JBCheckBox>
         dialogPanel = panel {
             group(CcAgentsSeatsForAirBundle.message("settings.profiles.title")) {
                 row { cell(decorator.createPanel()).align(Align.FILL) }.resizableRow()
@@ -200,9 +208,15 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                     .bindSelected({ useIdeMcpValue }, { useIdeMcpValue = it })
             }
             row {
-                checkBox(CatalogTexts.mode())
+                catalogBox = checkBox(CatalogTexts.mode())
                     .comment(CatalogTexts.modeComment())
                     .bindSelected({ CatalogSetting.enabled }, { CatalogSetting.enabled = it })
+            }
+            row {
+                checkBox(CcAgentsSeatsForAirBundle.message("settings.legacyAgents"))
+                    .comment(CcAgentsSeatsForAirBundle.message("settings.legacyAgents.comment"))
+                    .bindSelected({ LegacyAgentsSetting.enabled }, { LegacyAgentsSetting.enabled = it })
+                    .enabledIf(catalogBox.selected)
             }
             row {
                 cell(catalogStatus)
@@ -218,6 +232,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     override fun reset() {
         super.reset()
         savedCatalogMode = CatalogSetting.enabled
+        savedLegacyAgents = LegacyAgentsSetting.enabled
         updateCatalogStatus()
         reload(bindValues = true)
     }
@@ -241,7 +256,10 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
      */
     override fun apply() {
         super.apply()
+        // Read before applyCatalogMode moves savedCatalogMode: a catalog mode change already rewrites acp.json.
+        val catalogModeChanged = CatalogSetting.enabled != savedCatalogMode
         applyCatalogMode()
+        applyLegacyAgents(catalogModeChanged)
         val path = claudePathText.trim()
         val mcp = useIdeMcpValue
         val pathChanged = path != savedClaudePath
@@ -464,6 +482,22 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         }
         updateCatalogStatus()
         scheduleCatalogStatusUpdates()
+    }
+
+    /**
+     * Rewrites acp.json when the legacy agents option changed in this apply and the catalog mode stayed on; when
+     * [catalogModeChanged], the catalog start or stop already rewrites acp.json with the new option. Runs on a
+     * pooled thread; Air sees the change after a restart, so the restart notice is shown when acp.json changed.
+     */
+    private fun applyLegacyAgents(catalogModeChanged: Boolean) {
+        val enabledNow = LegacyAgentsSetting.enabled
+        val previous = savedLegacyAgents
+        savedLegacyAgents = enabledNow
+        if (!LegacyAgentsSetting.shouldResync(enabledNow, previous, catalogModeChanged, CatalogSetting.enabled)) return
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val result = CcAgentsSeatsForAirEnvironment.syncAgents()
+            if (result?.changed == true) CcAgentsSeatsForAirNotifier.agentsUpdated(null)
+        }
     }
 
     /**

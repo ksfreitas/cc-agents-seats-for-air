@@ -2,23 +2,35 @@ package br.com.ksfreitas.ccagentsseatsforair.bridge
 
 import java.nio.file.Path
 
-/** Parsed command line of the bridge. */
-data class BridgeArgs(val profile: String, val locale: String, val home: Path?) {
+/**
+ * Parsed command line of the bridge.
+ *
+ * @param legacy true when the bridge serves only the chats Air kept from before catalog mode (it lists nothing,
+ * deletes no transcript and refuses new or reopened chats).
+ */
+data class BridgeArgs(val profile: String, val locale: String, val home: Path?, val legacy: Boolean = false) {
     companion object {
         private val KNOWN_FLAGS = setOf("--profile", "--locale", "--home")
+        private const val LEGACY_FLAG = "--legacy"
 
         /**
          * Parses --profile <id> (required, the id of the fixed account profile), --locale <BCP47> (default "en"),
-         * --home <path> (optional).
+         * --home <path> (optional), --legacy (no value, optional; see [BridgeArgs.legacy]).
          * Unknown flags or missing values throw [IllegalArgumentException] with an English message.
          */
         fun parse(args: Array<String>): BridgeArgs {
             var profile: String? = null
             var locale = "en"
             var home: Path? = null
+            var legacy = false
             var index = 0
             while (index < args.size) {
                 val flag = args[index]
+                if (flag == LEGACY_FLAG) {
+                    legacy = true
+                    index += 1
+                    continue
+                }
                 if (flag !in KNOWN_FLAGS) {
                     throw IllegalArgumentException("Unknown argument: $flag")
                 }
@@ -35,7 +47,7 @@ data class BridgeArgs(val profile: String, val locale: String, val home: Path?) 
             }
             val resolvedProfile = profile
                 ?: throw IllegalArgumentException("Missing required argument --profile <id>")
-            return BridgeArgs(resolvedProfile, locale, home)
+            return BridgeArgs(resolvedProfile, locale, home, legacy)
         }
     }
 }
