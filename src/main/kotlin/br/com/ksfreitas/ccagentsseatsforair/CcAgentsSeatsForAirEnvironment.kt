@@ -8,9 +8,8 @@ import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
 import br.com.ksfreitas.ccagentsseatsforair.shared.CorruptJsonException
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
 import com.intellij.DynamicBundle
-import com.intellij.ide.plugins.PluginManagerCore
+import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.diagnostic.logger
-import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.util.SystemInfo
 import java.io.IOException
 import java.nio.file.Files
@@ -20,9 +19,6 @@ import java.nio.file.Path
 object CcAgentsSeatsForAirEnvironment {
     private val log = logger<CcAgentsSeatsForAirEnvironment>()
 
-    /** Plugin id as declared in plugin.xml. */
-    const val PLUGIN_ID = "br.com.ksfreitas.ccagentsseatsforair"
-
     /** Plugin data locations, derived from the user home directory. */
     val paths: CcAgentsSeatsForAirPaths by lazy { CcAgentsSeatsForAirPaths() }
 
@@ -30,13 +26,31 @@ object CcAgentsSeatsForAirEnvironment {
     fun javaExecutable(): Path =
         Path.of(System.getProperty("java.home"), "bin", if (SystemInfo.isWindows) "java.exe" else "java")
 
-    /** The bridge jar shipped in the plugin folder, or null when it is missing. */
-    fun bridgeJar(): Path? =
-        PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))
-            ?.pluginPath
-            ?.resolve("bridge")
-            ?.resolve("cc-agents-seats-for-air-bridge.jar")
-            ?.takeIf { Files.isRegularFile(it) }
+    /**
+     * The bridge jar shipped in the plugin folder, or null when it is missing. The plugin folder is
+     * derived from the jar that holds this class (the parent of its `lib` folder), because the
+     * plugin-descriptor APIs are internal and must not be used.
+     */
+    fun bridgeJar(): Path? {
+        val jarPath = PathManager.getJarPathForClass(CcAgentsSeatsForAirEnvironment::class.java) ?: return null
+        return pluginDirOf(Path.of(jarPath))?.let(::bridgeJarIn)
+    }
+
+    /**
+     * The plugin folder of a jar that ships in it: the parent of its `lib` folder, or the folder of the
+     * jar itself when it is not inside `lib`. Null when the jar has no parent folder.
+     */
+    fun pluginDirOf(jar: Path): Path? {
+        val lib = jar.parent ?: return null
+        return if (lib.fileName?.toString() == "lib") lib.parent else lib
+    }
+
+    /** The bridge jar inside a plugin folder, or null when that file is not a regular file. */
+    fun bridgeJarIn(pluginDir: Path): Path? =
+        pluginDir
+            .resolve("bridge")
+            .resolve("cc-agents-seats-for-air-bridge.jar")
+            .takeIf { Files.isRegularFile(it) }
 
     /** BCP 47 tag of the IDE language, for example "pt-BR". */
     fun localeTag(): String = DynamicBundle.getLocale().toLanguageTag()

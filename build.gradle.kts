@@ -1,4 +1,7 @@
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
+import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -20,6 +23,8 @@ kotlin {
     jvmToolchain(27)
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_25)
+        // Without this, Kotlin emits bridges to the deprecated default methods of platform interfaces, which the Marketplace verifier reports as our own deprecated overrides.
+        jvmDefault.set(JvmDefaultMode.NO_COMPATIBILITY)
     }
 }
 
@@ -27,6 +32,7 @@ kotlin {
 // pin it on the task.
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     compilerOptions.jvmTarget.set(JvmTarget.JVM_25)
+    compilerOptions.jvmDefault.set(JvmDefaultMode.NO_COMPATIBILITY)
 }
 
 java {
@@ -65,10 +71,18 @@ intellijPlatform {
     }
 
     // Run verifyPlugin in CI or before publishing; it downloads IDEs.
+    // The list mirrors what the Marketplace verifies: the oldest supported release and the latest EAP.
     pluginVerification {
         ides {
-            recommended()
+            create(IntelliJPlatformType.IntellijIdea, "2026.2.6")
+            create(IntelliJPlatformType.IntellijIdea, "263.9005.22")
         }
+        failureLevel = listOf(
+            VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
+            VerifyPluginTask.FailureLevel.INTERNAL_API_USAGES,
+            VerifyPluginTask.FailureLevel.INVALID_PLUGIN,
+            VerifyPluginTask.FailureLevel.MISSING_DEPENDENCIES,
+        )
     }
 }
 
@@ -78,6 +92,24 @@ tasks.prepareSandbox {
     val bridgeDir = pluginName.map { "$it/bridge" }
     from(bridgeJar) {
         into(bridgeDir)
+    }
+}
+
+// A build meant for the Marketplace must compile against platformVersion, never against a local IDE: a local
+// IDE can be newer and make the plugin call methods that older IDEs lack (this broke 0.1.20 on 2026.2.6).
+// The check runs when the task graph is ready, so an up-to-date buildPlugin cannot skip it.
+val releaseBuild = providers.gradleProperty("release").isPresent
+val usesLocalIde = providers.gradleProperty("platformLocalPath")
+    .orElse(providers.environmentVariable("CC_AGENTS_SEATS_FOR_AIR_IDE_PATH"))
+    .isPresent
+val release = releaseBuild
+val localIde = usesLocalIde
+gradle.taskGraph.whenReady {
+    val publishing = allTasks.any { it.name == "buildPlugin" || it.name == "publishPlugin" }
+    if (publishing && release && localIde) {
+        throw GradleException(
+            "-Prelease must build against platformVersion: unset platformLocalPath and CC_AGENTS_SEATS_FOR_AIR_IDE_PATH.",
+        )
     }
 }
 

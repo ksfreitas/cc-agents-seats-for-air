@@ -2,8 +2,6 @@ package br.com.ksfreitas.ccagentsseatsforair.settings
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
-import br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconPatch
-import br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconSetting
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
 import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
@@ -104,9 +102,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     private var savedClaudePath = ""
     private var savedUseIdeMcp = true
 
-    /** Claude icon setting as of the last reset or apply; a change from on to off needs an IDE restart. */
-    private var claudeIconWasOn = false
-
     /**
      * Counts the reloads. A reload, or a status check queued by an older reload, that finds a newer
      * one started is dropped.
@@ -186,12 +181,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                     .comment(CcAgentsSeatsForAirBundle.message("settings.useIdeMcp.comment"))
                     .bindSelected({ useIdeMcpValue }, { useIdeMcpValue = it })
             }
-            row {
-                checkBox(CcAgentsSeatsForAirBundle.message("settings.claudeIcon"))
-                    .bindSelected(ClaudeIconSetting::enabled)
-                    .comment(CcAgentsSeatsForAirBundle.message("settings.claudeIcon.comment"))
-            }
-            onApply { applyClaudeIcon() }
         }
         return dialogPanel
     }
@@ -199,27 +188,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** Reloads the bound values and the accounts; the framework calls this when the page opens. */
     override fun reset() {
         super.reset()
-        claudeIconWasOn = ClaudeIconSetting.enabled
         reload(bindValues = true)
-    }
-
-    /**
-     * Applies the Claude icon when it is on. Turning it off does not remove the patch from the running
-     * IDE, so the user is told to restart. The notice is shown only on the change from on to off.
-     */
-    private fun applyClaudeIcon() {
-        val enabled = ClaudeIconSetting.enabled
-        if (enabled) {
-            ClaudeIconPatch.apply()
-        } else if (claudeIconWasOn) {
-            ApplicationManager.getApplication().invokeLater({
-                Messages.showInfoMessage(
-                    CcAgentsSeatsForAirBundle.message("settings.claudeIcon.restart"),
-                    CcAgentsSeatsForAirBundle.message("settings.displayName"),
-                )
-            }, ModalityState.any())
-        }
-        claudeIconWasOn = enabled
     }
 
     /** Makes the status checks still queued skip their work when the page is closed. */

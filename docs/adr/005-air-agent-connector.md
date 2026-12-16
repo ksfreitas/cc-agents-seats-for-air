@@ -1,6 +1,6 @@
 # ADR-005: Keep the agents in acp.json; Air has no public API for a plugin card or icon
 
-**Status:** Accepted
+**Status:** Accepted (the icon decision is superseded: the ClaudeIconPatch was removed on 2026-12-15, see specs/air-plugin-only-connector)
 **Date:** 2026-12-15
 **Feature:** air-agent-connector
 **Spec:** [Archived spec](../../specs/archived/air-agent-connector/spec.md)
@@ -36,6 +36,7 @@ Research in Air 263.8311.190 showed that this is out of reach for a third-party 
 - The icon patch can break with any Air update and it blocks publishing on the Marketplace. It also depends on `sun.misc.Unsafe`, which is being removed. On failure the generic icon stays.
 - The Marketplace tends to refuse plugins that use internal API anyway, so distribution is by zip until a public API exists.
 - On macOS the login can sit in the Keychain keyed by the config folder, so moving the data folder may ask for a new login per account.
+- 2026-12-15: the icon patch was removed so the plugin can be published on the Marketplace; agents keep Air's generic icon. The `Claude icon by reflection` decision above no longer applies.
 
 ## Non-Obvious Constraints
 

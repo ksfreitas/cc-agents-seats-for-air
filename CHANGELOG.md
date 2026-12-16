@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+
+- The "Claude icon" option in **Settings** and the experimental icon patch. Agents keep Air's generic icon until Air offers a public way to set one.
+
+### Fixed
+
+- The plugin is compatible with IntelliJ IDEA 2026.2.6 again and no longer uses internal platform APIs.
+
 ## [0.1.19] - 2026-12-15
 
 ### Changed

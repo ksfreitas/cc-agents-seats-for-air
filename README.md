@@ -49,9 +49,8 @@ CC Agents Seats for Air replaces the Air Claude Accounts plugin. The plugin id c
 
 1. In **Settings > Plugins**, uninstall **Air Claude Accounts**, then install CC Agents Seats for Air.
 2. On the first start, the data folder `~/.air-claude-accounts` is moved to `~/.cc-agents-seats-for-air`. This happens only when `~/.cc-agents-seats-for-air` does not exist yet, and the contents are never read. If a file in the old folder is open, the old folder keeps being used and the move is tried again at the next start, so close the Claude sessions of those profiles first.
-3. The saved state of the experimental **Show the Claude icon for these agents (experimental)** option resets once to its default (on). If you had turned it off, turn it off again.
-4. Settings are now at **Settings > AI > Air > CC Agents Seats for Air**. The **Tools > Manage Claude Accounts** action also opens them.
-5. The build-time environment variable `AIR_CLAUDE_ACCOUNTS_IDE_PATH` is now `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`. If you set it as a Windows user variable, set the new name with the same value and delete the old one.
+3. Settings are now at **Settings > AI > Air > CC Agents Seats for Air**. The **Tools > Manage Claude Accounts** action also opens them.
+4. The build-time environment variable `AIR_CLAUDE_ACCOUNTS_IDE_PATH` is now `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`. If you set it as a Windows user variable, set the new name with the same value and delete the old one.
 
 ## Upgrading from Agent Seats
 
@@ -128,7 +127,6 @@ The chat also has selectors for these options. Each one is passed to `claude` as
   - **Refresh Status** updates the status shown in the table.
   - **Repair Sharing** links the shared items again and reports any item that could not be shared.
 - The option **Give the agent the IDE’s MCP tools** applies to new chats after the IDE restarts.
-- The option **Show the Claude icon for these agents (experimental)** is on by default. You can turn it off in **Settings > AI > Air > CC Agents Seats for Air**. When it is on, the plugin replaces a private icon map in JetBrains Air at IDE start, and also right after the plugin is installed or updated without a restart, so this plugin's agents show Air's own Claude icon in the session picker. Restart the IDE after turning it on. It may stop working after any Air update; on failure the generic icon stays.
 - Shared by every account, with no extra step. Items already in `~/.claude` are shared when the account is added. Items added to `~/.claude` later are linked at the next IDE start, or right away with **Repair Sharing**. The shared items are:
   - your global `CLAUDE.md`, imported from `~/.claude/CLAUDE.md`;
   - the `skills/`, `agents/`, `commands/` and `plugins/` folders, linked from `~/.claude` (junctions on Windows, symlinks on macOS and Linux);
@@ -137,7 +135,7 @@ The chat also has selectors for these options. Each one is passed to `claude` as
 
 ## Known limitations
 
-- By default, the plugin tries to show the Claude icon in the Air agent picker (experimental; if Air changes, it falls back to the generic icon silently), and you can turn it off in **Settings > AI > Air > CC Agents Seats for Air**. Agents also have no card on Air's Agents page. Air exposes no public API for either. The experimental option **Show the Claude icon for these agents (experimental)** may show the Claude icon, but it uses Air's private internals and can break with Air updates; on failure the generic icon stays. A supported fix needs JetBrains to add an icon field to `~/.jetbrains/acp.json` or a public API.
+- Agents show Air's generic icon in the Air agent picker, and they have no card on Air's Agents page. Air exposes no public API for either. A supported fix needs JetBrains to add an icon field to `~/.jetbrains/acp.json` or a public API.
 - Chats created before this version may keep an old second row in Air's chat list, from JetBrains Air's built-in Claude Code integration. The row stays until it is deleted. After the chat has been opened in the plugin, deleting that row removes only the old copy in `~/.claude`.
 
 ## Privacy and security
@@ -235,9 +233,8 @@ O CC Agents Seats for Air substitui o plugin Air Claude Accounts. O id do plugin
 
 1. Em **Configurações > Plugins**, desinstale o **Air Claude Accounts** e instale o CC Agents Seats for Air.
 2. No primeiro início, a pasta de dados `~/.air-claude-accounts` é movida para `~/.cc-agents-seats-for-air`. Isso acontece somente quando `~/.cc-agents-seats-for-air` ainda não existe, e o conteúdo nunca é lido. Se algum arquivo da pasta antiga estiver aberto, a pasta antiga continua sendo usada e a movimentação é tentada de novo no próximo início, então feche antes as sessões do Claude que usam esses perfis.
-3. O estado salvo da opção experimental **Mostrar o ícone do Claude para estes agentes (experimental)** volta ao padrão (ligada) uma única vez. Se você a tinha desligado, desligue de novo.
-4. As configurações agora ficam em **Configurações > AI > Air > CC Agents Seats for Air**. A ação **Ferramentas > Gerenciar contas do Claude** também as abre.
-5. A variável de ambiente usada no build, `AIR_CLAUDE_ACCOUNTS_IDE_PATH`, agora é `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`. Se você a definiu como variável de usuário do Windows, defina o novo nome com o mesmo valor e apague o antigo.
+3. As configurações agora ficam em **Configurações > AI > Air > CC Agents Seats for Air**. A ação **Ferramentas > Gerenciar contas do Claude** também as abre.
+4. A variável de ambiente usada no build, `AIR_CLAUDE_ACCOUNTS_IDE_PATH`, agora é `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`. Se você a definiu como variável de usuário do Windows, defina o novo nome com o mesmo valor e apague o antigo.
 
 ## Atualizando a partir do Agent Seats
 
@@ -314,7 +311,6 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
   - **Atualizar estado** atualiza o estado mostrado na tabela.
   - **Reparar compartilhamento** liga novamente os itens compartilhados e mostra os que não puderam ser compartilhados.
 - A opção **Dar ao agente as ferramentas MCP da IDE** vale para novos chats depois de reiniciar a IDE.
-- A opção **Mostrar o ícone do Claude para estes agentes (experimental)** vem ligada por padrão e pode ser desligada em **Configurações > AI > Air > CC Agents Seats for Air**. Quando ligada, o plugin substitui, ao iniciar a IDE e logo após o plugin ser instalado ou atualizado sem reiniciar, um mapa privado de ícones do JetBrains Air, para que os agentes deste plugin mostrem o ícone próprio do Air para o Claude no seletor de sessões. Reinicie a IDE depois de ligar. Ela pode parar de funcionar após qualquer atualização do Air; nesse caso, o ícone genérico continua.
 - Compartilhados por todas as contas, sem nenhum passo extra. Os itens que já estão em `~/.claude` são compartilhados ao adicionar a conta. Os itens adicionados depois em `~/.claude` são ligados no próximo início da IDE, ou na hora com **Reparar compartilhamento**. Os itens compartilhados são:
   - seu `CLAUDE.md` global, importado de `~/.claude/CLAUDE.md`;
   - as pastas `skills/`, `agents/`, `commands/` e `plugins/`, ligadas a partir de `~/.claude` (junções no Windows, links simbólicos no macOS e no Linux);
@@ -323,7 +319,7 @@ O chat também tem seletores para estas opções. Cada uma é passada ao `claude
 
 ## Limitações conhecidas
 
-- Por padrão, o plugin tenta mostrar o ícone do Claude no seletor de agentes do Air (experimental; se o Air mudar, volta ao ícone genérico sem aviso), e você pode desligar em **Configurações > AI > Air > CC Agents Seats for Air**. Os agentes também não têm cartão na página Agents do Air. O Air não oferece API pública para nenhum dos dois. A opção experimental **Mostrar o ícone do Claude para estes agentes (experimental)** pode mostrar o ícone do Claude, mas usa partes internas e privadas do Air e pode parar de funcionar com atualizações do Air; nesse caso, o ícone genérico continua. Uma solução oficial exigiria que a JetBrains adicionasse um campo de ícone ao `~/.jetbrains/acp.json` ou uma API pública.
+- Os agentes mostram o ícone genérico do Air no seletor de agentes, e não têm cartão na página Agents do Air. O Air não oferece API pública para nenhum dos dois. Uma solução oficial exigiria que a JetBrains adicionasse um campo de ícone ao `~/.jetbrains/acp.json` ou uma API pública.
 - Chats criados antes desta versão podem manter uma segunda linha antiga na lista de chats do Air, vinda da integração própria do Claude Code no JetBrains Air. Essa linha fica até ser apagada. Depois que o chat for aberto no plugin, apagar essa linha remove só a cópia antiga em `~/.claude`.
 
 ## Privacidade e segurança

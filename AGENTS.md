@@ -10,7 +10,7 @@ Modules:
 - `shared`: pure Kotlin, used by both the plugin and the bridge.
 - `bridge`: standalone JVM process, built as the fat jar `cc-agents-seats-for-air-bridge.jar`.
 
-Specs: [specs/claude-chat-multi-account/](specs/claude-chat-multi-account/)
+Specs: [specs/archived/claude-chat-multi-account/](specs/archived/claude-chat-multi-account/)
 
 ## Conventions
 
@@ -22,7 +22,7 @@ Specs: [specs/claude-chat-multi-account/](specs/claude-chat-multi-account/)
 - JSON only through the `kotlinx-serialization-json` tree API (`JsonElement`, `buildJsonObject`, `Json.parseToJsonElement`). Never use `@Serializable`.
 - Package root: `br.com.ksfreitas.ccagentsseatsforair`.
 - No IntelliJ `@ApiStatus.Internal` APIs.
-- Air's agent registration, Agents page cards, agent icons and agent settings live in internal modules (visibility="internal", namespace "jetbrains"). Do not depend on them, use reflection on them or declare the "jetbrains" namespace; agents are registered only through ~/.jetbrains/acp.json. Single exception, chosen by the owner on 2026-12-13: the experimental Claude icon (`icons/ClaudeIconPatch.kt`), which replaces Air's private icon map through reflection at startup. It is on by default since 0.1.6 (owner decision, 2026-12-13), with a setting to turn it off. It must fail silently to the generic icon, and be removed before any JetBrains Marketplace release.
+- Air's agent registration, Agents page cards, agent icons and agent settings live in internal modules (visibility="internal", namespace "jetbrains"). Do not depend on them, use reflection on them or declare the "jetbrains" namespace; agents are registered only through ~/.jetbrains/acp.json. No `sun.misc.Unsafe` and no `setAccessible` on platform or Air classes; ArchitectureRulesTest enforces it.
 - Process calls never run on the EDT.
 - Bridge stdout carries only ACP messages. Logs go to `~/.cc-agents-seats-for-air/logs` and stderr.
 
@@ -49,6 +49,7 @@ In the last two commands, `...` stands for the same IDE path used in `build`.
 - Without `platformLocalPath` (or the environment variable `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`), Gradle downloads the IntelliJ IDEA platform set by `platformVersion`.
 - JDK 27 is required to build: the Gradle toolchain is 27, while the bytecode targets stay 25 (root module) and 21 (`bridge` and `shared`). The JBR bundled with the IDE works only when it is version 27.
 - Every plugin zip handed to the user gets a new version: run `.\gradlew.bat bumpBuild` in its own call first (it raises the patch number of `pluginVersion` in `gradle.properties`), then build.
+- A build for the Marketplace uses `-Prelease`, without `platformLocalPath` and without `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`, so it compiles against `platformVersion`; Gradle refuses a release build that uses a local IDE.
 
 ## Tests
 

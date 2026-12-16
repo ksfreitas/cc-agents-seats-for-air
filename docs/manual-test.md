@@ -1,6 +1,6 @@
 # Manual end-to-end test
 
-Run this checklist before each release candidate, on Windows, macOS and Linux. It covers the success criteria SC-001 to SC-008 from [spec.md](../specs/claude-chat-multi-account/spec.md), the behavior that is not automated, and the checks to finish before publishing.
+Run this checklist before each release candidate, on Windows, macOS and Linux. It covers the success criteria SC-001 to SC-008 from [spec.md](../specs/archived/claude-chat-multi-account/spec.md), the behavior that is not automated, and the checks to finish before publishing.
 
 Do not write credentials, tokens, cookies or account e-mail addresses in the test notes or in screenshots.
 
@@ -316,7 +316,7 @@ Setup: the plugin zip from `build/distributions/` is installed and the IDE was r
 - [ ] The published repository name is `cc-agents-seats-for-air`, the same as the public name, so it has the same trademark checks as above.
 - [ ] `README.md` and the `plugin.xml` description contain the disclaimer: the plugin is not official and is not endorsed by Anthropic or JetBrains, and each person uses their own account under Anthropic's terms.
 - [ ] Written confirmation from Anthropic has been obtained, using the contact on Claude Code's legal and compliance page for authentication methods. Publication depends on it; development does not.
-- [ ] `./gradlew verifyPlugin` passes against the recommended IDEs. It downloads IDEs, so run it in CI or on a machine with network access.
+- [ ] `.\gradlew.bat verifyPlugin` runs against IntelliJ IDEA 2026.2.6 and the latest 2026.3 EAP configured in `build.gradle.kts`, and must report no compatibility problems and no internal, deprecated or experimental API usages. It downloads IDEs, so run it in CI or on a machine with network access.
 - [ ] The credential-read search is clean. Windows: `Get-ChildItem src,bridge,shared -Recurse -File -Include *.kt,*.java,*.properties,*.json | Where-Object { $_.FullName -notmatch '\\build\\' } | Select-String -Pattern '\.credentials\.json|claudeAiOauth|Keychain|oauth|access_token|refresh_token|CLAUDE_CODE_OAUTH_TOKEN|sk-ant-'`. macOS and Linux: `grep -rIn --include='*.kt' --exclude-dir=build -E '\.credentials\.json|claudeAiOauth|Keychain|oauth|access_token|refresh_token|CLAUDE_CODE_OAUTH_TOKEN|sk-ant-' src bridge shared`. Only matches in comments or documentation that state the prohibition are allowed.
 - [ ] The SHA-256 of the `claude` binary is unchanged (SC-004).
 - [ ] SC-001 to SC-008 are recorded for Windows, macOS and Linux.

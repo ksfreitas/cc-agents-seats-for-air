@@ -34,19 +34,6 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **The menu is built once.** The probe runs once, when a session is created or loaded. An account switch in an open chat does not run it again.
 - Decision: [ADR-001](adr/001-plugin-skills-missing-on-non-default-profiles.md).
 
-## wrong-icons-after-adding-profile — 2026-12-15
-
-- **How Air picks an agent's icon.** Air reads its private map `ACP_CATALOG_ICONS` once, when it builds each agent descriptor, and caches the descriptors (`catalogDescriptors`, under `cacheLock`). Air rereads `~/.jetbrains/acp.json` while the IDE runs, so adding an account builds a new descriptor right away.
-- **Three triggers for the patch.** `ClaudeIconPatch.apply()` now runs:
-  - at a normal start (`ClaudeIconAppListener.appFrameCreated`);
-  - on every project activity (`CcAgentsSeatsForAirStartup`), which also covers a plugin loaded without a restart;
-  - on Settings Apply.
-
-  It is idempotent and clears Air's descriptor cache under Air's own lock.
-- **Undone on unload.** `ClaudeIconPluginListener` (`DynamicPluginListener`) calls `ClaudeIconPatch.restore()` before this plugin is unloaded or updated. It puts Air's original map back (`ClaudeIconMap.original`), so the next version patches a clean map.
-- **Known gap.** Air's fallback descriptors, used for conversations of an agent that left the catalog, always use the generic icon.
-- Decision: [ADR-002](adr/002-wrong-icons-after-adding-profile.md).
-
 ## background-agent-killed-and-duplicate-chat — 2026-12-15
 
 - **A setting change is a process restart.** Options reach claude as flags, so `Session.setOption` and `Session.setAccount` request a restart (`restartRequested`) that is carried out at the end of a turn or before the next start (`ensureProcess`), with `--resume <same id>` when the transcript already holds a conversation line, and with `--session-id` otherwise (see "One claude process per chat").
@@ -70,9 +57,9 @@ Only the flows documented by finalized specs are described here; see the per-fea
 
 - **No native card.** A third-party plugin cannot register an Air agent (the needed modules are internal to the `jetbrains` namespace), so the agents stay in `~/.jetbrains/acp.json` with Air's generic icon.
 - **Settings.** The application and project settings pages sit under Air's settings group (`parentId="com.intellij.air.settings"`, a string reference only). `ManageAccountsAction` (Tools menu and Find Action) opens them from anywhere.
-- **Icon.** `ClaudeIconPatch` replaces Air's private icon map by reflection, as described in the wrong-icons-after-adding-profile section.
+- **Icon.** Agents show Air's generic icon. The plugin does not change Air's icon map.
 - **Data folder move.** `resolveHome` moves an old data folder to the current one with a plain rename, so no credential file is opened. It retries at the next start if a file is open.
-- **Known gap.** No card on the Agents screen and no on/off switch, until JetBrains offers a public API.
+- **Known gap.** No card on the Agents screen. Agents show Air's generic icon until Air offers a public way to set one.
 - Decision: [ADR-005](adr/005-air-agent-connector.md).
 
 ## rename-to-cc-agents-seats-for-air — 2026-12-15
@@ -130,3 +117,10 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Account switch.** The own folder is not watched by Air, so a switch away from the default account keeps its copy. The ADR-009 cleanup (`Session.removeWatchedOrigin`) now applies only to an account whose `configDir` is set by hand to `~/.claude`.
 - **Known gaps.** A chat created before the upgrade keeps its old native row until it is deleted. A symbolic-linked project folder in `~/.claude` is not deleted by `session/delete` (unchanged from before). Two concurrent loads of one legacy chat share one temporary file name; not reproduced.
 - Decision: [ADR-011](adr/011-default-account-own-config-folder.md).
+
+## air-plugin-only-connector (phases 1 and 2: Marketplace-clean build) — 2026-12-15
+
+- **No private or internal API.** The experimental icon patch (reflection on Air's icon map) and its listeners and setting were removed. Air agents keep the generic icon. `bridgeJar()` finds the bridge from the jar of its own class (`PathManager.getJarPathForClass`) through the pure functions `pluginDirOf` and `bridgeJarIn`.
+- **Verification.** `verifyPlugin` runs against IntelliJ IDEA 2026.2.6 and the latest 2026.3 EAP, and fails on compatibility problems and internal API usage. `jvmDefault = NO_COMPATIBILITY` avoids Kotlin bridges to deprecated default methods of platform interfaces.
+- **Release guard.** `-Prelease` with a local IDE fails the build at task-graph time. `ArchitectureRulesTest` bans reflection on platform classes, `sun.misc.Unsafe`, the `com.intellij.air.` package and the internal plugin-descriptor APIs.
+- **Still pending in the same spec:** the local ACP catalog connector (phases 3 to 6). Decision record: [ADR-013](adr/013-marketplace-clean-build.md).

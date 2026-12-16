@@ -25,10 +25,10 @@ The rename covers the display name, the plugin id, the Kotlin package, class and
 Decisions taken for the open points:
 
 - **Data folder migration.** `~/.cc-agents-seats-for-air` is created at the first start by moving `~/.air-claude-accounts` if it exists, otherwise `~/.agentseats`. If a file in the old folder is open (Windows), the old folder keeps being used and the move is retried at the next start.
-- **Strings that stay.** Agent names in `acp.json` ("Claude Code · <account>"), the action text "Manage Claude Accounts", the status bar text "Claude 5h X% · week Y%" and every `Claude*` class or file (`ClaudeIconPatch`, `ClaudeIconMap`, `ClaudeIconAppListener`, `ClaudeCli`, `ClaudeLocator`). They describe what runs, the official `claude` binary, not the product name.
+- **Strings that stay.** Agent names in `acp.json` ("Claude Code · <account>"), the action text "Manage Claude Accounts", the status bar text "Claude 5h X% · week Y%" and every `Claude*` class or file (`ClaudeIconPatch`, `ClaudeIconMap`, `ClaudeIconAppListener`, `ClaudeCli`, `ClaudeLocator`). They describe what runs, the official `claude` binary, not the product name. The three icon classes were removed on 2026-12-15; `ClaudeCli` and `ClaudeLocator` remain.
 - **History is not rewritten.** Old CHANGELOG entries, `specs/**` and the "Upgrading from Agent Seats" section keep the old names.
 - **Environment variable.** `AIR_CLAUDE_ACCOUNTS_IDE_PATH` becomes `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`, with no fallback (build time only).
-- **Settings key.** The `PropertiesComponent` key `air-claude-accounts.claudeIcon` becomes `cc-agents-seats-for-air.claudeIcon`.
+- **Settings key.** The `PropertiesComponent` key `air-claude-accounts.claudeIcon` becomes `cc-agents-seats-for-air.claudeIcon` (the setting itself was removed on 2026-12-15).
 
 ## Alternatives Considered
 
