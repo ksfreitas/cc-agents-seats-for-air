@@ -26,6 +26,8 @@ class CcAgentsSeatsForAirStartup : ProjectActivity {
         if (!ran.compareAndSet(false, true)) return
         // Removes the setting of the dropped Claude icon patch, so the obsolete preference does not linger.
         PropertiesComponent.getInstance().unsetValue("cc-agents-seats-for-air.claudeIcon")
+        // Removes the setting of the dropped legacy agents option; LegacyAgentsPolicy decides on its own now.
+        PropertiesComponent.getInstance().unsetValue("cc-agents-seats-for-air.legacyAgents")
         // execute() already runs off the EDT, so the file and process work is done here.
         val result = CcAgentsSeatsForAirEnvironment.syncAgents()
         when {

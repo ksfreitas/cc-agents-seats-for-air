@@ -6,6 +6,7 @@ import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
 import br.com.ksfreitas.ccagentsseatsforair.shared.arr
 import br.com.ksfreitas.ccagentsseatsforair.shared.bool
+import br.com.ksfreitas.ccagentsseatsforair.shared.long
 import br.com.ksfreitas.ccagentsseatsforair.shared.obj
 import br.com.ksfreitas.ccagentsseatsforair.shared.string
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +21,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Instant
 
 class AcpJsonSyncTest {
     @get:Rule
@@ -554,5 +556,46 @@ class AcpJsonSyncTest {
             listOf("-Dfile.encoding=UTF-8", "-jar", bridgeJar, "--profile", "default", "--locale", "pt-BR"),
             args,
         )
+    }
+
+    @Test
+    fun syncKeepsTheLegacyAgentsWindowInStateJson() {
+        val window = LegacyAgentsPolicy.Window(Instant.parse("2027-01-01T00:00:00Z"), setOf("default"))
+        LegacyAgentsPolicy.write(paths, window)
+        val sync = AcpJsonSync(paths)
+
+        sync.sync(sampleEntries())
+
+        assertEquals(window, LegacyAgentsPolicy.read(paths))
+        assertEquals(listOf(pessoal, ksfreitas), stateKeys())
+
+        sync.syncForCatalogMode(null)
+
+        assertEquals(window, LegacyAgentsPolicy.read(paths))
+        assertEquals(emptyList<String>(), stateKeys())
+        assertEquals("2027-01-01T00:00:00Z", readJson(paths.stateFile).obj("legacyAgents")!!.string("until"))
+    }
+
+    @Test
+    fun windowWriteKeepsAcpKeysAndVersion() {
+        AcpJsonSync(paths).sync(sampleEntries())
+        val window = LegacyAgentsPolicy.Window(Instant.parse("2027-01-01T00:00:00Z"), setOf("default"))
+
+        LegacyAgentsPolicy.write(paths, window)
+
+        assertEquals(listOf(pessoal, ksfreitas), stateKeys())
+        assertEquals(1L, readJson(paths.stateFile).long("version"))
+        assertEquals(window, LegacyAgentsPolicy.read(paths))
+    }
+
+    @Test
+    fun windowWriteCreatesStateJsonWithDefaults() {
+        val window = LegacyAgentsPolicy.Window(Instant.parse("2027-01-01T00:00:00Z"), setOf("default"))
+
+        LegacyAgentsPolicy.write(paths, window)
+
+        assertEquals(1L, readJson(paths.stateFile).long("version"))
+        assertEquals(emptyList<String>(), stateKeys())
+        assertEquals(window, LegacyAgentsPolicy.read(paths))
     }
 }

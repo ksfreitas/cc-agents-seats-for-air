@@ -24,7 +24,7 @@ Preparation, once per operating system:
 3. Build the plugin with `./gradlew buildPlugin -PplatformLocalPath="<IDE install dir>"` (`.\gradlew.bat` on Windows), then install `build/distributions/*.zip` through **Settings > Plugins > gear icon > Install Plugin from Disk...**.
 4. Back up `~/.jetbrains/acp.json` if it exists, and keep the backup outside the project.
 
-Cases that expect the plugin's agents in `~/.jetbrains/acp.json` need **Show the accounts as connectors in Air** switched off in **Settings > AI > Air > CC Agents Seats for Air** first (and switched on again afterwards), because catalog mode, on by default, leaves only the legacy entries (`--legacy`) in that file, or none when **Keep the agents of chats made before catalog mode** is off.
+Cases that expect the plugin's agents in `~/.jetbrains/acp.json` need **Show the accounts as connectors in Air** switched off in **Settings > AI > Air > CC Agents Seats for Air** first (and switched on again afterwards), because catalog mode, on by default, leaves only the legacy entries (`--legacy`) in that file, or none after the 14-day window has ended.
 
 ## SC-001: Two sessions with different accounts in the same window
 
@@ -371,14 +371,14 @@ Setup: catalog mode is Active. `air.acp.registry.url` has its default (empty) va
 3. Select **Show the accounts as connectors in Air** and apply. Expected: one notification titled "CC Agents Seats for Air is using the acp.json mode", with the text "Another ACP registry source is already configured, so the plugin left it alone." The status line starts with "Not active:" (it changes within a few seconds, or after you reopen the page).
 4. Check `air.acp.registry.path` in the IDE Registry (**Help > Find Action > Registry**), not in `~/.jetbrains/acp.json`. Expected: it does not point at the plugin's file, and the plugin did not change the foreign setting. Then open `~/.jetbrains/acp.json`. Expected: the accounts are in it.
 5. Click **Refresh Catalog** twice. Expected: no second notification in this IDE session.
-6. Reset `air.acp.registry.url` to its default value and click **Refresh Catalog**. Expected: the status line reads "Active: the accounts are in Air's agent catalog." (it changes within a few seconds, or after you reopen the page) and the accounts are replaced in `acp.json` by legacy entries (`--legacy`), or removed when **Keep the agents of chats made before catalog mode** is off.
+6. Reset `air.acp.registry.url` to its default value and click **Refresh Catalog**. Expected: the status line reads "Active: the accounts are in Air's agent catalog." (it changes within a few seconds, or after you reopen the page) and the accounts are replaced in `acp.json` by legacy entries (`--legacy`), or removed after the 14-day window.
 
 ### A21. Offline first start falls back, and a later retry activates the catalog
 
 Setup: delete the folder `~/.cc-agents-seats-for-air/catalog/official/` so there is no saved copy of the official catalog. Turn the network off, so that `resources.jetbrains.com` cannot be reached.
 
 1. Start the IDE. Expected: one notification titled "CC Agents Seats for Air is using the acp.json mode", with the text "The official agent catalog could not be downloaded and verified yet." The status line reads "Not active:" with the same reason (it changes within a few seconds, or after you reopen the page), and the accounts are in `~/.jetbrains/acp.json`.
-2. Turn the network on, open **Settings > AI > Air > CC Agents Seats for Air**, and click **Refresh Catalog**. Expected: the status line reads "Active: the accounts are in Air's agent catalog.", `~/.cc-agents-seats-for-air/catalog/official/registry.zip` exists again, and the accounts are replaced in `acp.json` by legacy entries (`--legacy`), or removed when **Keep the agents of chats made before catalog mode** is off. The status line changes within a few seconds (or after you reopen the page).
+2. Turn the network on, open **Settings > AI > Air > CC Agents Seats for Air**, and click **Refresh Catalog**. Expected: the status line reads "Active: the accounts are in Air's agent catalog.", `~/.cc-agents-seats-for-air/catalog/official/registry.zip` exists again, and the accounts are replaced in `acp.json` by legacy entries (`--legacy`), or removed after the 14-day window. The status line changes within a few seconds (or after you reopen the page).
 3. Open the **Agents** screen of Air. Expected: the accounts are listed under **Available**, as in A16. If the notification "Your accounts are now connectors in Air" was not shown before, it appears once now.
 
 ### A22. Old chats from before catalog mode can be deleted
@@ -390,7 +390,7 @@ Setup: an installation of version 0.1.21 or earlier (acp.json mode), account A s
 3. In Air's chat list, right-click a row with no icon. Expected: **Delete…** is enabled. Choose it, and the row disappears.
 4. Check that the transcript `<id>.jsonl` of that chat is still in `~/.cc-agents-seats-for-air/profiles/<id>/claude/projects/<cwd>/`, and that `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` shows `session/delete legacy ... transcript kept`.
 5. Open the row with the plugin's icon for the same conversation. Expected: its history appears, and the next prompt gets an answer.
-6. In **Settings > AI > Air > CC Agents Seats for Air**, clear **Keep the agents of chats made before catalog mode**, apply, and restart the IDE. Expected: the **Claude Code · A** key is gone from `~/.jetbrains/acp.json`, and Air's agent picker lists only the catalog agents.
+6. To see the window end, set `"until"` of `legacyAgents` in `~/.cc-agents-seats-for-air/state.json` to a full UTC instant in the past, for example `"until": "2020-01-01T00:00:00Z"` (a value in another format, such as `2026-12-01`, cannot be read and opens the window again), and restart the IDE. Expected: the **Claude Code · A** key is gone from `~/.jetbrains/acp.json`, and Air's agent picker lists only the catalog agents.
 
 ## Before publishing
 
