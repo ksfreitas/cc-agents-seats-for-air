@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - When the catalog cannot start, the accounts are no longer moved to `acp.json`: they stay out of Air until a later start works (every 6 hours, or **Refresh Catalog** in Settings), and a notification says why.
 
+### Fixed
+
+- After a plugin update, the account agents showed Air's generic icon until the next IDE restart. On its first start Air still reads the previous catalog, whose icon address names the old version; the local server now serves the icon for any version.
+
 ## [0.1.30] - 2026-12-16
 
 ### Added

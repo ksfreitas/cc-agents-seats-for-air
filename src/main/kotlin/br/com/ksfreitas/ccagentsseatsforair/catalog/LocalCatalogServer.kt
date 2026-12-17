@@ -9,10 +9,12 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * Loopback-only HTTP server that serves the agent archive and the icon of the published plugin version.
+ * Loopback-only HTTP server that serves the agent archive of the published plugin version and the agent icon.
  *
- * Only `GET` is answered, and only for two fixed paths per version. The request body, query and headers are
- * never read to decide anything, and no file path is ever built from the URL.
+ * Only `GET` is answered: the archive at one fixed path for the published version, and the icon at
+ * `/cc-agents-seats/<version>/icon.svg` for any single version segment, because the icon does not change between
+ * versions. The request body, query and headers are never read to decide anything, and no file path is ever built
+ * from the URL.
  */
 class LocalCatalogServer {
 
@@ -98,10 +100,13 @@ class LocalCatalogServer {
             return
         }
 
-        val base = "/cc-agents-seats/${current.version}/"
-        when (exchange.requestURI.rawPath) {
-            base + "agent.zip" -> respond(exchange, "application/zip", current.zip)
-            base + "icon.svg" -> respond(exchange, "image/svg+xml", current.icon)
+        // A null raw path (opaque URI) is treated as an unknown path, so it gets the 404 below.
+        val path = exchange.requestURI.rawPath.orEmpty()
+        when {
+            path == "/cc-agents-seats/${current.version}/agent.zip" -> respond(exchange, "application/zip", current.zip)
+            // The icon is the same for every version. Air may still read the catalog of the previous version at
+            // start (its icon URL names that version), and it does not fetch an icon again after a 404.
+            ICON_PATH.matches(path) -> respond(exchange, "image/svg+xml", current.icon)
             else -> exchange.sendResponseHeaders(404, -1)
         }
     }
@@ -114,5 +119,9 @@ class LocalCatalogServer {
 
     private companion object {
         const val THREAD_COUNT = 2
+
+        // Exactly one path segment for the version, which starts with a letter or digit, so `.`, `..` and empty
+        // segments never match. The match is against the raw path only; nothing is read from the file system.
+        private val ICON_PATH = Regex("^/cc-agents-seats/[0-9A-Za-z][0-9A-Za-z._+-]*/icon\\.svg$")
     }
 }

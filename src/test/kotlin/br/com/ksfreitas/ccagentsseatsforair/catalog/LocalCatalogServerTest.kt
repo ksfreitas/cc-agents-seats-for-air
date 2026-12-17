@@ -77,12 +77,42 @@ class LocalCatalogServerTest {
     }
 
     @Test
-    fun returnsNotFoundForWrongVersion() {
+    fun returnsNotFoundForArchiveOfAnotherVersion() {
         val port = server.start(null)
         server.publish("1.2.3", zipBytes, iconBytes)
 
         assertEquals(404, send(port, "/cc-agents-seats/9.9.9/agent.zip").statusCode())
-        assertEquals(404, send(port, "/cc-agents-seats/9.9.9/icon.svg").statusCode())
+    }
+
+    @Test
+    fun servesIconForAnyVersion() {
+        val port = server.start(null)
+        server.publish("1.2.3", zipBytes, iconBytes)
+
+        for (version in listOf("1.2.2", "0.1.30")) {
+            val icon = send(port, "/cc-agents-seats/$version/icon.svg")
+            assertEquals(200, icon.statusCode())
+            assertEquals("image/svg+xml", icon.headers().firstValue("Content-Type").orElse(null))
+            assertArrayEquals(iconBytes, icon.body())
+        }
+    }
+
+    @Test
+    fun returnsNotFoundForIconWithMalformedVersion() {
+        val port = server.start(null)
+        server.publish("1.2.3", zipBytes, iconBytes)
+
+        val paths = listOf(
+            "/cc-agents-seats//icon.svg",
+            "/cc-agents-seats/a/b/icon.svg",
+            "/cc-agents-seats/.hidden/icon.svg",
+            "/cc-agents-seats/1.2.3/icon.svgx",
+        )
+        for (path in paths) {
+            val response = send(port, path)
+            assertEquals(path, 404, response.statusCode())
+            assertEquals(0, response.body().size)
+        }
     }
 
     @Test
@@ -173,7 +203,10 @@ class LocalCatalogServerTest {
 
         // Well-formed XML with a single root element named "svg"; DOCTYPE declarations are rejected.
         val factory = DocumentBuilderFactory.newInstance()
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        // An XML feature name, not a link: it must stay "http", so the HTTP-link inspection does not apply.
+        @Suppress("HttpUrlsUsage")
+        val disallowDoctype = "http://apache.org/xml/features/disallow-doctype-decl"
+        factory.setFeature(disallowDoctype, true)
         val document = factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
         assertEquals("svg", document.documentElement.nodeName)
     }

@@ -391,6 +391,13 @@ Setup: close the IDE. In `~/.jetbrains/acp.json`, add an entry `Claude Code · A
 2. Restart the IDE. Expected: the restart notice does not appear again.
 3. Open Air's agent picker. Expected: it lists only the agents with the plugin's icon, and no agent without an icon.
 
+### A27. Icon after a plugin update
+
+Setup: version N of the plugin is installed, the catalog is Active, and accounts A and B are signed in. **Claude Code · A** and **Claude Code · B** show the plugin icon in Air. Version N+1 is built into `build/distributions/` (run `bumpBuild` first, as the project requires).
+
+1. Install version N+1 from disk through **Settings > Plugins > gear icon > Install Plugin from Disk...**, and restart the IDE. Expected: on this first start, **Claude Code · A** and **Claude Code · B** show the plugin icon in Air's agent picker and on the **Agents** screen, not Air's generic icon, and no second restart is needed.
+2. With the IDE running, check the icon of version N: `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:<port>/cc-agents-seats/<N>/icon.svg`, where `<port>` is the `port` value in `~/.cc-agents-seats-for-air/catalog/catalog-state.json`. Expected: `200`.
+
 ## Before publishing
 
 - [ ] `README.md` and the `plugin.xml` description contain the disclaimer: the plugin is not official and is not endorsed by Anthropic or JetBrains, and each person uses their own account under Anthropic's terms.

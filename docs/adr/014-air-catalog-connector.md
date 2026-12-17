@@ -54,3 +54,5 @@ Inspection of Air 263.8311.190 on 2026-12-15 (read-only, no runtime test) found:
 - Air installs a catalog agent by downloading its archive, and it checks the `sha256` when one is given. The archive is served and hashed at each start, and its URL contains the plugin version, so a new version gets a new URL.
 
 - Superseded in part by [ADR-018](018-catalog-only-connector.md): the Settings option and the fallback to `acp.json` are gone; when the catalog cannot start, the state is `Failed` and the accounts are not in Air.
+
+- Update 2026-12-17: the icon path accepts any version segment (`/cc-agents-seats/<version>/icon.svg`), because on the first start after an update Air reads the previous catalog, whose icon URL names the old version, and does not fetch the icon again after a 404. The archive stays at the published version only.
