@@ -8,6 +8,10 @@
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
+    <p>0.1.30</p>
+    <ul>
+      <li>New Settings option, off by default: Claude Code's suggested next prompt fills the chat input shortly after the reply, with the text selected, so typing replaces it and Enter sends it. Text already in the input is kept. Needs Claude Code 2.1.287 or later; filling the input uses Air internals and may stop working after an Air update.</li>
+    </ul>
     <p>0.1.28</p>
     <ul>
       <li>The chat toolbar now starts with the model, effort and permission mode from Claude Code's settings, and passes them to claude. A custom model id shows as its own value, and permissions.defaultMode is honoured. A project's .claude settings cannot start a chat in Bypass permissions or Auto.</li>
