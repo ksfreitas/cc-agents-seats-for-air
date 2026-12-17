@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-17
+
 ### Removed
 
 - The Settings option **Show the accounts as connectors in Air** and the `acp.json` mode. The local catalog is now the only way the accounts reach Air.
