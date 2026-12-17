@@ -43,3 +43,5 @@ Research in Air 263.8311.190 showed that this is out of reach for a third-party 
 - The AGENTS.md rule against "Claude" in public icons collided with the request. The owner decided to use the Claude icon that Air itself ships, read at run time (no logo file inside the plugin), with an own icon as the fallback.
 - Air's settings page sits inside the "AI" group, so the path is Settings > AI > Air.
 - The plugin id changes with each rename, so the previous plugin must be uninstalled first.
+
+- Superseded in part by [ADR-018](018-catalog-only-connector.md): the accounts are no longer written to `acp.json`; the plugin only removes its old entries there.

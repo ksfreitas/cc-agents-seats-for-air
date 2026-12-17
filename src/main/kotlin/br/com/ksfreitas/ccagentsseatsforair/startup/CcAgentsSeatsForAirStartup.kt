@@ -32,20 +32,14 @@ class CcAgentsSeatsForAirStartup : ProjectActivity {
         } catch (e: Exception) {
             log.warn("The prompt suggestions could not be started: ${e.javaClass.simpleName}")
         }
-        // Removes the setting of the dropped Claude icon patch, so the obsolete preference does not linger.
-        PropertiesComponent.getInstance().unsetValue("cc-agents-seats-for-air.claudeIcon")
-        // Removes the setting of the dropped legacy agents option; LegacyAgentsPolicy decides on its own now.
-        PropertiesComponent.getInstance().unsetValue("cc-agents-seats-for-air.legacyAgents")
+        clearObsoletePreferences()
         // execute() already runs off the EDT, so the file and process work is done here.
         val result = CcAgentsSeatsForAirEnvironment.syncAgents()
-        when {
-            result == null && CcAgentsSeatsForAirEnvironment.bridgeJar() == null -> CcAgentsSeatsForAirNotifier.bridgeMissing(project)
-            result?.changed == true -> CcAgentsSeatsForAirNotifier.agentsUpdated(project)
-        }
+        if (result?.changed == true) CcAgentsSeatsForAirNotifier.agentsUpdated(project)
         checkClaude(project)
         checkSharing(project)
         // appFrameCreated does not fire for a plugin that is loaded without a restart, so start the catalog
-        // mode here too. It does nothing when it is already running or the preference is off.
+        // mode here too. It does nothing when it is already running.
         AgentCatalogService.getInstance().start()
     }
 
@@ -97,4 +91,14 @@ class CcAgentsSeatsForAirStartup : ProjectActivity {
 
         private val log = logger<CcAgentsSeatsForAirStartup>()
     }
+}
+
+/** Removes the IDE preferences of options the plugin dropped, so they do not linger. */
+internal fun clearObsoletePreferences(properties: PropertiesComponent = PropertiesComponent.getInstance()) {
+    // Removes the setting of the dropped Claude icon patch.
+    properties.unsetValue("cc-agents-seats-for-air.claudeIcon")
+    // Removes the setting of the dropped legacy agents option.
+    properties.unsetValue("cc-agents-seats-for-air.legacyAgents")
+    // Removes the setting of the dropped catalog mode option; the catalog is always on.
+    properties.unsetValue("cc-agents-seats-for-air.catalogMode")
 }

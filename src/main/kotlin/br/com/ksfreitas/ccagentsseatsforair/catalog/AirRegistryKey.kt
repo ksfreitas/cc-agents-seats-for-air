@@ -54,7 +54,7 @@ object IdeRegistryAccess : RegistryAccess {
  * Caution: `air.acp.registry.path` and `air.acp.registry.url` belong to JetBrains Air.
  * They are not documented and may change or disappear in any Air version. This class is
  * the only place in the plugin that reads or writes them. Callers must treat a missing
- * key as "not available" and keep the `acp.json` fallback working.
+ * key as "not available"; the catalog then fails and the accounts are not in Air.
  *
  * A registry path is "ours" when it lies inside [catalogDir], the plugin folder that
  * holds the catalog files, or when it is a catalog file this plugin wrote on another

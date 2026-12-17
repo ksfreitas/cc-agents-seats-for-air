@@ -52,3 +52,5 @@ Inspection of Air 263.8311.190 on 2026-12-15 (read-only, no runtime test) found:
 - `air.acp.registry.path` has precedence over `air.acp.registry.url`, confirmed in the bytecode. Its precedence over the organization policy is not confirmed, and the plugin cannot see that policy.
 - The plugin hands the key back on `appWillBeClosed` and on unload (`dispose`), and only when its value lies inside `catalog/` (or is a catalog file written on another machine or OS, because Settings Sync copies the key). A killed IDE process runs neither, so the key must be reset by hand (README, Catalog mode).
 - Air installs a catalog agent by downloading its archive, and it checks the `sha256` when one is given. The archive is served and hashed at each start, and its URL contains the plugin version, so a new version gets a new URL.
+
+- Superseded in part by [ADR-018](018-catalog-only-connector.md): the Settings option and the fallback to `acp.json` are gone; when the catalog cannot start, the state is `Failed` and the accounts are not in Air.

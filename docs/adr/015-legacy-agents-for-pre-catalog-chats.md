@@ -50,3 +50,4 @@ Seen on 2026-12-16 after updating to 0.1.25: the old rows showed no icon, Delete
 - When the window ends, the legacy agents leave `acp.json` at the next IDE start. Deleting the `legacyAgents` field of `state.json` and restarting the IDE opens a new window for the accounts that exist then.
 
 - Superseded in part by [ADR-016](016-legacy-agents-automatic-window.md): the Settings option is gone and the window is automatic.
+- Superseded by [ADR-018](018-catalog-only-connector.md): the plugin no longer writes legacy agents and removes them from `acp.json`; the bridge keeps `--legacy` for one transition.

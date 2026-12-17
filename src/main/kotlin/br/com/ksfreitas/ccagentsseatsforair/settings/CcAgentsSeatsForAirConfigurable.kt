@@ -1,10 +1,8 @@
 package br.com.ksfreitas.ccagentsseatsforair.settings
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
-import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
 import br.com.ksfreitas.ccagentsseatsforair.air.PromptSuggestionWatcher
 import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
-import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogSetting
 import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogTexts
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
@@ -118,12 +116,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     private var savedPromptSuggestions = false
 
     /**
-     * The catalog mode as read on reset. The catalog check box is bound to [CatalogSetting.enabled] directly;
-     * apply compares the value it wrote with this one to start or stop the catalog.
-     */
-    private var savedCatalogMode = true
-
-    /**
      * Counts the reloads. A reload, or a status check queued by an older reload, that finds a newer
      * one started is dropped.
      */
@@ -208,11 +200,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                     .bindSelected({ promptSuggestionsValue }, { promptSuggestionsValue = it })
             }
             row {
-                checkBox(CatalogTexts.mode())
-                    .comment(CatalogTexts.modeComment())
-                    .bindSelected({ CatalogSetting.enabled }, { CatalogSetting.enabled = it })
-            }
-            row {
                 cell(catalogStatus)
                     .align(AlignX.FILL)
                     .resizableColumn()
@@ -225,7 +212,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** Reloads the bound values and the accounts; the framework calls this when the page opens. */
     override fun reset() {
         super.reset()
-        savedCatalogMode = CatalogSetting.enabled
         updateCatalogStatus()
         reload(bindValues = true)
     }
@@ -250,7 +236,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
      */
     override fun apply() {
         super.apply()
-        applyCatalogMode()
         val path = claudePathText.trim()
         val mcp = useIdeMcpValue
         val suggestions = promptSuggestionsValue
@@ -458,29 +443,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     }
 
     /**
-     * Starts or stops the catalog mode when its check box changed in this apply. The apply has already
-     * written [CatalogSetting.enabled], so the new value is compared with the one read on reset. Turning
-     * it off gives the Registry key back and writes the accounts to acp.json; turning it on starts the
-     * catalog. Both run on a pooled thread. The status line is then set on the EDT, and again after 1 and 6 seconds.
-     */
-    private fun applyCatalogMode() {
-        val enabledNow = CatalogSetting.enabled
-        if (enabledNow == savedCatalogMode) return
-        savedCatalogMode = enabledNow
-        ApplicationManager.getApplication().executeOnPooledThread {
-            val service = AgentCatalogService.getInstance()
-            if (enabledNow) {
-                service.start()
-            } else {
-                service.stop(resetKey = true)
-                CcAgentsSeatsForAirEnvironment.syncAgents()
-            }
-        }
-        updateCatalogStatus()
-        scheduleCatalogStatusUpdates()
-    }
-
-    /**
      * Queues a catalog refresh and then shows the catalog state. refresh() only queues the work, so the
      * status line is set on the EDT right after it, and again after 1 and 6 seconds.
      */
@@ -501,7 +463,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
 
     /**
      * Shows the catalog state again after 1 and 6 seconds, because the engine works in the background and
-     * the state changes after the work queued by [applyCatalogMode] or [refreshCatalog] has run. Each refresh
+     * the state changes after the work queued by [refreshCatalog] has run. Each refresh
      * runs on the EDT and does nothing when the status line is no longer showing, that is, the page is closed.
      */
     private fun scheduleCatalogStatusUpdates() {

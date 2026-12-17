@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
  * [stop] is synchronous.
  *
  * Slow work (network, signature check) runs without a lock. The quick part that changes the world (server,
- * files, key, acp.json, state) runs under [lock], and a task that was queued before a [stop] drops itself
+ * files, key, state) runs under [lock], and a task that was queued before a [stop] drops itself
  * through [generation], so a closing IDE never waits for a download and never ends up with a server left running.
  */
 class AgentCatalogEngine(
@@ -50,14 +50,14 @@ class AgentCatalogEngine(
     private sealed interface Prepared {
         class Ready(val platformKey: String, val bridgeJar: Path, val official: JsonObject) : Prepared
 
-        class Failed(val reason: FallbackReason) : Prepared
+        class Failed(val reason: FailureReason) : Prepared
     }
 
     private val log = logger<AgentCatalogEngine>()
     private val lock = Any()
     private val generation = AtomicInteger()
     private val stateRef = AtomicReference<CatalogState>(CatalogState.Off)
-    private val fallbackNotified = AtomicBoolean(false)
+    private val failureNotified = AtomicBoolean(false)
     private val timer: ScheduledFuture<*>? = scheduler?.scheduleWithFixedDelay(
         { refresh(forceNetwork = true) },
         refreshPeriodHours,
@@ -75,15 +75,14 @@ class AgentCatalogEngine(
     /** True when the merged catalog is the one Air reads. */
     fun isActive(): Boolean = state == CatalogState.Active
 
-    /** True when the accounts are, or are about to be, served by the catalog, so acp.json must not carry them. */
+    /** True when the accounts are, or are about to be, served by the catalog. */
     fun isCatalogMode(): Boolean = state.let { it == CatalogState.Active || it == CatalogState.Starting }
 
     /**
-     * Starts the catalog mode in the background. Does nothing when the preference is off or when a start is
-     * in progress or done. From Off or Fallback it moves to Starting right away.
+     * Starts the catalog mode in the background. Does nothing when a start is in progress or done. From Off or
+     * Failed it moves to Starting right away.
      */
     fun start() {
-        if (!deps.enabled()) return
         val previous = state
         if (previous == CatalogState.Starting || previous == CatalogState.Active) return
         // Read before the state changes, so a stop() that lands in between is seen by the queued task.
@@ -95,7 +94,7 @@ class AgentCatalogEngine(
     /**
      * Recomputes the catalog in the background. When Active it re-reads the official catalog (from the
      * network when [forceNetwork]) and the accounts, and changes the key only when the content changed.
-     * When not Active it runs the start logic again, if the preference is on.
+     * When not Active it runs the start logic again.
      */
     fun refresh(forceNetwork: Boolean) {
         val queuedAt = generation.get()
@@ -104,8 +103,7 @@ class AgentCatalogEngine(
 
     /**
      * Stops the local server and, when [resetKey] is true, gives the Air Registry key back (only when its
-     * value is ours). Leaves the state Off and cancels the queued work. acp.json is not touched: the caller
-     * decides whether the accounts go back to it.
+     * value is ours). Leaves the state Off and cancels the queued work. acp.json is not touched.
      */
     fun stop(resetKey: Boolean) {
         generation.incrementAndGet()
@@ -145,7 +143,7 @@ class AgentCatalogEngine(
         when (state) {
             CatalogState.Active -> refreshActive(queuedAt, forceNetwork)
             CatalogState.Starting -> Unit
-            else -> if (deps.enabled()) runStart(queuedAt)
+            else -> runStart(queuedAt)
         }
     }
 
@@ -158,23 +156,23 @@ class AgentCatalogEngine(
             prepare()
         } catch (e: Exception) {
             logFailure("Catalog preparation failed", e)
-            Prepared.Failed(FallbackReason.SERVER)
+            Prepared.Failed(FailureReason.SERVER)
         } catch (e: LinkageError) {
             logFailure("Catalog preparation failed", e)
-            Prepared.Failed(FallbackReason.SERVER)
+            Prepared.Failed(FailureReason.SERVER)
         }
         synchronized(lock) {
             if (generation.get() != queuedAt) return
             when (prepared) {
-                is Prepared.Failed -> enterFallback(prepared.reason)
+                is Prepared.Failed -> fail(prepared.reason)
                 is Prepared.Ready -> try {
-                    if (!activate(prepared)) enterFallback(FallbackReason.FOREIGN_REGISTRY)
+                    if (!activate(prepared)) fail(FailureReason.FOREIGN_REGISTRY)
                 } catch (e: Exception) {
                     logFailure("Catalog could not start", e)
-                    enterFallback(FallbackReason.SERVER)
+                    fail(FailureReason.SERVER)
                 } catch (e: LinkageError) {
                     logFailure("Catalog could not start", e)
-                    enterFallback(FallbackReason.SERVER)
+                    fail(FailureReason.SERVER)
                 }
             }
         }
@@ -183,12 +181,12 @@ class AgentCatalogEngine(
     /** The checks of the start flow that need no server and no file: key, platform, bridge, official catalog. */
     private fun prepare(): Prepared {
         val key = deps.registryKey
-        if (!key.isAvailable()) return Prepared.Failed(FallbackReason.NO_KEY)
-        if (!key.isFreeOrOurs()) return Prepared.Failed(FallbackReason.FOREIGN_REGISTRY)
-        val platform = deps.platformKey() ?: return Prepared.Failed(FallbackReason.UNSUPPORTED_PLATFORM)
-        val bridge = deps.bridgeJar() ?: return Prepared.Failed(FallbackReason.NO_BRIDGE)
+        if (!key.isAvailable()) return Prepared.Failed(FailureReason.NO_KEY)
+        if (!key.isFreeOrOurs()) return Prepared.Failed(FailureReason.FOREIGN_REGISTRY)
+        val platform = deps.platformKey() ?: return Prepared.Failed(FailureReason.UNSUPPORTED_PLATFORM)
+        val bridge = deps.bridgeJar() ?: return Prepared.Failed(FailureReason.NO_BRIDGE)
         // At the start the network comes first, so a stale copy on disk does not hold the catalog back.
-        val official = officialAtStart() ?: return Prepared.Failed(FallbackReason.NO_OFFICIAL)
+        val official = officialAtStart() ?: return Prepared.Failed(FailureReason.NO_OFFICIAL)
         return Prepared.Ready(platform, bridge, official)
     }
 
@@ -205,7 +203,7 @@ class AgentCatalogEngine(
         }
 
     /**
-     * Starts the server and makes Air read the merged catalog. Called under [lock]; any exception means Fallback(SERVER).
+     * Starts the server and makes Air read the merged catalog. Called under [lock]; any exception means Failed(SERVER).
      * Returns false, with no catalog file written and the key untouched, when the key became someone else's since the checks.
      */
     private fun activate(ready: Prepared.Ready): Boolean {
@@ -235,7 +233,6 @@ class AgentCatalogEngine(
         deps.registryKey.point(file)
         session = started
         currentFile = name
-        deps.clearAcpJson()
         deleteOtherCatalogs(dir, name)
         saveState(stateFile, port, name, ready.official)
 
@@ -256,7 +253,7 @@ class AgentCatalogEngine(
             if (name == currentFile && Files.isRegularFile(dir.resolve(name))) return
             // Re-check the ownership before every change of the key; a foreign key ends the catalog mode.
             if (!deps.registryKey.isFreeOrOurs()) {
-                enterFallback(FallbackReason.FOREIGN_REGISTRY)
+                fail(FailureReason.FOREIGN_REGISTRY)
                 return
             }
             val file = writeCatalog(dir, name, text)
@@ -281,23 +278,19 @@ class AgentCatalogEngine(
         return CatalogComposer.compose(official, accounts, setup).toString()
     }
 
-    /** Leaves the catalog mode: stops the server, hands the key back when it is ours, and puts the accounts back in acp.json. */
-    private fun enterFallback(reason: FallbackReason) {
+    /**
+     * Leaves the catalog mode after a failure: stops the server and hands the key back when it is ours.
+     * The accounts are not in Air until a later start works.
+     */
+    private fun fail(reason: FailureReason) {
         stopServer()
         // With no key, or a key that is someone else's, there is nothing of ours to hand back.
-        if (reason != FallbackReason.NO_KEY && reason != FallbackReason.FOREIGN_REGISTRY) handKeyBack()
+        if (reason != FailureReason.NO_KEY && reason != FailureReason.FOREIGN_REGISTRY) handKeyBack()
         session = null
         currentFile = null
-        stateRef.set(CatalogState.Fallback(reason))
-        try {
-            deps.restoreAcpJson()
-        } catch (e: Exception) {
-            logFailure("acp.json could not be restored", e)
-        } catch (e: LinkageError) {
-            logFailure("acp.json could not be restored", e)
-        }
-        // Only the first fallback of the session notifies, however many times the start is retried.
-        if (fallbackNotified.compareAndSet(false, true)) deps.notifyFallback(reason)
+        stateRef.set(CatalogState.Failed(reason))
+        // Only the first failure of the session notifies, however many times the start is retried.
+        if (failureNotified.compareAndSet(false, true)) deps.notifyFailed(reason)
     }
 
     private fun stopServer() {

@@ -2,7 +2,6 @@ package br.com.ksfreitas.ccagentsseatsforair.acp
 
 import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
 import br.com.ksfreitas.ccagentsseatsforair.shared.JsonFiles
-import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
 import br.com.ksfreitas.ccagentsseatsforair.shared.arr
 import br.com.ksfreitas.ccagentsseatsforair.shared.jsonOf
 import br.com.ksfreitas.ccagentsseatsforair.shared.obj
@@ -40,7 +39,7 @@ class AcpJsonException(message: String) : Exception(message)
 /** Outcome of [AcpJsonSync.sync]: whether acp.json changed and the keys this plugin manages. */
 data class SyncResult(val changed: Boolean, val keys: List<String>)
 
-/** Keeps the plugin's agents in `~/.jetbrains/acp.json` in line with the profiles. */
+/** Removes the plugin's old agents from `~/.jetbrains/acp.json`; the accounts reach Air through the local catalog. */
 class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
 
     /**
@@ -51,9 +50,18 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
      * remaining slots in [entries] order, and what is left goes at the end. A reordering alone counts
      * as a change. Throws [AcpJsonException] and writes nothing when
      * acp.json is not a JSON object, or when `agent_servers` exists but is not an object. Syncs run
-     * one at a time within the JVM.
+     * one at a time within the JVM. When nothing is left to write and acp.json has no `agent_servers` (or does not
+     * exist), the file is not written and `changed` is false. Production passes an empty list (the cleanup of the
+     * plugin's old entries); non-empty lists are kept for tests and the placement rules above. With nothing recorded
+     * and nothing to write, acp.json is not read.
      */
     fun sync(entries: List<AcpAgentEntry>): SyncResult = synchronized(LOCK) {
+        val previous = previousKeys()
+        // Nothing of the plugin's is recorded: acp.json is left alone, even when another tool's copy is broken.
+        if (entries.isEmpty() && previous.isEmpty()) {
+            recordKeys(emptyList())
+            return@synchronized SyncResult(false, emptyList())
+        }
         val file = paths.acpJsonFile
         val existed = Files.exists(file)
         val root = if (existed) readRoot(file) else JsonObject(emptyMap())
@@ -62,7 +70,6 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
         }
         val keys = entries.map { it.key }
         val managed = keys.toSet()
-        val previous = previousKeys()
 
         val servers = root.obj("agent_servers") ?: JsonObject(emptyMap())
         val kept = servers.filterKeys { key -> key in managed || key !in previous }
@@ -88,9 +95,11 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
         }
         unplaced.forEach { merged[it] = values.getValue(it) }
 
+        // Nothing to write and no agent_servers (or no file): leave acp.json as it is, and report no change.
+        val skipFile = merged.isEmpty() && root["agent_servers"] == null
         val newRoot = root.with("agent_servers", JsonObject(merged))
         // Equal JsonObjects compare equal regardless of key order, so a reordering needs its own check.
-        val changed = newRoot != root || servers.keys.toList() != merged.keys.toList()
+        val changed = !skipFile && (newRoot != root || servers.keys.toList() != merged.keys.toList())
         if (changed) {
             if (existed) {
                 Files.copy(
@@ -102,19 +111,16 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
             }
             JsonFiles.writeObject(file, newRoot)
         }
-        JsonFiles.update(paths.stateFile, { emptyState() }) { old ->
-            JsonObject(old + jsonOf("version" to 1, "acpKeys" to keys))
-        }
+        recordKeys(keys)
         SyncResult(changed, keys)
     }
 
-    /**
-     * The sync used while the catalog mode serves the accounts. A non-null [legacy] list is written like any sync and
-     * reports the real `changed`, because Air reads acp.json only at start. A null list removes the plugin's entries and
-     * reports `changed = false`: Air picks the accounts up from the catalog without a restart.
-     */
-    fun syncForCatalogMode(legacy: List<AcpAgentEntry>?): SyncResult =
-        if (legacy == null) sync(emptyList()).copy(changed = false) else sync(legacy)
+    /** Records [keys] as the plugin's keys in state.json and drops the legacy window field. */
+    private fun recordKeys(keys: List<String>) {
+        JsonFiles.update(paths.stateFile, { emptyState() }) { old ->
+            JsonObject(old - LEGACY_WINDOW_FIELD + jsonOf("version" to 1, "acpKeys" to keys))
+        }
+    }
 
     /** Parses acp.json as a JSON object, skipping one leading byte-order mark. Never renames or repairs the file. */
     private fun readRoot(file: Path): JsonObject {
@@ -152,67 +158,24 @@ class AcpJsonSync(private val paths: CcAgentsSeatsForAirPaths) {
         /** UTF-8 byte-order mark (U+FEFF) that some editors and Windows PowerShell 5.1 write at the start of a file. */
         private val BYTE_ORDER_MARK = Char(0xFEFF)
 
-        /**
-         * Desired entries: one per profile in config order, keyed "Claude Code · <profile name>". Each
-         * entry runs the bridge jar with the profile id, so the agent always uses that profile's account.
-         * Agents of profiles removed since the last sync are dropped by [AcpJsonSync.sync] through
-         * state.json `acpKeys`, which also clears the entry of the retired automatic agent.
-         */
-        fun desiredEntries(
-            config: ProfilesConfig,
-            javaPath: String,
-            bridgeJar: String,
-            localeTag: String,
-        ): List<AcpAgentEntry> = config.profiles.map { profile ->
-            AcpAgentEntry(
-                key = NAME_PREFIX + profile.name,
-                command = javaPath,
-                args = bridgeArgs(profile.id, bridgeJar, localeTag),
-                useIdeMcp = config.useIdeMcp,
-            )
-        }
+        // Field of the removed legacy agents window (0.1.28 to 0.1.30); dropped on the next sync.
+        private const val LEGACY_WINDOW_FIELD = "legacyAgents"
 
         /**
-         * Legacy entries: one per profile, with the same key as [desiredEntries], running the bridge with --legacy.
-         * Air derives the agent id of a chat row from the acp.json key ("Claude Code · Personal" becomes
-         * acp.claude-code-personal), so the key must stay identical to the one written before catalog mode.
-         * These agents let Air delete the rows it kept from that time; they list nothing and keep the transcripts.
-         */
-        fun legacyEntries(
-            config: ProfilesConfig,
-            javaPath: String,
-            bridgeJar: String,
-            localeTag: String,
-        ): List<AcpAgentEntry> = config.profiles.map { profile ->
-            AcpAgentEntry(
-                key = NAME_PREFIX + profile.name,
-                command = javaPath,
-                args = bridgeArgs(profile.id, bridgeJar, localeTag, legacy = true),
-                useIdeMcp = false,
-            )
-        }
-
-        /**
-         * Arguments that run [bridgeJar] for the profile [profileId] with [localeTag]. Shared with the
-         * merged catalog, so both launch the bridge the same way. With [legacy] set, `--legacy` is appended
-         * at the end (see [legacyEntries]).
+         * Arguments that run [bridgeJar] for the profile [profileId] with [localeTag], used by the merged catalog.
          */
         fun bridgeArgs(
             profileId: String,
             bridgeJar: String,
             localeTag: String,
-            legacy: Boolean = false,
-        ): List<String> {
-            val args = listOf(
-                "-Dfile.encoding=UTF-8",
-                "-jar",
-                bridgeJar,
-                "--profile",
-                profileId,
-                "--locale",
-                localeTag,
-            )
-            return if (legacy) args + "--legacy" else args
-        }
+        ): List<String> = listOf(
+            "-Dfile.encoding=UTF-8",
+            "-jar",
+            bridgeJar,
+            "--profile",
+            profileId,
+            "--locale",
+            localeTag,
+        )
     }
 }

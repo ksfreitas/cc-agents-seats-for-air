@@ -9,7 +9,7 @@ import java.nio.file.Path
 
 /** The state of the catalog mode, as described in the state machine of the architecture. */
 sealed interface CatalogState {
-    /** Not running: the preference is off, the IDE is closing or the plugin is unloading. */
+    /** Not running: not started yet, the IDE is closing or the plugin is unloading. */
     data object Off : CatalogState
 
     /** A start is in progress on the background executor. */
@@ -18,12 +18,12 @@ sealed interface CatalogState {
     /** The key points at the merged catalog and the local server is serving the archive and the icon. */
     data object Active : CatalogState
 
-    /** The catalog mode could not start and the accounts stay in acp.json. */
-    data class Fallback(val reason: FallbackReason) : CatalogState
+    /** The catalog could not start; the accounts are not in Air until a later start works. */
+    data class Failed(val reason: FailureReason) : CatalogState
 }
 
 /** Why the catalog mode did not start. */
-enum class FallbackReason { NO_KEY, FOREIGN_REGISTRY, NO_OFFICIAL, UNSUPPORTED_PLATFORM, SERVER, NO_BRIDGE }
+enum class FailureReason { NO_KEY, FOREIGN_REGISTRY, NO_OFFICIAL, UNSUPPORTED_PLATFORM, SERVER, NO_BRIDGE }
 
 /** The local server as the service sees it, so tests can replace it. */
 interface CatalogServer {
@@ -60,9 +60,6 @@ interface CatalogDeps {
     /** The local server. One instance for the whole life of the engine. */
     val server: CatalogServer
 
-    /** True when the user preference asks for the catalog mode. */
-    fun enabled(): Boolean
-
     /** The latest valid official catalog, or null; see [OfficialCatalogFetcher.latest]. */
     fun officialCatalog(forceNetwork: Boolean): JsonObject?
 
@@ -87,17 +84,11 @@ interface CatalogDeps {
     /** Description of the agent of the account [accountName], in the IDE language. */
     fun description(accountName: String): String
 
-    /** Removes the plugin's own entries from acp.json, keeping the third-party ones. */
-    fun clearAcpJson()
-
-    /** Writes the accounts to acp.json again. */
-    fun restoreAcpJson()
-
     /** Tells the user, the first time ever, that the catalog mode is on. */
     fun notifyEnabled()
 
-    /** Tells the user that the catalog mode could not start. */
-    fun notifyFallback(reason: FallbackReason)
+    /** Tells the user that the catalog could not start, why, and that the accounts are not in Air. */
+    fun notifyFailed(reason: FailureReason)
 }
 
 /** The real dependencies of the catalog mode. */
@@ -112,11 +103,9 @@ class ProductionCatalogDeps : CatalogDeps {
 
     private val fetcher by lazy { OfficialCatalogFetcher(catalogDir.resolve("official").resolve("registry.zip")) }
 
-    override fun enabled(): Boolean = CatalogSetting.enabled
-
     override fun officialCatalog(forceNetwork: Boolean): JsonObject? = fetcher.latest(forceNetwork)
 
-    // The default profile gets its display name from the same bundle key that syncAgents() uses for acp.json.
+    // The default profile gets its display name from the profile.default.name bundle key, as everywhere else.
     override fun accounts(): List<CatalogAccount> =
         ProfileStore(paths).load(CcAgentsSeatsForAirBundle.message("profile.default.name")).profiles
             .map { CatalogAccount(it.id, it.name) }
@@ -134,15 +123,7 @@ class ProductionCatalogDeps : CatalogDeps {
     override fun description(accountName: String): String =
         CcAgentsSeatsForAirBundle.message("catalog.agent.description", accountName)
 
-    override fun clearAcpJson() {
-        CcAgentsSeatsForAirEnvironment.clearAcpJson()
-    }
-
-    override fun restoreAcpJson() {
-        CcAgentsSeatsForAirEnvironment.syncAcpJson()
-    }
-
     override fun notifyEnabled() = CcAgentsSeatsForAirNotifier.catalogEnabled()
 
-    override fun notifyFallback(reason: FallbackReason) = CcAgentsSeatsForAirNotifier.catalogFallback(reason)
+    override fun notifyFailed(reason: FailureReason) = CcAgentsSeatsForAirNotifier.catalogFailed(reason)
 }

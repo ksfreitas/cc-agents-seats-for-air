@@ -99,6 +99,8 @@ class AcpAgent(
      * Handlers of the legacy agent: the acp.json agent that keeps the chat rows Air saved before catalog mode, so
      * Air can delete them. It lists nothing, so it adds no row; session/delete drops only Air's row and keeps the
      * transcript, which the account's catalog agent still lists; opening or starting a chat is refused.
+     * Kept only for the acp.json entries written by plugin versions 0.1.27 to 0.1.30, which Air may still start
+     * until the IDE restarts after the update; the plugin no longer writes them.
      */
     private fun registerLegacy() {
         connection.onRequest("initialize") { params -> initialize(params) }

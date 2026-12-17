@@ -6,7 +6,9 @@ import java.nio.file.Path
  * Parsed command line of the bridge.
  *
  * @param legacy true when the bridge serves only the chats Air kept from before catalog mode (it lists nothing,
- * deletes no transcript and refuses new or reopened chats).
+ * deletes no transcript and refuses new or reopened chats). Kept only for the acp.json entries written by plugin
+ * versions 0.1.27 to 0.1.30, which Air may still start until the IDE restarts after the update; the plugin no
+ * longer writes them.
  */
 data class BridgeArgs(val profile: String, val locale: String, val home: Path?, val legacy: Boolean = false) {
     companion object {

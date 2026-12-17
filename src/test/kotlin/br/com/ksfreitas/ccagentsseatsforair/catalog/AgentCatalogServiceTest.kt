@@ -63,10 +63,8 @@ class AgentCatalogServiceTest {
         val catalog = Json.parseToJsonElement(Files.readString(pointed)).jsonObject
         val ids = catalog.getValue("agents").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }
         assertEquals(listOf("official-a", "cc-agents-seats-default", "cc-agents-seats-work"), ids)
-        assertEquals(1, deps.clearCalls)
-        assertEquals(0, deps.restoreCalls)
         assertEquals(1, deps.enabledNotices)
-        assertEquals(0, deps.fallbackNotices.size)
+        assertEquals(0, deps.failureNotices.size)
 
         assertFalse(Files.exists(catalogDir.resolve("registry-old000000000.json")))
         assertTrue(Files.exists(catalogDir.resolve("notes.txt")))
@@ -101,40 +99,35 @@ class AgentCatalogServiceTest {
     }
 
     @Test
-    fun `preference off makes start do nothing`() {
-        deps.enabled = false
+    fun `refresh from Off runs the start and reaches Active`() {
+        engine.refresh(false)
 
-        engine.start()
-
-        assertEquals(CatalogState.Off, engine.state)
-        assertEquals(0, deps.server.startCalls)
-        assertEquals(0, deps.registry.setCalls)
-        assertEquals(0, deps.clearCalls)
+        assertEquals(CatalogState.Active, engine.state)
     }
 
     @Test
-    fun `missing key falls back without touching any key`() {
+    fun `missing key fails without touching any key`() {
         deps.registry.values.remove(AirRegistryKey.PATH_KEY)
 
         engine.start()
 
-        assertFallback(FallbackReason.NO_KEY)
+        assertFailed(FailureReason.NO_KEY)
         assertKeyUntouched()
     }
 
     @Test
-    fun `foreign registry falls back without touching any key`() {
+    fun `foreign registry fails without touching any key`() {
         deps.registry.values[AirRegistryKey.URL_KEY] = "https://example.com/registry.json"
 
         engine.start()
 
-        assertFallback(FallbackReason.FOREIGN_REGISTRY)
+        assertFailed(FailureReason.FOREIGN_REGISTRY)
         assertKeyUntouched()
         assertEquals("https://example.com/registry.json", deps.registry.values[AirRegistryKey.URL_KEY])
     }
 
     @Test
-    fun `foreign path falls back and is never reset`() {
+    fun `foreign path fails and is never reset`() {
         deps.registry.values[AirRegistryKey.PATH_KEY] = temporaryFolder.root.toPath().resolve("other.json").toString()
 
         engine.start()
@@ -142,46 +135,46 @@ class AgentCatalogServiceTest {
 
         assertEquals(CatalogState.Off, engine.state)
         assertTrue(deps.registry.resetKeys.isEmpty())
-        assertEquals(1, deps.fallbackNotices.size)
+        assertEquals(1, deps.failureNotices.size)
     }
 
     @Test
-    fun `no official catalog falls back`() {
+    fun `no official catalog fails`() {
         deps.official = null
 
         engine.start()
 
-        assertFallback(FallbackReason.NO_OFFICIAL)
+        assertFailed(FailureReason.NO_OFFICIAL)
         assertKeyUntouched()
     }
 
     @Test
-    fun `unsupported platform falls back`() {
+    fun `unsupported platform fails`() {
         deps.platform = null
 
         engine.start()
 
-        assertFallback(FallbackReason.UNSUPPORTED_PLATFORM)
+        assertFailed(FailureReason.UNSUPPORTED_PLATFORM)
         assertKeyUntouched()
     }
 
     @Test
-    fun `missing bridge falls back`() {
+    fun `missing bridge fails`() {
         deps.bridge = null
 
         engine.start()
 
-        assertFallback(FallbackReason.NO_BRIDGE)
+        assertFailed(FailureReason.NO_BRIDGE)
         assertKeyUntouched()
     }
 
     @Test
-    fun `server start failure falls back and stops the server`() {
+    fun `server start failure fails and stops the server`() {
         deps.server.failStart = true
 
         engine.start()
 
-        assertFallback(FallbackReason.SERVER)
+        assertFailed(FailureReason.SERVER)
         assertKeyUntouched()
         assertTrue(deps.server.stopCalls >= 1)
         assertFalse(Files.exists(catalogDir.resolve("catalog-state.json")))
@@ -189,47 +182,44 @@ class AgentCatalogServiceTest {
 
     @Test
     fun `a failure after the key was pointed hands the key back`() {
-        deps.failClear = true
+        deps.failNotifyEnabled = true
 
         engine.start()
 
-        assertEquals(CatalogState.Fallback(FallbackReason.SERVER), engine.state)
-        assertEquals(listOf(FallbackReason.SERVER), deps.fallbackNotices)
-        assertEquals(1, deps.restoreCalls)
+        assertEquals(CatalogState.Failed(FailureReason.SERVER), engine.state)
+        assertEquals(listOf(FailureReason.SERVER), deps.failureNotices)
         assertEquals(listOf(AirRegistryKey.PATH_KEY), deps.registry.resetKeys)
         assertEquals("", deps.registry.values[AirRegistryKey.PATH_KEY])
     }
 
     @Test
-    fun `fallback notifies once per session even after a second attempt`() {
+    fun `failure notifies once per session even after a second attempt`() {
         deps.official = null
 
         engine.start()
         engine.start()
         engine.refresh(true)
 
-        assertEquals(CatalogState.Fallback(FallbackReason.NO_OFFICIAL), engine.state)
-        assertEquals(listOf(FallbackReason.NO_OFFICIAL), deps.fallbackNotices)
-        assertEquals(3, deps.restoreCalls)
+        assertEquals(CatalogState.Failed(FailureReason.NO_OFFICIAL), engine.state)
+        assertEquals(listOf(FailureReason.NO_OFFICIAL), deps.failureNotices)
 
         deps.platform = null
         engine.start()
 
-        assertEquals(CatalogState.Fallback(FallbackReason.UNSUPPORTED_PLATFORM), engine.state)
-        assertEquals(1, deps.fallbackNotices.size)
+        assertEquals(CatalogState.Failed(FailureReason.UNSUPPORTED_PLATFORM), engine.state)
+        assertEquals(1, deps.failureNotices.size)
     }
 
     @Test
-    fun `refresh recovers from a fallback`() {
+    fun `refresh recovers from a failure`() {
         deps.official = null
         engine.start()
-        assertFallback(FallbackReason.NO_OFFICIAL)
+        assertFailed(FailureReason.NO_OFFICIAL)
 
         deps.official = catalogOf("official-a")
         engine.refresh(true)
 
         assertEquals(CatalogState.Active, engine.state)
-        assertEquals(1, deps.clearCalls)
     }
 
     @Test
@@ -260,13 +250,12 @@ class AgentCatalogServiceTest {
         assertTrue(Files.exists(Path.of(after)))
         assertEquals(listOf(Path.of(after).fileName.toString()), registryFiles())
         assertEquals(2, deps.registry.setCalls)
-        assertEquals(1, deps.clearCalls)
         val state = Json.parseToJsonElement(Files.readString(catalogDir.resolve("catalog-state.json"))).jsonObject
         assertEquals(Path.of(after).fileName.toString(), state.getValue("catalogFile").jsonPrimitive.content)
     }
 
     @Test
-    fun `refresh falls back when the path key became a foreign path after the start`() {
+    fun `refresh fails when the path key became a foreign path after the start`() {
         engine.start()
         val foreign = temporaryFolder.root.toPath().resolve("other.json").toString()
         deps.registry.values[AirRegistryKey.PATH_KEY] = foreign
@@ -275,12 +264,12 @@ class AgentCatalogServiceTest {
         deps.official = catalogOf("official-a", "official-b")
         engine.refresh(false)
 
-        assertForeignFallbackAfterStart(setCalls)
+        assertForeignFailureAfterStart(setCalls)
         assertEquals(foreign, deps.registry.values[AirRegistryKey.PATH_KEY])
     }
 
     @Test
-    fun `refresh falls back when the url key was set after the start`() {
+    fun `refresh fails when the url key was set after the start`() {
         engine.start()
         val pointed = deps.registry.values.getValue(AirRegistryKey.PATH_KEY)
         deps.registry.values[AirRegistryKey.URL_KEY] = "https://example.com/registry.json"
@@ -289,20 +278,19 @@ class AgentCatalogServiceTest {
         deps.official = catalogOf("official-a", "official-b")
         engine.refresh(false)
 
-        assertForeignFallbackAfterStart(setCalls)
+        assertForeignFailureAfterStart(setCalls)
         assertEquals("https://example.com/registry.json", deps.registry.values[AirRegistryKey.URL_KEY])
         assertEquals(pointed, deps.registry.values[AirRegistryKey.PATH_KEY])
     }
 
     @Test
-    fun `refresh with an unchanged catalog and a key that is ours does not fall back`() {
+    fun `refresh with an unchanged catalog and a key that is ours does not fail`() {
         engine.start()
 
         engine.refresh(false)
 
         assertEquals(CatalogState.Active, engine.state)
-        assertTrue(deps.fallbackNotices.isEmpty())
-        assertEquals(0, deps.restoreCalls)
+        assertTrue(deps.failureNotices.isEmpty())
     }
 
     @Test
@@ -313,7 +301,7 @@ class AgentCatalogServiceTest {
         engine.refresh(false)
 
         assertEquals(CatalogState.Active, engine.state)
-        assertTrue(deps.fallbackNotices.isEmpty())
+        assertTrue(deps.failureNotices.isEmpty())
     }
 
     @Test
@@ -328,7 +316,7 @@ class AgentCatalogServiceTest {
         assertEquals(CatalogState.Off, queued.state)
         assertEquals(0, deps.server.startCalls)
         assertEquals(0, deps.registry.setCalls)
-        assertTrue(deps.fallbackNotices.isEmpty())
+        assertTrue(deps.failureNotices.isEmpty())
     }
 
     @Test
@@ -367,7 +355,6 @@ class AgentCatalogServiceTest {
         assertEquals("", deps.registry.values[AirRegistryKey.PATH_KEY])
         assertTrue(deps.server.stopCalls >= 1)
         assertFalse(deps.server.running)
-        assertEquals(0, deps.restoreCalls)
     }
 
     @Test
@@ -454,20 +441,17 @@ class AgentCatalogServiceTest {
         }
     }
 
-    private fun assertFallback(reason: FallbackReason) {
-        assertEquals(CatalogState.Fallback(reason), engine.state)
+    private fun assertFailed(reason: FailureReason) {
+        assertEquals(CatalogState.Failed(reason), engine.state)
         assertFalse(engine.isActive())
-        assertEquals(listOf(reason), deps.fallbackNotices)
-        assertEquals(1, deps.restoreCalls)
-        assertEquals(0, deps.clearCalls)
+        assertEquals(listOf(reason), deps.failureNotices)
         assertEquals(0, deps.enabledNotices)
     }
 
     /** The engine left the catalog mode for FOREIGN_REGISTRY without writing the key, a new file or a reset. */
-    private fun assertForeignFallbackAfterStart(setCallsBefore: Int) {
-        assertEquals(CatalogState.Fallback(FallbackReason.FOREIGN_REGISTRY), engine.state)
-        assertEquals(listOf(FallbackReason.FOREIGN_REGISTRY), deps.fallbackNotices)
-        assertEquals(1, deps.restoreCalls)
+    private fun assertForeignFailureAfterStart(setCallsBefore: Int) {
+        assertEquals(CatalogState.Failed(FailureReason.FOREIGN_REGISTRY), engine.state)
+        assertEquals(listOf(FailureReason.FOREIGN_REGISTRY), deps.failureNotices)
         assertEquals(setCallsBefore, deps.registry.setCalls)
         assertTrue(deps.registry.resetKeys.isEmpty())
         assertEquals(1, registryFiles().size)
@@ -492,18 +476,14 @@ class AgentCatalogServiceTest {
         override val registryKey = AirRegistryKey(catalogDir, registry)
         override val server = FakeServer()
 
-        var enabled = true
         var official: JsonObject? = catalogOf("official-a")
         var accounts = listOf(CatalogAccount("default", "Personal"), CatalogAccount("work", "Work"))
         var platform: String? = "windows-x86_64"
         var bridge: Path? = bridgeJar
-        var failClear = false
-        var clearCalls = 0
-        var restoreCalls = 0
+        var failNotifyEnabled = false
         var enabledNotices = 0
-        val fallbackNotices = mutableListOf<FallbackReason>()
+        val failureNotices = mutableListOf<FailureReason>()
 
-        override fun enabled() = enabled
         override fun officialCatalog(forceNetwork: Boolean) = official
         override fun accounts() = accounts
         override fun platformKey() = platform
@@ -513,21 +493,13 @@ class AgentCatalogServiceTest {
         override fun pluginVersion() = "1.2.3"
         override fun description(accountName: String) = "Runs $accountName"
 
-        override fun clearAcpJson() {
-            clearCalls++
-            if (failClear) throw IOException("acp.json is locked")
-        }
-
-        override fun restoreAcpJson() {
-            restoreCalls++
-        }
-
         override fun notifyEnabled() {
             enabledNotices++
+            if (failNotifyEnabled) throw IOException("notice failed")
         }
 
-        override fun notifyFallback(reason: FallbackReason) {
-            fallbackNotices += reason
+        override fun notifyFailed(reason: FailureReason) {
+            failureNotices += reason
         }
     }
 
@@ -540,7 +512,6 @@ class AgentCatalogServiceTest {
         override val registryKey = AirRegistryKey(catalogDir, registry)
         override val server: CatalogServer = LoopbackCatalogServer()
 
-        override fun enabled() = true
         override fun officialCatalog(forceNetwork: Boolean): JsonObject = catalogOf("official-a")
         override fun accounts() = listOf(CatalogAccount("default", "Personal"))
         override fun platformKey() = "windows-x86_64"
@@ -549,10 +520,8 @@ class AgentCatalogServiceTest {
         override fun localeTag() = "en"
         override fun pluginVersion() = "1.2.3"
         override fun description(accountName: String) = "Runs $accountName"
-        override fun clearAcpJson() = Unit
-        override fun restoreAcpJson() = Unit
         override fun notifyEnabled() = Unit
-        override fun notifyFallback(reason: FallbackReason) = Unit
+        override fun notifyFailed(reason: FailureReason) = Unit
     }
 
     private class FakeServer : CatalogServer {

@@ -22,7 +22,7 @@ Specs: [specs/archived/claude-chat-multi-account/](specs/archived/claude-chat-mu
 - JSON only through the `kotlinx-serialization-json` tree API (`JsonElement`, `buildJsonObject`, `Json.parseToJsonElement`). Never use `@Serializable`.
 - Package root: `br.com.ksfreitas.ccagentsseatsforair`.
 - No IntelliJ `@ApiStatus.Internal` APIs.
-- Air's agent registration, Agents page cards, agent icons and agent settings live in internal modules (visibility="internal", namespace "jetbrains"). Do not depend on them, use reflection on them or declare the "jetbrains" namespace; agents are registered through ~/.jetbrains/acp.json (fallback) or through the local catalog (`catalog/`, see below). The only link with Air is its Registry keys `air.acp.registry.path` and `air.acp.registry.url`, which only `catalog/AirRegistryKey.kt` may touch; the local catalog server listens on 127.0.0.1 only. No `sun.misc.Unsafe` and no `setAccessible` on platform or Air classes; ArchitectureRulesTest enforces it.
+- Air's agent registration, Agents page cards, agent icons and agent settings live in internal modules (visibility="internal", namespace "jetbrains"). Do not depend on them, use reflection on them or declare the "jetbrains" namespace; agents are registered only through the local catalog (`catalog/`, see below); the plugin only removes its own old entries from ~/.jetbrains/acp.json. The only link with Air is its Registry keys `air.acp.registry.path` and `air.acp.registry.url`, which only `catalog/AirRegistryKey.kt` may touch; the local catalog server listens on 127.0.0.1 only. No `sun.misc.Unsafe` and no `setAccessible` on platform or Air classes; ArchitectureRulesTest enforces it.
 - The one exception to the rule above: `air/AirPromptInput.kt` fills Air's chat input with Claude Code's prompt suggestion by reflection on Air classes, behind a Settings option that is off by default. It uses only public members, never `setAccessible`, and fails silently (one warning in the log) when Air changes. The owner decided this on 2026-12-16 and accepted the risk of it breaking (ADR-017). No other file may name `com.intellij.air.` classes; ArchitectureRulesTest enforces it.
 - Process calls never run on the EDT.
 - Bridge stdout carries only ACP messages. Logs go to `~/.cc-agents-seats-for-air/logs` and stderr.
@@ -34,7 +34,8 @@ Specs: [specs/archived/claude-chat-multi-account/](specs/archived/claude-chat-mu
 - Only run the user-installed, unmodified `claude` binary.
 - Never use the Claude Agent SDK or `claude-agent-acp`.
 - Sign in only through `claude auth login`.
-- The public name is "CC Agents Seats for Air", chosen by the owner on 2026-12-15, replacing the 2026-12-13 name "Air Claude Accounts".- Icons must not use Anthropic's or JetBrains' logos. Agent display names generated in the user's acp.json (for example "Claude Code · Personal") only describe what runs, which the Claude Code terms allow in plain text.
+- The public name is "CC Agents Seats for Air", chosen by the owner on 2026-12-15, replacing the 2026-12-13 name "Air Claude Accounts".
+- Icons must not use Anthropic's or JetBrains' logos. Agent display names generated in the local catalog (for example "Claude Code · Personal") only describe what runs, which the Claude Code terms allow in plain text.
 
 ## Build and test
 

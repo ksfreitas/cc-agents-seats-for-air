@@ -40,3 +40,5 @@ Seen on 2026-12-16 with 0.1.27: the legacy `session/delete` worked (24 calls in 
 - The one-hour rule relies on `Profile.createdAt` being set only when the profile is created (`ProfileStore` does not rewrite it).
 - Air reads `acp.json` only at IDE start, so the legacy agents appear, and disappear, at a restart.
 - ADR-015 describes the legacy bridge mode (`--legacy`); its Settings option and `shouldResync` are superseded by this ADR.
+
+- Superseded by [ADR-018](018-catalog-only-connector.md): `LegacyAgentsPolicy` and the 14-day window are removed, and the `legacyAgents` field of `state.json` is dropped on the next sync.

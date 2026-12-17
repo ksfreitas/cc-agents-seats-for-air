@@ -24,8 +24,6 @@ Preparation, once per operating system:
 3. Build the plugin with `./gradlew buildPlugin -PplatformLocalPath="<IDE install dir>"` (`.\gradlew.bat` on Windows), then install `build/distributions/*.zip` through **Settings > Plugins > gear icon > Install Plugin from Disk...**.
 4. Back up `~/.jetbrains/acp.json` if it exists, and keep the backup outside the project.
 
-Cases that expect the plugin's agents in `~/.jetbrains/acp.json` need **Show the accounts as connectors in Air** switched off in **Settings > AI > Air > CC Agents Seats for Air** first (and switched on again afterwards), because catalog mode, on by default, leaves only the legacy entries (`--legacy`) in that file, or none after the 14-day window has ended.
-
 ## SC-001: Two sessions with different accounts in the same window
 
 Steps:
@@ -114,11 +112,9 @@ Expected: both chats report the marker, the skill and the plugin, and all links 
 
 ## SC-008: SC-001 to SC-006 pass on Windows, macOS and Linux
 
-Pre-condition: **Show the accounts as connectors in Air** switched off (see Setup).
-
 Steps:
 
-1. On each operating system, run SC-001 to SC-006 on a test machine. Before the run, rename `~/.cc-agents-seats-for-air` and the plugin's entries in `~/.jetbrains/acp.json`, so that the first-run behavior is tested. Do not delete `~/.claude`.
+1. On each operating system, run SC-001 to SC-006 on a test machine. Before the run, rename `~/.cc-agents-seats-for-air`, so that the first-run behavior is tested. Do not delete `~/.claude`.
 2. Record the result of each criterion:
 
 | Criterion | Windows | macOS | Linux |
@@ -134,8 +130,6 @@ Expected: every cell is pass on all three operating systems.
 
 ## Settings screen
 
-Pre-condition for steps 6 and 12: **Show the accounts as connectors in Air** switched off (see Setup).
-
 Steps:
 
 1. Open **Settings > AI > Air > CC Agents Seats for Air** and select an account that is signed in. Only **Sign Out** is enabled.
@@ -143,14 +137,13 @@ Steps:
 3. Click **Refresh Status** and check the two buttons right away. Both stay disabled until the check of the selected account ends.
 4. Select the default account, **Personal**. **Remove…** is disabled.
 5. Select an account, click **Move Up**, then **Move Down**. The account moves and the selection follows it. **Move Up** is disabled on the first row, and **Move Down** on the last row.
-6. Restart the IDE. Check that the agents in the Air agent list, and the plugin's entries in `~/.jetbrains/acp.json`, follow the new order.
+6. Without restarting the IDE, check that the agents in the Air agent picker follow the new order at once, and that `~/.jetbrains/acp.json` has no `Claude Code · ` entry from the plugin.
 7. Select an account and click **Refresh Status**. The same account stays selected.
 8. For an account that reports no sign-in method, the **Sign-In Method** column shows **—** instead of `none`.
-9. Look at the note under the accounts table. It reads "Changes to the account list apply to the Air agents after the IDE restarts." in English, and "As mudanças na lista de contas valem para os agentes do Air depois que a IDE for reiniciada." in Portuguese (Brazil).
+9. Look at the note under the accounts table. It reads "Changes to the account list reach the Air agents at once while the catalog is active (see the status below)." in English, and "As mudanças na lista de contas valem para os agentes do Air imediatamente enquanto o catálogo estiver ativo (veja o status abaixo)." in Portuguese (Brazil).
 10. Close the page and open it again. The first row of the accounts table is selected as soon as the page opens.
-11. With four or more accounts, select the first row and click **Move Down** three times quickly. The account ends on the last row, the same order is shown after you close and reopen the page, and only one notice titled "CC Agents Seats for Air agents updated" appears.
-12. With two accounts added, put a third-party entry, such as the one from A7, between the entries of two plugin agents in `~/.jetbrains/acp.json`. Move one account with **Move Down**, restart the IDE, and open `~/.jetbrains/acp.json`. The third-party entry stays at the same position in `agent_servers`, and its fields do not change.
-13. On macOS or Linux, make the data folder read-only with `chmod a-w ~/.cc-agents-seats-for-air`. Select an account that is not on the last row and click **Move Down**. An error dialog appears, and the table reloads and shows the order from `profiles.json`, not the order you clicked. Then restore the folder with `chmod u+w ~/.cc-agents-seats-for-air`, even if the check failed. On Windows, skip this step.
+11. With four or more accounts, select the first row and click **Move Down** three times quickly. The account ends on the last row, the same order is shown after you close and reopen the page, no "agents updated" notice appears, and the new order shows in Air's agent list at once.
+12. On macOS or Linux, make the data folder read-only with `chmod a-w ~/.cc-agents-seats-for-air`. Select an account that is not on the last row and click **Move Down**. An error dialog appears, and the table reloads and shows the order from `profiles.json`, not the order you clicked. Then restore the folder with `chmod u+w ~/.cc-agents-seats-for-air`, even if the check failed. On Windows, skip this step.
 
 Expected: each step behaves as written, and the note in step 9 appears in both languages.
 
@@ -216,16 +209,12 @@ Use the option names shown by Air.
 
 ### A6. Portuguese UI with the IDE in Portuguese
 
-Pre-condition: **Show the accounts as connectors in Air** switched off (see Setup).
-
 1. Install the Portuguese (Brazil) language pack and switch the IDE to Português (Brasil) through the IDE's own language setting. Restart the IDE.
 2. Check every screen from SC-005 in Portuguese, including the permission options and the not-signed-in message in a chat.
-3. Open `~/.jetbrains/acp.json`. Expected: the `--locale` argument of each agent of this plugin is `pt-BR`. The agent names, such as **Claude Code · Personal**, do not change.
-4. Switch the IDE back to English and restart. Expected: the screens are English again, and the `--locale` argument is no longer `pt-BR`.
+3. Open the newest `registry-*.json` in `~/.cc-agents-seats-for-air/catalog/`. Expected: the `--locale` argument of each agent of this plugin is `pt-BR`. The agent names, such as **Claude Code · Personal**, do not change.
+4. Switch the IDE back to English and restart. Expected: the screens are English again, and the `--locale` argument in the newest `registry-*.json` is no longer `pt-BR`.
 
 ### A7. `acp.json` keeps third-party agents
-
-Pre-condition: **Show the accounts as connectors in Air** switched off (see Setup).
 
 1. Before installing the plugin, add a third-party entry to `~/.jetbrains/acp.json` (create the file if it does not exist):
 
@@ -241,11 +230,11 @@ Pre-condition: **Show the accounts as connectors in Air** switched off (see Setu
    }
    ```
 
-2. Add accounts A and B, sign in to both, and restart the IDE. Rename account B. Remove account B with the option to delete its data turned off.
-3. After each step, open `acp.json`.
+2. Add accounts A and B, and sign in to both. Rename account B. Remove account B with the option to delete its data turned off.
+3. After each step, open `acp.json`, and check the **Agents** screen of Air. Each change shows there at once, with no restart.
 4. Replace the file with invalid JSON, restart the IDE, and then restore the valid file.
 
-Expected: the third-party entry and its `custom_field` do not change at any step. The plugin's keys follow the accounts (added, renamed and removed). An `acp.json.bak` file exists after the first change. With invalid JSON, the plugin shows the invalid `acp.json` notification and does not overwrite the file.
+Expected: the third-party entry and its `custom_field` do not change at any step. The plugin writes no `Claude Code · ` entry into `acp.json`; the accounts are added, renamed and removed through the catalog, at once, with no restart. With invalid JSON, the plugin shows the invalid `acp.json` notification and does not overwrite the file.
 
 ### A8. Outdated Claude Code
 
@@ -256,14 +245,12 @@ Expected: the third-party entry and its `custom_field` do not change at any step
 
 ### A9. Upgrade from Agent Seats keeps the data and the sign-in
 
-Pre-condition: **Show the accounts as connectors in Air** switched off (see Setup).
-
 Setup: an Agent Seats installation with accounts A and B signed in, `~/.agentseats` present, and no `~/.air-claude-accounts` folder.
 
 1. In **Settings > Plugins**, uninstall **Agent Seats**. Install Air Claude Accounts from `build/distributions/` and start the IDE.
 2. Expected: `~/.agentseats` is renamed to `~/.air-claude-accounts`, with the same contents. If a file in the old folder was open, the old folder stays and the rename runs at the next start.
 3. Open **Settings > AI > Air > CC Agents Seats for Air**. Expected: A and B show **Signed in**, and a chat with each account works without a new sign-in. On macOS, each account may need **Sign In…** again (see the upgrade note in the README).
-4. Open `~/.jetbrains/acp.json`. Expected: the agent names, such as **Claude Code · A**, are unchanged.
+4. Open the **Agents** screen of Air. Expected: the agent names, such as **Claude Code · A**, are unchanged, and `~/.jetbrains/acp.json` has no `Claude Code · ` entry from the plugin.
 
 ### A10. Settings under Air and the Tools action
 
@@ -280,14 +267,12 @@ Setup: the test skill from SC-007 (`~/.claude/skills/cc-agents-seats-for-air-tes
 
 ### A12. Upgrade from Air Claude Accounts keeps the data and the sign-in
 
-Pre-condition: **Show the accounts as connectors in Air** switched off (see Setup).
-
 Setup: an Air Claude Accounts installation with accounts A and B signed in, `~/.air-claude-accounts` present, and no `~/.cc-agents-seats-for-air` folder.
 
 1. In **Settings > Plugins**, uninstall **Air Claude Accounts**. Install CC Agents Seats for Air from `build/distributions/` and start the IDE.
 2. Expected: `~/.air-claude-accounts` is moved to `~/.cc-agents-seats-for-air`, with the same contents. If a file in the old folder was open, the old folder stays and the move runs at the next start.
 3. Open **Settings > AI > Air > CC Agents Seats for Air**. Expected: A and B show **Signed in**, and a chat with each account works without a new sign-in. On macOS, each account may need **Sign In…** again (see the upgrade note in the README).
-4. Open `~/.jetbrains/acp.json`. Expected: the agent names, such as **Claude Code · A**, are unchanged, and the entries of this plugin point to `cc-agents-seats-for-air-bridge.jar`, not to `air-claude-accounts-bridge.jar`.
+4. Open the **Agents** screen of Air. Expected: the agent names, such as **Claude Code · A**, are unchanged, and `~/.jetbrains/acp.json` has no `Claude Code · ` entry from the plugin, not even one that points to `air-claude-accounts-bridge.jar`.
 5. Restart the IDE and start a new chat. Expected: the agents are listed in the Air chat, and a chat with **Claude Code · A** works.
 6. Open **Tools > Manage Claude Accounts**. Expected: the **CC Agents Seats for Air** settings page opens.
 
@@ -324,20 +309,9 @@ Setup: the plugin zip from `build/distributions/` is installed and the IDE was r
 4. Open the old chat of the default account, which is listed from `~/.claude`. Expected: its history appears, the next prompt continues the conversation, `<id>.jsonl` exists in `~/.cc-agents-seats-for-air/profiles/default/claude/projects/<cwd>/`, and the file in `~/.claude` is still there.
 5. Run `claude` in a terminal. Expected: it is still signed in, and it keeps the history in `~/.claude`.
 
-### A16. Catalog mode: the accounts appear as agents with a card
-
-Setup: the plugin zip from `build/distributions/` is installed, the IDE was restarted, and accounts A and B are signed in.
-
-1. In **Settings > AI > Air > CC Agents Seats for Air**, clear **Show the accounts as connectors in Air** and apply. Open the **Agents** screen of Air and write down the number of official agents listed, without the accounts.
-2. Select **Show the accounts as connectors in Air** again and apply. Expected: the status line reads "Active: the accounts are in Air's agent catalog." The status line changes within a few seconds (or after you reopen the page).
-3. Open the **Agents** screen of Air. Expected: **Claude Code · A** and **Claude Code · B** are listed under **Available**, each with a card and its own icon.
-4. Click **Install** on **Claude Code · A**. Expected: it moves to **Installed** and shows the **Chat** line. Repeat for **Claude Code · B**.
-5. Open a new chat with **Claude Code · A** and send a short prompt. Expected: the chat answers, as in SC-001.
-6. Count the official agents on the **Agents** screen again. Expected: the number equals the one written down in step 1.
-
 ### A17. Account rename, add and remove update the catalog
 
-Setup: catalog mode is Active and A16 steps 1 to 4 are done.
+Setup: the catalog is Active (the status line in **Settings** reads "Active: the accounts are in Air's agent catalog."), and accounts A and B exist.
 
 1. Note the name of the `registry-<hash>.json` file in `~/.cc-agents-seats-for-air/catalog/`.
 2. In **Settings**, rename account B. Open the **Agents** screen. Expected: the agent shows the new name, `Claude Code · <new name>`. Write down whether Air needed a restart.
@@ -345,52 +319,24 @@ Setup: catalog mode is Active and A16 steps 1 to 4 are done.
 4. Add account C and open the **Agents** screen. Expected: C is listed under **Available**.
 5. Remove account C, with or without deleting its data. Expected: C leaves the **Agents** screen, and the `registry-*.json` file contains neither the name of C nor its `cc-agents-seats-` id.
 
-### A18. Turning the option off restores acp.json and Air's default catalog
-
-Setup: catalog mode is Active, with A and B listed under **Available** (A16).
-
-1. Clear **Show the accounts as connectors in Air** and apply. Close the page and open it again. Expected: the status line reads "Off: the accounts are listed through acp.json."
-2. Open `~/.jetbrains/acp.json`. Expected: **Claude Code · A** and **Claude Code · B** are back, each with its `--profile` argument.
-3. Open **Help > Find Action**, search for **Registry**, and check `air.acp.registry.path`. Expected: its value is the default, and it no longer points at a file in `~/.cc-agents-seats-for-air/catalog/`.
-4. Open the **Agents** screen. Expected: the official agents are listed, with the same count as in A16 step 1. If the accounts do not appear until the IDE restarts, write it down and restart the IDE.
-
 ### A19. Uninstalling the plugin leaves the Registry key at its default
 
-Setup: on a machine without the plugin, note the value of `air.acp.registry.path` in **Help > Find Action > Registry**. This is the default value. Then install the plugin and turn catalog mode on (A16).
+Setup: on a machine without the plugin, note the value of `air.acp.registry.path` in **Help > Find Action > Registry**. This is the default value. Then install the plugin, and check that the catalog is Active (the status line in **Settings** reads "Active: the accounts are in Air's agent catalog.").
 
 1. In **Settings > Plugins**, uninstall CC Agents Seats for Air and close the IDE. The uninstall completes at the restart.
 2. Start the IDE. Open **Help > Find Action**, search for **Registry**, and check `air.acp.registry.path`. Expected: its value is the default noted in Setup. The **Agents** screen lists only the official agents.
-3. Optional: install the plugin again, turn catalog mode on, then end the IDE process from Task Manager instead of closing it. Start the IDE with the plugin disabled in **Settings > Plugins**. Expected: `air.acp.registry.path` still points at the plugin's file, because the close handler did not run. Reset it by hand as described in the README (Catalog mode), and check that Air's official catalog returns.
+3. Optional: install the plugin again, wait until the catalog is Active, then end the IDE process from Task Manager instead of closing it. Start the IDE with the plugin disabled in **Settings > Plugins**. Expected: `air.acp.registry.path` still points at the plugin's file, because the close handler did not run. Reset it by hand as described in the README (Catalog mode), and check that Air's official catalog returns.
 
-### A20. A foreign Air catalog setting: one notice, acp.json mode
+### A20. Another registry source is configured
 
-Setup: catalog mode is Active. `air.acp.registry.url` has its default (empty) value. The case where Air has no `air.acp.registry.path` setting is covered by the unit tests of `AgentCatalogServiceTest`; this case checks a value that someone else set.
+Setup: the catalog is Active, and `air.acp.registry.url` has its default (empty) value. The case where Air has no `air.acp.registry.path` setting is covered by the unit tests of `AgentCatalogServiceTest`; this case checks a value that someone else set.
 
-1. Clear **Show the accounts as connectors in Air** and apply.
-2. In **Help > Find Action > Registry**, set `air.acp.registry.url` to `https://example.invalid/registry.json`.
-3. Select **Show the accounts as connectors in Air** and apply. Expected: one notification titled "CC Agents Seats for Air is using the acp.json mode", with the text "Another ACP registry source is already configured, so the plugin left it alone." The status line starts with "Not active:" (it changes within a few seconds, or after you reopen the page).
-4. Check `air.acp.registry.path` in the IDE Registry (**Help > Find Action > Registry**), not in `~/.jetbrains/acp.json`. Expected: it does not point at the plugin's file, and the plugin did not change the foreign setting. Then open `~/.jetbrains/acp.json`. Expected: the accounts are in it.
+1. In **Help > Find Action > Registry**, set `air.acp.registry.url` to `https://example.invalid/registry.json` and restart the IDE. Expected: one notification says "CC Agents Seats for Air could not add the accounts to Air", with the reason "Another ACP registry source is already configured, so the plugin left it alone."
+2. Open **Settings > AI > Air > CC Agents Seats for Air**. Expected: the status line starts with "Not active:" (it changes within a few seconds, or after you reopen the page).
+3. Check `air.acp.registry.path` in the IDE Registry (**Help > Find Action > Registry**). Expected: it is untouched, and it does not point at the plugin's file.
+4. Open `~/.jetbrains/acp.json`. Expected: no account is in it, so there is no `Claude Code · ` entry from the plugin.
 5. Click **Refresh Catalog** twice. Expected: no second notification in this IDE session.
-6. Reset `air.acp.registry.url` to its default value and click **Refresh Catalog**. Expected: the status line reads "Active: the accounts are in Air's agent catalog." (it changes within a few seconds, or after you reopen the page) and the accounts are replaced in `acp.json` by legacy entries (`--legacy`), or removed after the 14-day window.
-
-### A21. Offline first start falls back, and a later retry activates the catalog
-
-Setup: delete the folder `~/.cc-agents-seats-for-air/catalog/official/` so there is no saved copy of the official catalog. Turn the network off, so that `resources.jetbrains.com` cannot be reached.
-
-1. Start the IDE. Expected: one notification titled "CC Agents Seats for Air is using the acp.json mode", with the text "The official agent catalog could not be downloaded and verified yet." The status line reads "Not active:" with the same reason (it changes within a few seconds, or after you reopen the page), and the accounts are in `~/.jetbrains/acp.json`.
-2. Turn the network on, open **Settings > AI > Air > CC Agents Seats for Air**, and click **Refresh Catalog**. Expected: the status line reads "Active: the accounts are in Air's agent catalog.", `~/.cc-agents-seats-for-air/catalog/official/registry.zip` exists again, and the accounts are replaced in `acp.json` by legacy entries (`--legacy`), or removed after the 14-day window. The status line changes within a few seconds (or after you reopen the page).
-3. Open the **Agents** screen of Air. Expected: the accounts are listed under **Available**, as in A16. If the notification "Your accounts are now connectors in Air" was not shown before, it appears once now.
-
-### A22. Old chats from before catalog mode can be deleted
-
-Setup: an installation of version 0.1.21 or earlier (acp.json mode), account A signed in, and two chats with **Claude Code · A** in the test project, each with one prompt. Keep the chat list of the test project open in Air.
-
-1. Install the new build from `build/distributions/` over the old one, and restart the IDE. If the restart notice appears, restart the IDE once more.
-2. Open `~/.jetbrains/acp.json`. Expected: it has the key **Claude Code · A** (one key for each account), with `--legacy` as the last item of its `args`.
-3. In Air's chat list, right-click a row with no icon. Expected: **Delete…** is enabled. Choose it, and the row disappears.
-4. Check that the transcript `<id>.jsonl` of that chat is still in `~/.cc-agents-seats-for-air/profiles/<id>/claude/projects/<cwd>/`, and that `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` shows `session/delete legacy ... transcript kept`.
-5. Open the row with the plugin's icon for the same conversation. Expected: its history appears, and the next prompt gets an answer.
-6. To see the window end, set `"until"` of `legacyAgents` in `~/.cc-agents-seats-for-air/state.json` to a full UTC instant in the past, for example `"until": "2020-01-01T00:00:00Z"` (a value in another format, such as `2026-12-01`, cannot be read and opens the window again), and restart the IDE. Expected: the **Claude Code · A** key is gone from `~/.jetbrains/acp.json`, and Air's agent picker lists only the catalog agents.
+6. Clear `air.acp.registry.url` (reset it to its default value) and click **Refresh Catalog**. Expected: the status line reads "Active: the accounts are in Air's agent catalog." (it changes within a few seconds, or after you reopen the page), and **Claude Code · A** and **Claude Code · B** are listed under **Available** in the **Agents** screen of Air.
 
 ### A23. Settings defaults in a new chat
 
@@ -427,6 +373,23 @@ Setup: account A is signed in and the test project folder is open. The IDE runs 
 9. Plugin side alone: open a chat with **Claude Code · A** in an editor tab and send one prompt. In the bridge log `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log`, find the line `session/prompt sessionId=…` and copy the session id.
 10. Create `~/.cc-agents-seats-for-air/run/suggestions/<sessionId>.json` by hand (create the `suggestions` folder if it does not exist). Write the whole JSON object in one save, with `"sessionId"` set to that UUID, `"text"` to `Summarise the first file in the list`, and `"createdAt"` as an unquoted number: the current time in epoch milliseconds, for example `echo "$(date +%s)000"` on macOS and Linux, or `[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()` on Windows. Save the file within 10 s of reading that number, because the plugin ignores files whose `createdAt` is more than 10 s away from now, in either direction.
 11. Expected: within a few seconds, the input of that chat is filled with the text, all selected, and the file is deleted. The focus stays where it was.
+
+### A25. Catalog fails without fallback
+
+Setup: the plugin zip from `build/distributions/` is installed, and accounts A and B are signed in. Delete the folder `~/.cc-agents-seats-for-air/catalog/official/`, so there is no saved copy of the official catalog. Turn the network off, so that `resources.jetbrains.com` cannot be reached.
+
+1. Start the IDE. Expected: one notification says that the accounts could not be added to Air ("could not add the accounts to Air") and gives the reason.
+2. Open **Settings > AI > Air > CC Agents Seats for Air**. Expected: the status line reads "Not active:" followed by the same reason.
+3. Open `~/.jetbrains/acp.json`. Expected: no account is in it.
+4. Turn the network on, and click **Refresh Catalog**. Expected: the status line reads "Active: the accounts are in Air's agent catalog." (it changes within a few seconds, or after you reopen the page). Open the **Agents** screen of Air: **Claude Code · A** and **Claude Code · B** are listed under **Available**.
+
+### A26. Old entries leave acp.json
+
+Setup: close the IDE. In `~/.jetbrains/acp.json`, add an entry `Claude Code · A` to `agent_servers`, as an earlier version wrote it, and check that `acpKeys` in `~/.cc-agents-seats-for-air/state.json` lists `Claude Code · A`.
+
+1. Start the IDE. Expected: the `Claude Code · A` entry is gone from `~/.jetbrains/acp.json`, the `legacyAgents` field is gone from `state.json`, and the restart notice appears once.
+2. Restart the IDE. Expected: the restart notice does not appear again.
+3. Open Air's agent picker. Expected: it lists only the agents with the plugin's icon, and no agent without an icon.
 
 ## Before publishing
 

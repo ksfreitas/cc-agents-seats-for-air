@@ -2,7 +2,7 @@ package br.com.ksfreitas.ccagentsseatsforair.notifications
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
 import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogTexts
-import br.com.ksfreitas.ccagentsseatsforair.catalog.FallbackReason
+import br.com.ksfreitas.ccagentsseatsforair.catalog.FailureReason
 import br.com.ksfreitas.ccagentsseatsforair.settings.CcAgentsSeatsForAirConfigurable
 import com.intellij.notification.Notification
 import com.intellij.notification.NotificationAction
@@ -16,7 +16,7 @@ import java.nio.file.Path
 object CcAgentsSeatsForAirNotifier {
     const val GROUP_ID = "CC Agents Seats for Air"
 
-    /** Tells the user that the agent list changed and offers an IDE restart. */
+    /** Tells the user that the plugin removed its old agents from acp.json and that Air drops them after a restart. */
     fun agentsUpdated(project: Project?) {
         Notification(
             GROUP_ID,
@@ -32,7 +32,7 @@ object CcAgentsSeatsForAirNotifier {
             .notify(project)
     }
 
-    /** Tells the user that acp.json is not valid JSON, so the agents could not be written. */
+    /** Tells the user that acp.json is not valid JSON, so the plugin's old entries could not be removed. */
     fun acpJsonInvalid(project: Project?) {
         Notification(
             GROUP_ID,
@@ -48,26 +48,6 @@ object CcAgentsSeatsForAirNotifier {
             GROUP_ID,
             CcAgentsSeatsForAirBundle.message("notification.acpJsonInvalid.title"),
             CcAgentsSeatsForAirBundle.message("notification.acpWriteFailed.content", reason),
-            NotificationType.WARNING,
-        ).notify(project)
-    }
-
-    /** Tells the user that the bridge jar is missing from the plugin folder. */
-    fun bridgeMissing(project: Project?) {
-        Notification(
-            GROUP_ID,
-            CcAgentsSeatsForAirBundle.message("notification.bridgeMissing.title"),
-            CcAgentsSeatsForAirBundle.message("notification.bridgeMissing.content"),
-            NotificationType.ERROR,
-        ).notify(project)
-    }
-
-    /** Tells the user that profiles.json could not be read, so nothing was changed; [path] is the file. */
-    fun profilesCorrupt(project: Project?, path: String) {
-        Notification(
-            GROUP_ID,
-            CcAgentsSeatsForAirBundle.message("notification.profilesCorrupt.title"),
-            CcAgentsSeatsForAirBundle.message("profiles.corrupt", path),
             NotificationType.WARNING,
         ).notify(project)
     }
@@ -122,12 +102,12 @@ object CcAgentsSeatsForAirNotifier {
         ).notify(null)
     }
 
-    /** Tells the user that the catalog mode did not start, why, and that the agents stay in acp.json. */
-    fun catalogFallback(reason: FallbackReason) {
+    /** Tells the user that the catalog could not start, why, and that the accounts are not in Air. */
+    fun catalogFailed(reason: FailureReason) {
         Notification(
             GROUP_ID,
-            CcAgentsSeatsForAirBundle.message("notification.catalog.fallback.title"),
-            CatalogTexts.fallbackReason(reason),
+            CcAgentsSeatsForAirBundle.message("notification.catalog.failed.title"),
+            CatalogTexts.failureReason(reason),
             NotificationType.WARNING,
         )
             .addAction(

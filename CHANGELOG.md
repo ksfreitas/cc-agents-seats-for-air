@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+
+- The Settings option **Show the accounts as connectors in Air** and the `acp.json` mode. The local catalog is now the only way the accounts reach Air.
+- The legacy agents without icon (`Claude Code · <account>` in `acp.json`). The plugin removes them, and its other old entries, from `acp.json`; restart the IDE once after the update so Air drops them. Old chat rows made before catalog mode can again only be archived, not deleted.
+
+### Changed
+
+- When the catalog cannot start, the accounts are no longer moved to `acp.json`: they stay out of Air until a later start works (every 6 hours, or **Refresh Catalog** in Settings), and a notification says why.
+
 ## [0.1.30] - 2026-12-16
 
 ### Added

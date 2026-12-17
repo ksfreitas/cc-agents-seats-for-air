@@ -15,7 +15,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * A BouncyCastle class that is missing or clashing at runtime fails with a LinkageError, not an Exception.
- * The fetcher must treat it as "no valid copy", and the engine must end in Fallback instead of staying in Starting.
+ * The fetcher must treat it as "no valid copy", and the engine must end in Failed instead of staying in Starting.
  */
 class LinkageFailureTest {
 
@@ -59,7 +59,7 @@ class LinkageFailureTest {
     }
 
     @Test
-    fun officialCatalogLinkageErrorEndsInNoOfficialFallbackAndNotifiesOnce() {
+    fun officialCatalogLinkageErrorEndsInNoOfficialFailureAndNotifiesOnce() {
         val deps = FakeDeps(
             catalogDir = tmp.newFolder("engine-catalog").toPath(),
             bridge = tmp.newFile("bridge.jar").toPath(),
@@ -69,15 +69,14 @@ class LinkageFailureTest {
 
         engine.start()
 
-        assertEquals(CatalogState.Fallback(FallbackReason.NO_OFFICIAL), engine.state)
-        assertEquals(listOf(FallbackReason.NO_OFFICIAL), deps.fallbackNotices)
-        assertEquals(1, deps.restoreCalls)
+        assertEquals(CatalogState.Failed(FailureReason.NO_OFFICIAL), engine.state)
+        assertEquals(listOf(FailureReason.NO_OFFICIAL), deps.failureNotices)
 
         // A second attempt fails the same way, and the session still notifies only once.
         engine.start()
 
-        assertEquals(CatalogState.Fallback(FallbackReason.NO_OFFICIAL), engine.state)
-        assertEquals(listOf(FallbackReason.NO_OFFICIAL), deps.fallbackNotices)
+        assertEquals(CatalogState.Failed(FailureReason.NO_OFFICIAL), engine.state)
+        assertEquals(listOf(FailureReason.NO_OFFICIAL), deps.failureNotices)
     }
 
     /** A valid copy of the zip: the three required entries, with the signature bytes "good". */
@@ -137,10 +136,8 @@ class LinkageFailureTest {
     ) : CatalogDeps {
         override val registryKey = AirRegistryKey(catalogDir, FakeRegistryAccess())
         override val server: CatalogServer = NoopServer()
-        var restoreCalls = 0
-        val fallbackNotices = mutableListOf<FallbackReason>()
+        val failureNotices = mutableListOf<FailureReason>()
 
-        override fun enabled() = true
         override fun officialCatalog(forceNetwork: Boolean): JsonObject? = official(forceNetwork)
         override fun accounts() = listOf(CatalogAccount("default", "Personal"))
         override fun platformKey() = "windows-x86_64"
@@ -149,16 +146,11 @@ class LinkageFailureTest {
         override fun localeTag() = "en"
         override fun pluginVersion() = "1.2.3"
         override fun description(accountName: String) = "Runs $accountName"
-        override fun clearAcpJson() = Unit
-
-        override fun restoreAcpJson() {
-            restoreCalls++
-        }
 
         override fun notifyEnabled() = Unit
 
-        override fun notifyFallback(reason: FallbackReason) {
-            fallbackNotices += reason
+        override fun notifyFailed(reason: FailureReason) {
+            failureNotices += reason
         }
     }
 }

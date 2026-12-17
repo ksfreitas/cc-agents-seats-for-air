@@ -7,7 +7,8 @@ import com.intellij.util.concurrency.AppExecutorUtil
 
 /**
  * Application service that owns the catalog mode: the merged ACP catalog that Air reads through the Registry
- * key, the local server that serves the agent archive and icon, and the fall back to acp.json.
+ * key, and the local server that serves the agent archive and icon. When the catalog cannot start, the accounts
+ * are not in Air until a later start works.
  *
  * The state machine lives in [AgentCatalogEngine]. This class wires it to one serialized background executor
  * and to the 6 hour timer, and hands everything back in [dispose], which covers the dynamic unload of the plugin.
@@ -26,10 +27,10 @@ class AgentCatalogService : Disposable {
     /** True when the merged catalog is the one Air reads. */
     fun isActive(): Boolean = engine.isActive()
 
-    /** True when the accounts are, or are about to be, served by the catalog instead of acp.json. */
+    /** True when the accounts are, or are about to be, served by the catalog. */
     fun isCatalogMode(): Boolean = engine.isCatalogMode()
 
-    /** Starts the catalog mode in the background; does nothing when it is running, starting or turned off. */
+    /** Starts the catalog mode in the background; does nothing when it is running or starting. */
     fun start() = engine.start()
 
     /** Recomputes the catalog in the background, or starts it again when it is not active. */

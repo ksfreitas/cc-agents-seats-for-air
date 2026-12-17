@@ -2,8 +2,6 @@ package br.com.ksfreitas.ccagentsseatsforair.catalog
 
 import br.com.ksfreitas.ccagentsseatsforair.acp.AcpJsonSync
 import br.com.ksfreitas.ccagentsseatsforair.shared.JsonFiles
-import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
-import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -177,15 +175,11 @@ class CatalogComposerTest {
     }
 
     @Test
-    fun argsMatchTheArgsOfDesiredEntries() {
-        val config = ProfilesConfig(
-            claudePath = null,
-            useIdeMcp = true,
-            profiles = listOf(Profile("work", "Work", null, "2026-01-01T00:00:00Z")),
+    fun argsMatchTheBridgeArgs() {
+        assertEquals(
+            AcpJsonSync.bridgeArgs("work", bridgeJar, "pt-BR"),
+            argsOf(entryFor(CatalogAccount("work", "Work"))),
         )
-        val desired = AcpJsonSync.desiredEntries(config, javaPath, bridgeJar, "pt-BR").single()
-
-        assertEquals(desired.args, argsOf(entryFor(CatalogAccount("work", "Work"))))
     }
 
     @Test
