@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Settings option **Show Claude Code’s next-prompt suggestions** (off by default, for all accounts). With it on, Claude Code's suggested next prompt fills the chat input shortly after the reply, with the text selected, so typing replaces it and Enter sends it. Any text already in the input, even a space, is kept. It applies to the next Claude Code process, needs Claude Code 2.1.287 or later, and is skipped with an older or unknown version.
+
 ## [0.1.28] - 2026-12-16
 
 ### Changed

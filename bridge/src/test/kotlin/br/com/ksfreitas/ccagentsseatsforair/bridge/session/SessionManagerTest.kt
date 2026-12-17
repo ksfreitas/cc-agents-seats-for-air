@@ -39,6 +39,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -323,6 +324,228 @@ class SessionManagerTest {
 
         assertEquals("cancelled", running.get(5, TimeUnit.SECONDS))
         assertEquals("deny", approvalDecision(approval.get(5, TimeUnit.SECONDS)).string("behavior"))
+    }
+
+    @Test
+    fun `a prompt suggestion that arrives after the result is written for the plugin and never printed in the chat`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        // claude prints the suggestion once the turn has settled; emitting it after prompt returns keeps that order.
+        factory.runners.single().emit(listOf(PROMPT_SUGGESTION_LINE))
+
+        assertTrue(
+            client.chunks().none { it.contains("Suggestion:") || it.contains("Run the tests") },
+            "chunks were ${client.chunks()}",
+        )
+        val file = paths.suggestionsDir.resolve("$sessionId.json")
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!Files.exists(file) && System.nanoTime() < deadline) Thread.sleep(20)
+        assertTrue(Files.exists(file), "no suggestion file was written")
+        assertTrue(Files.readString(file).contains("Run the tests"))
+        val launch = factory.launches.single()
+        assertTrue(launch.command.contains("--prompt-suggestions"), "the launch has no --prompt-suggestions")
+        assertEquals("1", launch.env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"])
+    }
+
+    @Test
+    fun `a prompt suggestion printed right after the result is written though the turn is still being cleared`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("ok"), RESULT_SUCCESS, PROMPT_SUGGESTION_LINE)))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val file = paths.suggestionsDir.resolve("$sessionId.json")
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!Files.exists(file) && System.nanoTime() < deadline) Thread.sleep(20)
+        assertTrue(Files.exists(file), "no suggestion file was written")
+        assertTrue(Files.readString(file).contains("Run the tests"))
+    }
+
+    @Test
+    fun `a turn without a suggestion ends at its result and writes no file`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertFalse(Files.exists(paths.suggestionsDir.resolve("$sessionId.json")))
+        assertTrue(factory.launches.single().command.contains("--prompt-suggestions"))
+    }
+
+    @Test
+    fun `suggestions stay off by default and claude gets no suggestion flag`() {
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val launch = factory.launches.single()
+        assertFalse(launch.command.contains("--prompt-suggestions"))
+        assertNull(launch.env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"])
+    }
+
+    @Test
+    fun `a prompt suggestion that arrives while the turn still runs is dropped`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(TurnScript(listOf(MESSAGE_START, textDelta("ok"), PROMPT_SUGGESTION_LINE, RESULT_SUCCESS)))
+        // A fixed clock keeps the suggestion inside the window, so only the busy check can drop it.
+        val manager = manager(clock = { 1_000L })
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertFalse(Files.exists(paths.suggestionsDir.resolve("$sessionId.json")), "a suggestion of a running turn was written")
+        assertTrue(bridgeLogText().contains("suggestion dropped: a turn is running"), "the log was ${bridgeLogText()}")
+    }
+
+    @Test
+    fun `a prompt suggestion that arrives more than five seconds after the result is dropped`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("ok"))
+        val now = AtomicLong(1_000L)
+        val manager = manager(clock = { now.get() })
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        now.addAndGet(10_000L)
+        factory.runners.single().emit(listOf(PROMPT_SUGGESTION_LINE))
+
+        assertFalse(Files.exists(paths.suggestionsDir.resolve("$sessionId.json")), "a late suggestion was written")
+        assertTrue(bridgeLogText().contains("suggestion dropped: too late"), "the log was ${bridgeLogText()}")
+    }
+
+    @Test
+    fun `a suggestion written for an earlier reply is removed when the next prompt starts`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val file = paths.suggestionsDir.resolve("$sessionId.json")
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("first")).stopReason)
+        factory.runners.single().emit(listOf(PROMPT_SUGGESTION_LINE))
+        assertTrue(Files.exists(file), "no suggestion file was written")
+
+        // The second turn looks at the file just before its result, so the removal at its start is already done.
+        val absentDuringTurn = AtomicBoolean(false)
+        factory.script(TurnScript(textTurnLines("two"), beforeResult = { absentDuringTurn.set(!Files.exists(file)) }))
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertTrue(absentDuringTurn.get(), "the suggestion of the first reply was still there during the second turn")
+        assertFalse(Files.exists(file), "the suggestion of the first reply was not removed")
+    }
+
+    @Test
+    fun `a prompt suggestion during an autonomous turn is dropped`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("start"))
+        val runner = factory.runners.single()
+        runner.emit(listOf(INIT_LINE, AUTONOMOUS_TEXT))
+
+        runner.emit(listOf(PROMPT_SUGGESTION_LINE))
+
+        assertFalse(
+            Files.exists(paths.suggestionsDir.resolve("$sessionId.json")),
+            "a suggestion of an autonomous turn was written",
+        )
+        assertTrue(bridgeLogText().contains("suggestion dropped: a turn is running"), "the log was ${bridgeLogText()}")
+    }
+
+    @Test
+    fun `a suggestion written before an autonomous turn opens is removed when it opens`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("start"))
+        val file = paths.suggestionsDir.resolve("$sessionId.json")
+        val runner = factory.runners.single()
+        runner.emit(listOf(PROMPT_SUGGESTION_LINE))
+        assertTrue(Files.exists(file), "no suggestion file was written")
+
+        runner.emit(listOf(INIT_LINE, AUTONOMOUS_TEXT))
+
+        assertFalse(Files.exists(file), "the suggestion of the last reply survived an autonomous turn")
+    }
+
+    @Test
+    fun `claude below the suggestion version gets no suggestion flag and the skip is logged once`() {
+        env = FakeEnv(claudeFile, version = "2.1.200")
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("first")).stopReason)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        val launch = factory.launches.single()
+        assertFalse(launch.command.contains("--prompt-suggestions"), "the launch has --prompt-suggestions")
+        assertNull(launch.env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"])
+        val skips = bridgeLogText().lines().count { it.contains("prompt suggestions skipped") }
+        assertEquals(1, skips, "the log was ${bridgeLogText()}")
+    }
+
+    @Test
+    fun `a claude version that knows the flag gets the suggestion flag`() {
+        env = FakeEnv(claudeFile, version = "2.1.347")
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val launch = factory.launches.single()
+        assertTrue(launch.command.contains("--prompt-suggestions"), "the launch has no --prompt-suggestions")
+        assertEquals("1", launch.env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"])
+    }
+
+    @Test
+    fun `claude with an unknown version gets no suggestion flag`() {
+        env = FakeEnv(claudeFile, version = null)
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val launch = factory.launches.single()
+        assertFalse(launch.command.contains("--prompt-suggestions"), "the launch has --prompt-suggestions")
+        assertNull(launch.env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"])
+    }
+
+    @Test
+    fun `turning the option off stops the suggestions of a running process at once`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        ProfileStore(paths).setPromptSuggestions(false)
+        // The next prompt reads the option again, and claude keeps running with the flag it was started with.
+        manager.prompt(sessionId, textPrompt("second"))
+
+        factory.runners.single().emit(listOf(PROMPT_SUGGESTION_LINE))
+
+        assertEquals(1, factory.launches.size, "claude was restarted")
+        assertFalse(
+            Files.exists(paths.suggestionsDir.resolve("$sessionId.json")),
+            "a suggestion was written with the option off",
+        )
+        assertTrue(bridgeLogText().contains("suggestion dropped: option off"), "the log was ${bridgeLogText()}")
     }
 
     @Test
@@ -2412,6 +2635,10 @@ private const val USER_PROMPT_LINE = """{"type":"user","message":{"role":"user",
 /** An assistant text line of a saved conversation. */
 private const val ASSISTANT_HI_LINE =
     """{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Hi"}]}}"""
+
+/** The prompt_suggestion line that claude prints after the result of a turn, when prompt suggestions are on. */
+private const val PROMPT_SUGGESTION_LINE =
+    """{"type":"prompt_suggestion","suggestion":"Run the tests","uuid":"u","session_id":"s"}"""
 
 /** The custom-title line that /rename writes to the saved transcript [sessionId], named [title]. */
 private fun customTitleLine(sessionId: String, title: String): String =

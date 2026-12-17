@@ -50,6 +50,8 @@ object ClaudeCommand {
      * account default cannot be compared with it), and it differs from [model]. [chrome] adds
      * `--chrome` for "on" and `--no-chrome` for "off". [safeMode] adds `--safe-mode` for "on". [maxBudget]
      * adds `--max-budget-usd` unless it is "none". These four follow `--autocompact`.
+     * When [promptSuggestions] is true, `--prompt-suggestions` follows `--include-partial-messages` and the launch
+     * environment gets CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1.
      * `--settings` is added only when [configDir] is set and `userHome/.claude/settings.json` exists.
      * A [model] is accepted when it is one of the aliases or a custom model id (see [isCustomModelId]). Throws
      * [IllegalArgumentException] when [mode], [model], [effort], [fallbackModel], [chrome], [safeMode] or [maxBudget]
@@ -67,6 +69,7 @@ object ClaudeCommand {
         chrome: String = "default",
         safeMode: String = "off",
         maxBudget: String = "none",
+        promptSuggestions: Boolean = false,
         mcpConfig: Path,
         configDir: String?,
         userHome: Path,
@@ -90,6 +93,9 @@ object ClaudeCommand {
             "--output-format", "stream-json",
             "--verbose",
             "--include-partial-messages",
+        )
+        if (promptSuggestions) args += "--prompt-suggestions"
+        args += listOf(
             if (resume) "--resume" else "--session-id", sessionId,
             "--permission-mode", mode,
         )
@@ -110,7 +116,8 @@ object ClaudeCommand {
         args += userSettingsArgs(configDir, userHome)
         return ClaudeLaunch(
             command = ClaudeLocator.command(claude, *args.toTypedArray()),
-            env = ClaudeLocator.environmentFor(configDir, baseEnv, isWindows),
+            env = ClaudeLocator.environmentFor(configDir, baseEnv, isWindows)
+                .let { if (promptSuggestions) it + ("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION" to "1") else it },
             workDir = cwd,
         )
     }

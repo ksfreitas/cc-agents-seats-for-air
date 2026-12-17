@@ -39,6 +39,13 @@ class CcAgentsSeatsForAirPathsTest {
     }
 
     @Test
+    fun `suggestionsDir is the suggestions folder under run`(@TempDir userHome: Path) {
+        val paths = CcAgentsSeatsForAirPaths(userHome = userHome)
+
+        assertEquals(paths.home.resolve("run").resolve("suggestions"), paths.suggestionsDir)
+    }
+
+    @Test
     fun `agentseats data directory is renamed when it is the only legacy one`(@TempDir userHome: Path) {
         val legacy = userHome.resolve(".agentseats")
         val marker = legacy.resolve("profiles/p1/claude/marker.txt")

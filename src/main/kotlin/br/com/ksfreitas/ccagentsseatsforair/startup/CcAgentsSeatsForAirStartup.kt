@@ -1,6 +1,7 @@
 package br.com.ksfreitas.ccagentsseatsforair.startup
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
+import br.com.ksfreitas.ccagentsseatsforair.air.PromptSuggestionWatcher
 import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
@@ -8,6 +9,7 @@ import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import com.intellij.ide.util.PropertiesComponent
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
 import java.nio.file.Files
@@ -24,6 +26,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 class CcAgentsSeatsForAirStartup : ProjectActivity {
     override suspend fun execute(project: Project) {
         if (!ran.compareAndSet(false, true)) return
+        // Its own try, so a failure here never stops the steps below.
+        try {
+            startPromptSuggestions()
+        } catch (e: Exception) {
+            log.warn("The prompt suggestions could not be started: ${e.javaClass.simpleName}")
+        }
         // Removes the setting of the dropped Claude icon patch, so the obsolete preference does not linger.
         PropertiesComponent.getInstance().unsetValue("cc-agents-seats-for-air.claudeIcon")
         // Removes the setting of the dropped legacy agents option; LegacyAgentsPolicy decides on its own now.
@@ -39,6 +47,15 @@ class CcAgentsSeatsForAirStartup : ProjectActivity {
         // appFrameCreated does not fire for a plugin that is loaded without a restart, so start the catalog
         // mode here too. It does nothing when it is already running or the preference is off.
         AgentCatalogService.getInstance().start()
+    }
+
+    /**
+     * Starts the prompt suggestion watcher when its option is on, and stops it otherwise. profiles.json is read
+     * here, off the EDT; a profiles.json that cannot be read counts as the option being off.
+     */
+    private fun startPromptSuggestions() {
+        val enabled = runCatching { ProfileService.getInstance().load().promptSuggestions }.getOrDefault(false)
+        PromptSuggestionWatcher.getInstance().apply(enabled)
     }
 
     /** Warns when claude is not installed, or when the installed version is older than the minimum. */
@@ -77,5 +94,7 @@ class CcAgentsSeatsForAirStartup : ProjectActivity {
     companion object {
         /** Guards against repeating the sync when more projects open in the same session. */
         private val ran = AtomicBoolean(false)
+
+        private val log = logger<CcAgentsSeatsForAirStartup>()
     }
 }

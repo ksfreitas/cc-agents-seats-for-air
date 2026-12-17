@@ -65,6 +65,11 @@ class ProfileService {
         ops.setUseIdeMcp(value)
     }
 
+    /** Sets whether Claude Code's next-prompt suggestions are shown in the chat input. */
+    fun setPromptSuggestions(value: Boolean) {
+        ops.setPromptSuggestions(value)
+    }
+
     /**
      * Re-applies the shared links for every profile with its own config dir, the default one included
      * (missing ones only) and returns, per profile name, the item names that are not shared.

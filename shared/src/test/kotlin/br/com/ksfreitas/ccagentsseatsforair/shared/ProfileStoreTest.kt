@@ -285,6 +285,37 @@ class ProfileStoreTest {
     }
 
     @Test
+    fun `promptSuggestions is off by default and survives a round trip`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val store = storeIn(paths)
+
+        assertFalse(store.load("Pessoal").promptSuggestions)
+
+        store.setPromptSuggestions(true)
+        assertTrue(storeIn(paths).load().promptSuggestions)
+
+        store.setPromptSuggestions(false)
+        assertFalse(storeIn(paths).load().promptSuggestions)
+    }
+
+    @Test
+    fun `a non-boolean promptSuggestions value loads as off`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        // Each value is written fresh, because a load can rewrite the file.
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"promptSuggestions":"yes","profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
+        assertFalse(storeIn(paths).load().promptSuggestions)
+
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"promptSuggestions":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
+        assertFalse(storeIn(paths).load().promptSuggestions)
+    }
+
+    @Test
     fun `load moves a configDir under a legacy home to the current home and persists it`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         val legacyConfigDir = CcAgentsSeatsForAirPaths.toPortable(

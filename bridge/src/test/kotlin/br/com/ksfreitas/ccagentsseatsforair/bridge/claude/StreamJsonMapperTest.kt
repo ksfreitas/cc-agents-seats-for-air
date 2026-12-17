@@ -934,4 +934,61 @@ class StreamJsonMapperTest {
 
         assertEquals(listOf(chunk("agent_message_chunk", "Início.")), outputs)
     }
+
+    @Test
+    fun promptSuggestionMapsToPromptSuggestionOutput() {
+        val outputs = mapper().map(
+            """{"type":"prompt_suggestion","suggestion":"Run the tests","uuid":"u","session_id":"s"}""",
+        )
+
+        assertEquals(listOf(MapperOutput.PromptSuggestion("Run the tests")), outputs)
+    }
+
+    @Test
+    fun blankPromptSuggestionYieldsNothingAndLogsOnlyThat() {
+        val mapper = mapper()
+
+        val outputs = mapper.map(
+            """{"type":"prompt_suggestion","suggestion":"   ","uuid":"u","session_id":"s"}""",
+        )
+
+        assertEquals(emptyList<MapperOutput>(), outputs)
+        assertEquals(listOf("prompt_suggestion without text"), logged)
+    }
+
+    @Test
+    fun promptSuggestionFallsBackToTheTextField() {
+        val outputs = mapper().map("""{"type":"prompt_suggestion","text":"x"}""")
+
+        assertEquals(listOf(MapperOutput.PromptSuggestion("x")), outputs)
+    }
+
+    @Test
+    fun longPromptSuggestionIsCutTo4000Characters() {
+        val outputs = mapper().map(
+            """{"type":"prompt_suggestion","suggestion":"${"x".repeat(5000)}","uuid":"u","session_id":"s"}""",
+        )
+
+        assertEquals(listOf(MapperOutput.PromptSuggestion("x".repeat(4000))), outputs)
+    }
+
+    @Test
+    fun promptSuggestionIsTrimmed() {
+        val outputs = mapper().map(
+            """{"type":"prompt_suggestion","suggestion":"  Run the tests  ","uuid":"u","session_id":"s"}""",
+        )
+
+        assertEquals(listOf(MapperOutput.PromptSuggestion("Run the tests")), outputs)
+    }
+
+    @Test
+    fun longPromptSuggestionIsNotCutInsideASurrogatePair() {
+        // The 4000-character cut would end on the high surrogate at index 3999, so that char is dropped with the cut.
+        val text = "x".repeat(3999) + "😀"
+        val outputs = mapper().map(
+            """{"type":"prompt_suggestion","suggestion":"$text","uuid":"u","session_id":"s"}""",
+        )
+
+        assertEquals(listOf(MapperOutput.PromptSuggestion("x".repeat(3999))), outputs)
+    }
 }

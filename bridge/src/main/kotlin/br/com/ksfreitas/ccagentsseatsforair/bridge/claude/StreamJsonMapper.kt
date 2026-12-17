@@ -45,6 +45,9 @@ sealed interface MapperOutput {
         val utilization: Double?,
         val resetsAtEpochSeconds: Long?,
     ) : MapperOutput
+
+    /** A predicted next user prompt, sent by claude after a turn when --prompt-suggestions is on. */
+    data class PromptSuggestion(val text: String) : MapperOutput
 }
 
 /** A tool_use announced as tool_call that has not received its tool_result yet. */
@@ -55,6 +58,20 @@ private const val MAX_RESULT_CHARS = 4000
 
 /** rawOutput of a tool_call_update is cut to this many characters before it is sent. */
 private const val MAX_RAW_OUTPUT_CHARS = 20_000
+
+/** A prompt suggestion is cut to this many characters before it is sent. */
+private const val MAX_SUGGESTION_CHARS = 4000
+
+/**
+ * [text] cut to MAX_SUGGESTION_CHARS. A cut that would end on a high surrogate drops that char too,
+ * so a surrogate pair is never split and the text stays valid UTF-16.
+ */
+private fun cutSuggestion(text: String): String {
+    if (text.length <= MAX_SUGGESTION_CHARS) return text
+    var end = MAX_SUGGESTION_CHARS
+    if (Character.isHighSurrogate(text[end - 1])) end -= 1
+    return text.substring(0, end)
+}
 
 /** Context window reported for a result whose modelUsage names no contextWindow. */
 private const val DEFAULT_CONTEXT_WINDOW = 200_000L
@@ -217,6 +234,7 @@ class StreamJsonMapper(
                 log("control_response")
                 emptyList()
             }
+            "prompt_suggestion" -> mapPromptSuggestion(root)
             else -> {
                 logIgnored(type)
                 emptyList()
@@ -648,6 +666,19 @@ class StreamJsonMapper(
         }
         if (type == null) return emptyList()
         return listOf(MapperOutput.PlanLimit(type, status, info.number("utilization"), info.resetsAtSeconds()))
+    }
+
+    /**
+     * prompt_suggestion: the text is in "suggestion" (or "text"), trimmed and cut to MAX_SUGGESTION_CHARS. A blank text
+     * is logged without its content and yields nothing. The text itself is never logged.
+     */
+    private fun mapPromptSuggestion(root: JsonObject): List<MapperOutput> {
+        val text = (root.stringField("suggestion") ?: root.stringField("text"))?.trim()
+        if (text.isNullOrBlank()) {
+            log("prompt_suggestion without text")
+            return emptyList()
+        }
+        return listOf(MapperOutput.PromptSuggestion(cutSuggestion(text)))
     }
 
     /**

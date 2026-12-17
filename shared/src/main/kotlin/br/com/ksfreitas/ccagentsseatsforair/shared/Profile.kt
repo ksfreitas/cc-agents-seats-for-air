@@ -52,6 +52,11 @@ data class ProfilesConfig(
     val claudePath: String?,
     val useIdeMcp: Boolean,
     val profiles: List<Profile>,
+    /**
+     * Whether claude runs with `--prompt-suggestions` and the plugin fills Air's chat input with the suggestion.
+     * Off by default.
+     */
+    val promptSuggestions: Boolean = false,
 ) {
     /** Returns the profile with the given id, or null. */
     fun find(id: String): Profile? = profiles.firstOrNull { it.id == id }

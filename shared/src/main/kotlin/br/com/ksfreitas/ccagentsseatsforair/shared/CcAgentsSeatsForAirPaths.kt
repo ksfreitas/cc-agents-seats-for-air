@@ -24,6 +24,9 @@ class CcAgentsSeatsForAirPaths(
     /** Temporary session files, owner-only (`run/`). */
     val runDir: Path = home.resolve("run")
 
+    /** Prompt suggestions the bridge hands to the plugin, one `<sessionId>.json` each (`run/suggestions/`). */
+    val suggestionsDir: Path = runDir.resolve("suggestions")
+
     /** Plan limits and session cost per profile, one `<profileId>.json` each (`usage/`). */
     val usageDir: Path = home.resolve("usage")
 

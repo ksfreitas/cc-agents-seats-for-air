@@ -22,7 +22,7 @@ java -Dfile.encoding=UTF-8 -jar cc-agents-seats-for-air-bridge.jar --profile <ac
 
 ### Files in the data folder (`~/.cc-agents-seats-for-air/`)
 
-- `profiles.json`: `version`, `claudePath` (`null` means locate `claude` automatically), `useIdeMcp` and `profiles`, a list of `{id, name, configDir, createdAt}`.
+- `profiles.json`: `version`, `claudePath` (`null` means locate `claude` automatically), `useIdeMcp`, `promptSuggestions` and `profiles`, a list of `{id, name, configDir, createdAt}`.
   - `id`: `^[a-z0-9-]{1,48}$`, never changes. The profile `default` always exists and cannot be removed.
   - `name`: trimmed, 1 to 40 characters, without `·`, unique ignoring case.
   - `configDir`: the account's config folder, `<data folder>/profiles/<id>/claude`, the default account included (ADR-011). An older file with `null` for the default account is migrated to that folder on load. A `null` on another profile is not migrated and means `~/.claude`. `~/.claude` is the legacy folder of the default account: its chats are listed and copied when opened, and the copy there is deleted with the chat.
@@ -52,3 +52,36 @@ java -Dfile.encoding=UTF-8 -jar cc-agents-seats-for-air-bridge.jar --profile <ac
 - Config option `account`: a `select` whose values are the profile ids of `profiles.json` (value = id, name = profile name). Its current value is the account in use, or the pending one when a switch is scheduled.
 - `session/set_config_option` with `configId = "account"` only schedules the switch. It takes effect at the next prompt. An id that is not in `profiles.json` answers `INVALID_PARAMS` with "Unsupported value for account: <id>".
 - `session-accounts.json` in the data folder: `{"version": 1, "sessions": {"<sessionId>": {"origin": "<profileId>", "account": "<profileId>", "copies": ["<profileId>"], "updatedAt": "<ISO-8601>"}}}`. `origin` is the account of the agent the chat belongs to, `account` the account in use and `copies` the accounts that received a copy of the transcript.
+
+## prompt-suggestions
+
+### Bridge flag and environment
+
+With the option on, the bridge starts `claude` with the flag `--prompt-suggestions` and the environment variable `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`, but only when the detected `claude` version is at least 2.1.287, the oldest version known to accept the flag. For an older or unknown version both are skipped and the bridge logs one line. The option is `promptSuggestions` in `profiles.json`, off by default. It applies to the next `claude` process: a new chat, or a chat after it restarts `claude`. A setting or account change during a turn restarts `claude`, and that turn's suggestion is lost.
+
+### Stream message from claude
+
+```json
+{"type":"prompt_suggestion","suggestion":"…","uuid":"…","session_id":"…"}
+```
+
+- Observed on 2026-12-16, not guaranteed: claude sent at most one per turn, after the `result` line, about 1–2 s later.
+- Observed on 2026-12-16, not guaranteed: claude sent none after a conversation with one reply, in plan mode, with a cold cache, or when the model answered `(silence)`. Claude Code may change these. Each suggestion is an extra model request.
+- The bridge does not keep `session/prompt` open for this message: the reply ends at the `result`. The bridge keeps reading `claude`'s output in the background and accepts the message only within 5 s after the `result`, with no new turn running and the option still on; a later one is dropped. An accepted suggestion is written to the file below. It is dropped when it arrives after the window, during a new turn (the user's next message, or a turn `claude` starts by itself), or after the option is turned off.
+
+### Suggestion file
+
+`<data folder>/run/suggestions/<sessionId>.json`, with this content:
+
+```json
+{"sessionId":"<sessionId>","text":"<text>","createdAt":<epoch milliseconds>}
+```
+
+- The bridge writes the file only for an accepted suggestion, as described above. It writes the file with owner-only permissions on POSIX, and removes it as soon as a new prompt or autonomous turn starts.
+- While the option is on, the plugin polls the folder every 300 ms (it uses no file watch service). It claims each file with an atomic rename, reads it and deletes it. It accepts only a file whose `sessionId` is a UUID and whose `createdAt` is within 10 s of now, in either direction; any other file is dropped. Otherwise it fills the input of the Air chat tab whose ACP session id is `sessionId`, with the text selected, unless the input already holds any text, even a space; that text is kept. It never takes focus.
+- If an Air class or method is missing, or the input is not found, the plugin logs one warning and fills nothing. It uses `setText` on the input's `EditorTextField` only when Air's `applyPromptText` method reports failure.
+- The plugin skips the terminal (TUI) view and chats that are not open in an editor tab.
+
+### profiles.json
+
+`promptSuggestions` is a top-level field of `profiles.json`, next to `useIdeMcp`: `true` or `false`, `false` by default. It is global, not per account.

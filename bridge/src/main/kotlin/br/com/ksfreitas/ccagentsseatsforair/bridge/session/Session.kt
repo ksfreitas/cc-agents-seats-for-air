@@ -208,6 +208,23 @@ internal class Session(
     // True once the running turn has shown the deferred-setting notice, so several setting changes show it only once.
     private var deferredNoticeSent = false
 
+    // Whether the profile's promptSuggestions was on at the last preflight. Read by each new claude start.
+    private var suggestionsWanted = false
+
+    // Whether the skip of prompt suggestions for an old or unknown claude version was logged. Guarded by lock.
+    private var suggestionSkipLogged = false
+
+    // Counts the prompt and autonomous turns started. A suggestion written while this count changes is withdrawn
+    // (see onSuggestion). Guarded by lock.
+    private var turnSerial = 0L
+
+    // Clock reading (millis) when the last prompt turn received its result. Guarded by lock; see onSuggestion.
+    private var lastTurnEndAt = 0L
+
+    // The prompt turn whose result arrived last; a suggestion that follows it is not stale while that turn
+    // is still being cleared.
+    private var lastEndedTurn: CompletableFuture<PromptOutcome>? = null
+
     // Cost of the running claude process as its total_cost_usd reports it, and the cost of this session.
     private var lastProcessCost = 0.0
     private var sessionCost = 0.0
@@ -228,6 +245,7 @@ internal class Session(
     private val tools = ToolCallMapper(cwd, messages)
     private val mapper = StreamJsonMapper(tools, messages, log::info)
     private val broker = PermissionBroker(id, client, { toolCallFor(it) }, messages, log::info)
+    private val outbox = SuggestionOutbox(paths.suggestionsDir, clock, log::info)
 
     /** Runs one turn and returns its outcome. Throws [AcpError] when another turn is still running. */
     fun prompt(prompt: JsonArray): PromptOutcome {
@@ -235,10 +253,13 @@ internal class Session(
         synchronized(lock) {
             if (turn != null) throw AcpError(AcpErrorCodes.INTERNAL_ERROR, messages.get("turn.busy"))
             turn = current
+            turnSerial += 1
             cancelled = false
             deferredNoticeSent = false
             lastActivity = clock()
         }
+        // The suggestion of the reply before this prompt is stale from now on; see onSuggestion.
+        outbox.remove(id)
         try {
             return runTurn(current, prompt)
         } finally {
@@ -518,6 +539,7 @@ internal class Session(
             sendText(messages.get("profiles.corrupt", e.path.toString()))
             return null
         }
+        synchronized(lock) { suggestionsWanted = config.promptSuggestions }
         val claude = env.locateClaude(config.claudePath)
         if (claude == null) {
             sendText(messages.get("claude.notFound"))
@@ -549,6 +571,25 @@ internal class Session(
             !wasWarned
         }
         if (first) sendText(text)
+    }
+
+    /**
+     * True when a claude of [version] knows --prompt-suggestions, that is MIN_PROMPT_SUGGESTIONS_VERSION or later.
+     * An older or unknown version gets no flag, and the skip is logged once per session (the version is logged, never
+     * the text).
+     */
+    private fun promptSuggestionsSupported(version: String?): Boolean {
+        if (version != null && ClaudeLocator.isSupported(version, MIN_PROMPT_SUGGESTIONS_VERSION)) return true
+        val first = synchronized(lock) {
+            val wasLogged = suggestionSkipLogged
+            suggestionSkipLogged = true
+            !wasLogged
+        }
+        if (first) {
+            val reason = if (version == null) "unknown" else "$version is older than $MIN_PROMPT_SUGGESTIONS_VERSION"
+            log.info("prompt suggestions skipped: claude version $reason")
+        }
+        return false
     }
 
     /**
@@ -593,6 +634,8 @@ internal class Session(
         // claude resumes only a transcript that holds a conversation. A process stopped before it recorded the first
         // prompt (a Stop right after sending it) leaves none, and --resume would then fail on every later prompt.
         val resume = wasStarted && TranscriptIndex(claudeDirOf(account, paths)).hasConversation(id)
+        // The flag goes only to a claude that knows it: an older claude rejects the unknown option and cannot start.
+        val suggests = synchronized(lock) { suggestionsWanted } && promptSuggestionsSupported(checks.version(claude))
         val launch = ClaudeCommand.build(
             claude = claude,
             sessionId = id,
@@ -605,6 +648,7 @@ internal class Session(
             chrome = settings.chrome,
             safeMode = settings.safeMode,
             maxBudget = settings.maxBudget,
+            promptSuggestions = suggests,
             mcpConfig = configFile,
             configDir = account.configDir,
             userHome = paths.userHome,
@@ -835,7 +879,11 @@ internal class Session(
             }
             Triple(mapper.map(line), turn, cancelled)
         }
-        opened?.let { client.sendUpdate(id, it) }
+        opened?.let {
+            // A new autonomous turn is new work: the suggestion of the last reply is stale from now on.
+            outbox.remove(id)
+            client.sendUpdate(id, it)
+        }
         for (output in outputs) {
             // One failing output must not stop the others: a later TurnEnd still settles the turn.
             try {
@@ -857,9 +905,14 @@ internal class Session(
                             client.sendUpdate(id, stateUpdate(autonomous, if (output.isError) "failed" else "completed"))
                         } else {
                             val stopReason = if (wasCancelled) CANCELLED else output.stopReason
+                            synchronized(lock) {
+                                lastTurnEndAt = clock()
+                                lastEndedTurn = current
+                            }
                             current?.complete(PromptOutcome(stopReason, output.promptUsage))
                         }
                     }
+                    is MapperOutput.PromptSuggestion -> onSuggestion(output.text)
                 }
             } catch (e: RuntimeException) {
                 // Only the class is logged: the output may carry text.
@@ -869,11 +922,45 @@ internal class Session(
     }
 
     /**
+     * A prompt suggestion from claude, which arrives after the turn's result, when the reply has already ended. It is
+     * accepted only while the option is on, and within SUGGESTION_WINDOW_MILLIS after that result. It is handled in
+     * the background: the reply and Air's message queue are never held for it. It is written for the IDE plugin, which fills
+     * Air's chat input when the user has not typed anything. A suggestion that arrives while another turn already runs
+     * (the user sent a new message, or claude started a turn by itself), or after the window, is stale and is dropped.
+     * A turn that starts while the file is being written withdraws the suggestion: the file is removed again.
+     */
+    private fun onSuggestion(text: String) {
+        val (dropReason, serial) = synchronized(lock) {
+            val running = turn
+            val busy = (running != null && running !== lastEndedTurn) || autonomousId != null
+            val reason = when {
+                !suggestionsWanted -> "suggestion dropped: option off"
+                busy -> "suggestion dropped: a turn is running"
+                clock() - lastTurnEndAt > SUGGESTION_WINDOW_MILLIS -> "suggestion dropped: too late"
+                else -> null
+            }
+            reason to turnSerial
+        }
+        if (dropReason != null) {
+            log.info(dropReason)
+            return
+        }
+        outbox.write(id, text)
+        // A turn that started after the checks above may have read the file before it was written; it is removed again.
+        val withdrawn = synchronized(lock) { turnSerial != serial }
+        if (withdrawn) {
+            outbox.remove(id)
+            log.info("suggestion withdrawn: a turn started")
+        }
+    }
+
+    /**
      * Starts the autonomous turn "turn-<n>" and returns its async_task_spawned update. The caller holds [lock].
      * The turn is not a prompt, so it can be stopped with an interrupt and it is not shown in the transcript.
      */
     private fun openAutonomousLocked(): JsonObject {
         autonomousCount += 1
+        turnSerial += 1
         val taskId = "$AUTONOMOUS_PREFIX$autonomousCount"
         autonomousId = taskId
         return buildJsonObject {
@@ -1151,5 +1238,17 @@ internal class Session(
 
         /** Longest wait for a detached runner to stop; ClaudeProcess.stop takes at most about 6 s. */
         private const val STOPPING_WAIT_SECONDS = 10L
+
+        /**
+         * How long after a turn's result claude's prompt suggestion is still accepted; a later one is dropped.
+         * The reply is never held.
+         */
+        private const val SUGGESTION_WINDOW_MILLIS = 5000L
+
+        /**
+         * Oldest claude version that accepts --prompt-suggestions, the one reported with that flag. An older claude
+         * rejects the unknown option and cannot start, so the flag is not passed to it.
+         */
+        private const val MIN_PROMPT_SUGGESTIONS_VERSION = "2.1.287"
     }
 }

@@ -2,6 +2,7 @@ package br.com.ksfreitas.ccagentsseatsforair.settings
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
+import br.com.ksfreitas.ccagentsseatsforair.air.PromptSuggestionWatcher
 import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
 import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogSetting
 import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogTexts
@@ -111,8 +112,10 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     // on apply (taken from the controls); the saved* fields hold what profiles.json has.
     private var claudePathText = ""
     private var useIdeMcpValue = true
+    private var promptSuggestionsValue = false
     private var savedClaudePath = ""
     private var savedUseIdeMcp = true
+    private var savedPromptSuggestions = false
 
     /**
      * The catalog mode as read on reset. The catalog check box is bound to [CatalogSetting.enabled] directly;
@@ -200,6 +203,11 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                     .bindSelected({ useIdeMcpValue }, { useIdeMcpValue = it })
             }
             row {
+                checkBox(CcAgentsSeatsForAirBundle.message("settings.promptSuggestions"))
+                    .comment(CcAgentsSeatsForAirBundle.message("settings.promptSuggestions.comment"))
+                    .bindSelected({ promptSuggestionsValue }, { promptSuggestionsValue = it })
+            }
+            row {
                 checkBox(CatalogTexts.mode())
                     .comment(CatalogTexts.modeComment())
                     .bindSelected({ CatalogSetting.enabled }, { CatalogSetting.enabled = it })
@@ -235,18 +243,21 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     override fun isModified(): Boolean = super.isModified()
 
     /**
-     * Saves the changed executable path and MCP option. Each changed save has its own runCatching,
-     * all on one pooled thread task, so the writes keep their order. The saved* fields move on the
-     * EDT only for the saves that succeeded; a failed save is reported.
+     * Saves the changed executable path, MCP option and prompt suggestion option. Each changed save has its own
+     * runCatching, all on one pooled thread task, so the writes keep their order. The saved* fields move on the
+     * EDT only for the saves that succeeded; a failed save is reported. The prompt suggestion watcher is started
+     * or stopped on the same pooled thread, after its option was saved.
      */
     override fun apply() {
         super.apply()
         applyCatalogMode()
         val path = claudePathText.trim()
         val mcp = useIdeMcpValue
+        val suggestions = promptSuggestionsValue
         val pathChanged = path != savedClaudePath
         val mcpChanged = mcp != savedUseIdeMcp
-        if (!pathChanged && !mcpChanged) return
+        val suggestionsChanged = suggestions != savedPromptSuggestions
+        if (!pathChanged && !mcpChanged && !suggestionsChanged) return
 
         val app = ApplicationManager.getApplication()
         app.executeOnPooledThread {
@@ -254,9 +265,12 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             val failures = mutableListOf<String>()
             val pathSaved = pathChanged && runSave(failures) { service.setClaudePath(path.takeIf { it.isNotEmpty() }) }
             val mcpSaved = mcpChanged && runSave(failures) { service.setUseIdeMcp(mcp) }
+            val suggestionsSaved = suggestionsChanged && runSave(failures) { service.setPromptSuggestions(suggestions) }
+            if (suggestionsSaved) PromptSuggestionWatcher.getInstance().apply(suggestions)
             app.invokeLater({
                 if (pathSaved) savedClaudePath = path
                 if (mcpSaved) savedUseIdeMcp = mcp
+                if (suggestionsSaved) savedPromptSuggestions = suggestions
                 if (failures.isNotEmpty()) {
                     Messages.showErrorDialog(
                         CcAgentsSeatsForAirBundle.message("settings.saveFailed", failures.joinToString("; ")),
@@ -596,8 +610,10 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         if (bindValues) {
             claudePathText = config.claudePath.orEmpty()
             useIdeMcpValue = config.useIdeMcp
+            promptSuggestionsValue = config.promptSuggestions
             savedClaudePath = claudePathText
             savedUseIdeMcp = useIdeMcpValue
+            savedPromptSuggestions = promptSuggestionsValue
         }
         profiles = config.profiles
         // The account selected before the reload stays selected; on page open with no selection, the first row is selected.

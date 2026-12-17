@@ -119,6 +119,11 @@ class ProfileStore(
         mutate { root -> JsonObject(root + ("useIdeMcp" to JsonPrimitive(value))) }
     }
 
+    /** Sets whether claude runs with prompt suggestions, and the plugin fills Air's chat input with the suggestion. */
+    fun setPromptSuggestions(value: Boolean) {
+        mutate { root -> JsonObject(root + ("promptSuggestions" to JsonPrimitive(value))) }
+    }
+
     /** Applies [transform] to the normalized file content and persists the result under the file lock. */
     private fun mutate(transform: (JsonObject) -> JsonObject) {
         JsonFiles.update(paths.profilesFile, { JsonObject(emptyMap()) }, quarantine = false) { old ->
@@ -195,6 +200,7 @@ class ProfileStore(
             "version" to JsonPrimitive(1),
             "claudePath" to jsonString(root.string("claudePath")),
             "useIdeMcp" to JsonPrimitive(root.bool("useIdeMcp") ?: true),
+            "promptSuggestions" to JsonPrimitive(root.bool("promptSuggestions") ?: false),
             "profiles" to JsonArray(raw),
         )
     )
@@ -215,6 +221,7 @@ class ProfileStore(
     private fun parse(root: JsonObject): ProfilesConfig = ProfilesConfig(
         claudePath =root.string("claudePath")?.takeIf { it.isNotBlank() },
         useIdeMcp = root.bool("useIdeMcp") ?: true,
+        promptSuggestions = root.bool("promptSuggestions") ?: false,
         profiles = profilesOf(root),
     )
 

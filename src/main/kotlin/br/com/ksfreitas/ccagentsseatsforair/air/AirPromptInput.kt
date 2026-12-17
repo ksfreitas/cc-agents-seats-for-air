@@ -1,0 +1,157 @@
+package br.com.ksfreitas.ccagentsseatsforair.air
+
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.ui.EditorTextField
+import java.awt.Component
+import java.awt.Container
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Fills the input box of one JetBrains Air chat with a prompt suggestion, all of the text selected, so that typing
+ * replaces it and Enter sends it.
+ *
+ * This is the only file of the plugin that names Air's internal classes. It uses reflection on Air internals, a
+ * decision the owner made on 2026-12-16, accepting the risk of breaking with an Air update (ADR-017). It uses public
+ * members only: public methods, public constructors and public enum constants. It never turns off the Java access
+ * checks, never reads private fields and never declares a dependency on the Air plugin. When Air changes, the lookups
+ * fail: the failure is logged once per IDE session, the suggestion is not filled, and nothing else is affected.
+ *
+ * Must run on the EDT. Failures never escape this object.
+ */
+internal object AirPromptInput {
+    private val log = logger<AirPromptInput>()
+
+    private const val TAB_CLASS = "com.intellij.air.thread.view.AgentThreadViewVirtualFile"
+    private const val SCREEN_CLASS = "com.intellij.air.frontend.session.view.gui.screen.ThreadGuiThreadScreen"
+    private const val FIELD_CLASS = "com.intellij.air.frontend.prompt.AirPromptEditorTextField"
+    private const val MODE_CLASS = "com.intellij.air.shared.prompt.AgentPromptTextMode"
+    private const val TEXT_CLASS = "com.intellij.air.shared.prompt.AgentPromptSubmittedText"
+
+    private val warnedNoTab = AtomicBoolean(false)
+    private val warnedNoField = AtomicBoolean(false)
+    private val warnedReflection = AtomicBoolean(false)
+    private val warnedFallback = AtomicBoolean(false)
+
+    /**
+     * Puts [text] in the input box of the open chat whose ACP session id is [sessionId], selects all of it, and
+     * does not request focus. Does nothing when no chat matches, when the terminal (TUI) view is open instead, when
+     * the input box is not found, or when the input box already holds any text, even a single space.
+     */
+    fun fill(sessionId: String, text: String) {
+        if (!ApplicationManager.getApplication().isDispatchThread) {
+            log.warn("AirPromptInput.fill was called off the EDT; the suggestion is not filled.")
+            return
+        }
+        try {
+            val tabs = matchingTabs(sessionId)
+            if (tabs.isEmpty()) {
+                warnOnce(warnedNoTab, "No open Air chat matches a prompt suggestion; the suggestion is not filled.")
+                return
+            }
+            // The terminal (TUI) view has no ThreadGuiThreadScreen; it is skipped on purpose.
+            val screen = tabs.firstNotNullOfOrNull { (manager, file) -> screenOf(manager, file) } ?: return
+            val field = findField(screen)
+            if (field == null) {
+                warnOnce(warnedNoField, "The Air prompt input was not found; the suggestion is not filled.")
+                return
+            }
+            // A draft typed by the user is never overwritten, not even by a single space.
+            if (field.text.isNotEmpty()) return
+
+            val applied = applyThroughAir(screen, text)
+            if (!applied) {
+                warnOnce(warnedFallback, "The Air prompt API did not apply the suggestion; the plain text field was used.")
+                field.text = text
+            }
+            field.editor?.let { editor ->
+                val end = editor.document.textLength
+                editor.selectionModel.setSelection(0, end)
+                editor.caretModel.moveToOffset(end)
+            }
+        } catch (e: LinkageError) {
+            warnOnce(warnedReflection, "The Air prompt API could not be linked (${e.javaClass.simpleName}); the suggestion is not filled.")
+        } catch (e: Exception) {
+            warnOnce(warnedReflection, "The Air prompt API could not be reached (${e.javaClass.simpleName}); the suggestion is not filled.")
+        }
+    }
+
+    /** The open tabs of the chat [sessionId], as pairs of its file manager and file. */
+    private fun matchingTabs(sessionId: String): List<Pair<FileEditorManager, VirtualFile>> =
+        ProjectManager.getInstance().openProjects
+            .filter { !it.isDisposed }
+            .flatMap { project ->
+                val manager = FileEditorManager.getInstance(project)
+                manager.openFiles
+                    .filter { it.javaClass.name == TAB_CLASS && matchesSession(it, sessionId) }
+                    .map { manager to it }
+            }
+
+    /**
+     * Whether the chat tab [file] belongs to the ACP session [sessionId]. Two Air versions are supported:
+     * - Air 263.8311.230 has the public getAgentSessionId method; its getValue gives the ACP session id, which is
+     *   compared exactly.
+     * - Air 263.8311.190 has no getAgentSessionId, only the public getThreadIdentity method, whose text is expected
+     *   to contain the ACP session id. The check is a substring match, which is safe because the session id is a
+     *   UUID: a UUID cannot match another identity by accident.
+     *
+     * Throws the NoSuchMethodException of getAgentSessionId when neither method exists; the caller reports it.
+     */
+    private fun matchesSession(file: VirtualFile, sessionId: String): Boolean {
+        val idMethod = try {
+            file.javaClass.getMethod("getAgentSessionId")
+        } catch (e: NoSuchMethodException) {
+            val identityMethod = try {
+                file.javaClass.getMethod("getThreadIdentity")
+            } catch (_: NoSuchMethodException) {
+                throw e
+            }
+            val identity = identityMethod.invoke(file) as? String
+            return identity?.contains(sessionId) == true
+        }
+        val idObj = idMethod.invoke(file)
+        val value = idObj?.javaClass?.getMethod("getValue")?.invoke(idObj)
+        return value == sessionId
+    }
+
+    /** The ThreadGuiThreadScreen shown in the tab [file], or null when the tab shows another view. */
+    private fun screenOf(manager: FileEditorManager, file: VirtualFile): Component? =
+        manager.getAllEditors(file).firstNotNullOfOrNull { editor ->
+            findDescendant(editor.component) { it.javaClass.name == SCREEN_CLASS }
+        }
+
+    /** The prompt input box inside [screen], or null when it is not there. */
+    private fun findField(screen: Component): EditorTextField? =
+        findDescendant(screen) { it is EditorTextField && it.javaClass.name == FIELD_CLASS } as? EditorTextField
+
+    /**
+     * Calls the public applyPromptText method of [screen] with the text in REPLACE mode. Returns what the method
+     * reports. Throws when a class, constructor, method or constant cannot be found or called; the caller reports it.
+     */
+    private fun applyThroughAir(screen: Component, text: String): Boolean {
+        val cl = screen.javaClass.classLoader
+        val modeClass = Class.forName(MODE_CLASS, false, cl)
+        val replace = modeClass.enumConstants.first { (it as Enum<*>).name == "REPLACE" }
+        val textClass = Class.forName(TEXT_CLASS, false, cl)
+        val submitted = textClass.getConstructor(String::class.java, modeClass).newInstance(text, replace)
+        return screen.javaClass.getMethod("applyPromptText", textClass).invoke(screen, submitted) as? Boolean ?: false
+    }
+
+    /** The first component at or under [root] that [matches], searched depth first, or null. */
+    private fun findDescendant(root: Component, matches: (Component) -> Boolean): Component? {
+        if (matches(root)) return root
+        if (root !is Container) return null
+        for (child in root.components) {
+            findDescendant(child, matches)?.let { return it }
+        }
+        return null
+    }
+
+    /** Logs [message] as a warning the first time [flag] is raised in this IDE session; the text is never logged. */
+    private fun warnOnce(flag: AtomicBoolean, message: String) {
+        if (flag.compareAndSet(false, true)) log.warn(message)
+    }
+}

@@ -188,6 +188,21 @@ class ClaudeCommandTest {
     }
 
     @Test
+    fun promptSuggestionsAreOffByDefault() {
+        val result = launch()
+        assertFalse(result.command.contains("--prompt-suggestions"))
+        assertFalse(result.env.containsKey("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"))
+    }
+
+    @Test
+    fun promptSuggestionsFlagFollowsIncludePartialMessagesAndSetsEnvVar() {
+        val result = launch(promptSuggestions = true)
+        val index = result.command.indexOf("--include-partial-messages")
+        assertEquals("--prompt-suggestions", result.command[index + 1])
+        assertEquals("1", result.env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"])
+    }
+
+    @Test
     fun newFlagsFollowTheAutocompactPair() {
         val argv = launch(
             model = "sonnet",
@@ -392,6 +407,7 @@ class ClaudeCommandTest {
         chrome: String = "default",
         safeMode: String = "off",
         maxBudget: String = "none",
+        promptSuggestions: Boolean = false,
         configDir: String? = null,
         baseEnv: Map<String, String> = emptyMap(),
     ): ClaudeLaunch = ClaudeCommand.build(
@@ -406,6 +422,7 @@ class ClaudeCommandTest {
         chrome = chrome,
         safeMode = safeMode,
         maxBudget = maxBudget,
+        promptSuggestions = promptSuggestions,
         mcpConfig = tmp.resolve("mcp.json"),
         configDir = configDir,
         userHome = userHome(),

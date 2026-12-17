@@ -412,6 +412,22 @@ Setup: account A is signed in. No `ANTHROPIC_MODEL` or `CLAUDE_CODE_EFFORT_LEVEL
 3. Send a short prompt. Expected: the reply arrives, `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` has the line `settings defaults model=sonnet effort=medium mode=acceptEdits`, and a later `init model=` line names a Sonnet model.
 4. Remove the `model`, `effortLevel` and `permissions` keys from `~/.claude/settings.json`, or restore the backup (delete the file if it did not exist before). Start a new chat. Expected: the toolbar shows the defaults again: **Account default**, **Default** and **Ask before actions**.
 
+### A24. Prompt suggestions
+
+Setup: account A is signed in and the test project folder is open. The IDE runs in English (in Portuguese, the option is **Mostrar as sugestões de próximo prompt do Claude Code**).
+
+1. Open **Settings > AI > Air > CC Agents Seats for Air**, select **Show Claude Code’s next-prompt suggestions** and apply.
+2. Open a new chat with **Claude Code · A**.
+3. Send two or three related prompts, for example ask for the files of the test project folder, then ask for a summary of one of them. Claude Code skips some turns (see the README), so if no suggestion appears after the third prompt, send another related prompt.
+4. Expected: after a later reply, the reply ends at once, and within about 2 s the chat input holds the suggestion, all selected. The bridge never accepts a suggestion after 5 s, so a later one does not fill the input. The first reply normally has no suggestion: on 2026-12-16, claude gave none after a conversation with one reply. These timings and skips are observed, not guaranteed, and may change with the Claude Code version.
+5. Click in the input and type `x`. Expected: the selected suggestion is replaced by `x`. Clear the input.
+6. Send a prompt, and type `my draft` in the input while the reply is still streaming. Expected: when the reply ends, the input still holds `my draft`. If claude then sends a suggestion, it does not replace the draft. Repeat with the input holding only one space: the space is kept too, and the suggestion does not replace it.
+7. Clear the input. Send a prompt, and as soon as its reply ends, send another prompt, before about 2 s have passed. Expected: the input stays empty, and the suggestion of the first reply never fills it, because the second prompt had started a new turn when that suggestion arrived.
+8. Turn the option off in Settings and apply. Open a new chat with **Claude Code · A** and send two prompts. Expected: the input stays empty, and the new `claude` process has no `--prompt-suggestions` argument (check Task Manager on Windows, or `ps` on macOS and Linux).
+9. Plugin side alone: open a chat with **Claude Code · A** in an editor tab and send one prompt. In the bridge log `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log`, find the line `session/prompt sessionId=…` and copy the session id.
+10. Create `~/.cc-agents-seats-for-air/run/suggestions/<sessionId>.json` by hand (create the `suggestions` folder if it does not exist). Write the whole JSON object in one save, with `"sessionId"` set to that UUID, `"text"` to `Summarise the first file in the list`, and `"createdAt"` as an unquoted number: the current time in epoch milliseconds, for example `echo "$(date +%s)000"` on macOS and Linux, or `[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()` on Windows. Save the file within 10 s of reading that number, because the plugin ignores files whose `createdAt` is more than 10 s away from now, in either direction.
+11. Expected: within a few seconds, the input of that chat is filled with the text, all selected, and the file is deleted. The focus stays where it was.
+
 ## Before publishing
 
 - [ ] `README.md` and the `plugin.xml` description contain the disclaimer: the plugin is not official and is not endorsed by Anthropic or JetBrains, and each person uses their own account under Anthropic's terms.

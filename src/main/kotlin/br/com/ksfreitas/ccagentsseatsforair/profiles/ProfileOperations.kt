@@ -102,6 +102,14 @@ internal class ProfileOperations(
     }
 
     /**
+     * Sets whether Claude Code's next-prompt suggestions are shown. The bridge rereads profiles.json on each
+     * turn, so the Air agents are not synced.
+     */
+    fun setPromptSuggestions(value: Boolean) {
+        store().setPromptSuggestions(value)
+    }
+
+    /**
      * Re-applies the shared links for every profile with its own config dir (missing ones only), the default
      * one included, and returns, per profile name, the item names that are not shared.
      */
