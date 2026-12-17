@@ -5,10 +5,14 @@
 - [x] **Item 3** (passos 2, 3, 4 e a parte do item 3 do passo 14): implementado. `ClaudeSettingsDefaults` e o modelo extra em `ModeOptions` e `ClaudeCommand` (`isCustomModelId`). A pré-seleção fica em `SessionManager.settingsDefaults`, que nunca lança: um `configDir` inválido devolve os padrões. Documentado no README, no CHANGELOG, em `docs/api.md` e em `docs/manual-test.md` (A23). Testes do bridge e do shared passando.
   - Mudança durante a execução: o teste do perfil com caminho inválido falhou, porque o `Path.of` lançava `InvalidPathException`. A leitura foi isolada num try/catch.
   - O resolvedor recebe `env: (String) -> String?` em vez de um `Map`, e o `BridgeEnvironment.variable` foi criado para isso.
-- [ ] **Item 4** (passos 1, 5 a 13): **bloqueado na Fase 0.**
-  - Em 5 tentativas com o `claude` 2.1.347, sempre com a conta Personal, a mensagem `prompt_suggestion` não foi emitida, embora a flag seja aceita. As tentativas: só a flag; `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`; `initialize` com `promptSuggestions: true`; `--settings '{"promptSuggestionEnabled":true}'`; haiku e sonnet com dois turnos.
-  - O dono não respondeu à pergunta sobre o que fazer, então vale o padrão da Clarification 7: adiar.
-  - Para retomar: repetir o passo 1 com outra conta ou com uma versão nova do `claude`.
+- [x] **Item 4** (passos 1, 5 a 13): implementado em 2026-12-16 e lançado na 0.1.30, com mudanças em relação a este plano.
+  - **Fase 0 superada.** Nas 5 primeiras tentativas não veio sugestão. Numa conversa de 3 turnos com o `claude` 2.1.347, com `--prompt-suggestions`, `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` e a entrada aberta, veio `{"type":"prompt_suggestion","suggestion":"…","uuid","session_id","written_at"}` logo depois do `result` dos turnos 2 e 3, e nenhuma no turno 1.
+  - **Sem espera e sem linha impressa** (decisão do dono). A espera de até 5 s e o `💡 Sugestão:` dos passos 8 e 14 seguravam a fila do Air. Em vez disso, a resposta fecha no `result`, e o bridge aceita a sugestão em segundo plano por até 5 s (`Session.SUGGESTION_WINDOW_MILLIS`). Ele descarta a sugestão se outro turno começou ou se a opção foi desligada, e apaga `run/suggestions/<sessionId>.json` quando começa um turno novo.
+  - **Versão mínima.** A flag e a variável só são passadas com o `claude` 2.1.287 ou mais novo.
+  - **Plugin.** O `PromptSuggestionWatcher` lê a pasta a cada 300 ms (sem `WatchService`, que no macOS só verifica a cada alguns segundos). O `PromptSuggestionInbox` pega o arquivo por renomeação atômica, aceita só `createdAt` a até 10 s do momento atual e `sessionId` em formato UUID.
+  - **Preenchimento.** O `AirPromptInput` acha a aba por `getAgentSessionId` (Air 263.8311.230) ou por `getThreadIdentity` (263.8311.190), chama `applyPromptText` e seleciona o texto todo. Ele nunca escreve sem achar o campo e nunca substitui texto já digitado.
+  - **Code review:** `specs/codereview/codereview-prompt-suggestions.md`, com 19 tarefas, todas resolvidas.
+  - **Falta:** o teste manual A24 num Air real.
 
 ## Feature Description
 
