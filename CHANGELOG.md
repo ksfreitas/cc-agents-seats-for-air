@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-18
+
 ### Changed
 
 - The usage widget in the status bar shows the plugin icon and two bars, for the 5-hour and weekly limits, each filled by the percent used, instead of a text line. It shows only the account of the selected chat, follows chat changes and account switches, and is hidden when no chat of this plugin is selected.

@@ -8,6 +8,12 @@
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
+    <p>0.1.34</p>
+    <ul>
+      <li>The usage widget in the status bar shows the plugin icon and two bars for the 5-hour and weekly limits, filled by the percent used. It shows only the account of the selected chat, follows chat changes and account switches, and is hidden when no chat of this plugin is selected.</li>
+      <li>The status bar widget menu name is now Claude Seat Usage.</li>
+      <li>Fixed: after /compact, the context counter in Air drops to the compacted size instead of keeping the size from before the compaction.</li>
+    </ul>
     <p>0.1.33</p>
     <ul>
       <li>The plugin adds CLAUDE_CODE_ENTRYPOINT = claude-vscode to the env block of ~/.claude/settings.json the first time a project opens in each IDE session, so Claude Code identifies the IDE. An existing value is never changed, and an unreadable file is left alone.</li>
