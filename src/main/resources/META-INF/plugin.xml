@@ -8,6 +8,10 @@
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
+    <p>0.1.33</p>
+    <ul>
+      <li>The plugin adds CLAUDE_CODE_ENTRYPOINT = claude-vscode to the env block of ~/.claude/settings.json the first time a project opens in each IDE session, so Claude Code identifies the IDE. An existing value is never changed, and an unreadable file is left alone.</li>
+    </ul>
     <p>0.1.32</p>
     <ul>
       <li>The accounts reach Air only as connectors in its Agents screen. The Settings option and the old acp.json mode are gone; when the catalog cannot start, the accounts stay out of Air and a notification says why and how to retry.</li>
