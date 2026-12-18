@@ -20,6 +20,7 @@ import com.intellij.openapi.wm.CustomStatusBarWidget
 import com.intellij.openapi.wm.StatusBar
 import com.intellij.openapi.wm.StatusBarWidget
 import com.intellij.util.concurrency.AppExecutorUtil
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,8 +47,8 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
     /** Bumped on the EDT by every request, and on [dispose]; a result is applied only if it still matches. */
     private val sequence = AtomicLong(0L)
 
-    /** Set once the "no account" warning is logged, so that it is logged once per widget lifetime. */
-    private val unmatchedLogged = AtomicBoolean(false)
+    /** Agent ids whose "no account" warning is logged; it is logged once per agent id for the widget lifetime. */
+    private val unmatchedLogged: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Set once a failed refresh is logged; cleared by the next refresh that succeeds. */
     private val failureLogged = AtomicBoolean(false)
@@ -121,7 +122,9 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
             failureLogged.set(false)
             when (result) {
                 is ChatUsage.Hidden -> {
-                    if (result.warn && unmatchedLogged.compareAndSet(false, true)) thisLogger().warn(UNMATCHED_LOG)
+                    if (result.warn && unmatchedLogged.add(tab?.agentId ?: "none")) {
+                        thisLogger().warn(unmatchedLog(tab?.agentId))
+                    }
                     publish(seq, null)
                 }
                 is ChatUsage.Shown -> {
@@ -174,9 +177,10 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
         /** Seconds between two periodic refreshes; a selection change refreshes at once in between. */
         private const val REFRESH_SECONDS = 20L
 
-        /** Logged once when a chat of this plugin cannot be matched to a Claude account. */
-        private const val UNMATCHED_LOG =
-            "Could not match the selected Air chat to a Claude account; the usage widget is hidden."
+        /** Warning logged once per agent id when a chat of this plugin cannot be matched to a Claude account. */
+        private fun unmatchedLog(agentId: String?): String =
+            "Could not match the selected Air chat (agent id: ${agentId ?: "none"}) to a Claude account; " +
+                "the usage widget is hidden."
     }
 }
 

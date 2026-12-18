@@ -55,6 +55,49 @@ class FakeNullSessionId {
     fun getAgentSessionId(): Any? = null
 }
 
+// Fake chat tabs for the cold-restore fallback: the agent id comes from the tab path when the getter gives nothing.
+
+/** A cold-restored chat tab: its agent id getter returns null, and its path still names the agent. */
+class FakeAgentIdNullWithPath {
+    fun getAgentId(): String? = null
+
+    fun getPath(): String = "4/acp.registry.cc-agents-seats-personal-f1f6/single/tab-1"
+}
+
+/** A chat tab whose agent id getter returns a real id, while its path names another agent. */
+class FakeAgentIdWithOtherPath {
+    fun getAgentId(): String = "cc-agents-seats-work"
+
+    fun getPath(): String = "4/acp.registry.other-agent/single/tab-1"
+}
+
+/** A chat tab whose agent id getter returns an empty string, while its path names the agent. */
+class FakeAgentIdEmptyWithPath {
+    fun getAgentId(): String = ""
+
+    fun getPath(): String = "4/acp.registry.cc-agents-seats-personal-f1f6/single/tab-1"
+}
+
+/** A chat tab with no agent id getter, only a path that names the agent. */
+class FakePathOnly {
+    fun getPath(): String = "4/acp.registry.cc-agents-seats-personal-f1f6/single/tab-1"
+}
+
+/** A chat tab whose path has a blank agent segment. */
+class FakeBlankAgentPath {
+    fun getPath(): String = "4//single/tab-1"
+}
+
+/** A chat tab whose path has fewer than four segments. */
+class FakeShortPath {
+    fun getPath(): String = "4/agent-a/tab"
+}
+
+/** A chat tab whose path getter throws. */
+class FakePathThrows {
+    fun getPath(): String = throw IllegalStateException("unreadable")
+}
+
 class AirPromptInputTest {
     @Test
     fun agentIdComesFromThePlainGetter() {
@@ -99,5 +142,69 @@ class AirPromptInputTest {
     @Test
     fun nullSessionIdIsNull() {
         assertNull(AirPromptInput.sessionIdOf(FakeNullSessionId()))
+    }
+
+    @Test
+    fun coldRestoredTabTakesItsAgentIdFromThePath() {
+        assertEquals(
+            "acp.registry.cc-agents-seats-personal-f1f6",
+            AirPromptInput.agentIdOf(FakeAgentIdNullWithPath()),
+        )
+    }
+
+    @Test
+    fun nonBlankGetterWinsOverThePath() {
+        assertEquals("cc-agents-seats-work", AirPromptInput.agentIdOf(FakeAgentIdWithOtherPath()))
+    }
+
+    @Test
+    fun emptyGetterFallsBackToThePath() {
+        assertEquals(
+            "acp.registry.cc-agents-seats-personal-f1f6",
+            AirPromptInput.agentIdOf(FakeAgentIdEmptyWithPath()),
+        )
+    }
+
+    @Test
+    fun pathIsUsedWhenThereIsNoAgentIdGetter() {
+        assertEquals(
+            "acp.registry.cc-agents-seats-personal-f1f6",
+            AirPromptInput.agentIdOf(FakePathOnly()),
+        )
+    }
+
+    @Test
+    fun blankAgentSegmentOfThePathIsNull() {
+        assertNull(AirPromptInput.agentIdOf(FakeBlankAgentPath()))
+    }
+
+    @Test
+    fun shortPathIsNull() {
+        assertNull(AirPromptInput.agentIdOf(FakeShortPath()))
+    }
+
+    @Test
+    fun noGetterAndNoPathIsNull() {
+        assertNull(AirPromptInput.agentIdOf(FakeChatWithoutIds()))
+    }
+
+    @Test
+    fun throwingPathGetterIsNull() {
+        assertNull(AirPromptInput.agentIdOf(FakePathThrows()))
+    }
+
+    @Test
+    fun agentIdFromNullPathIsNull() {
+        assertNull(AirPromptInput.agentIdFromPath(null))
+    }
+
+    @Test
+    fun agentIdFromPathIsTheSecondSegment() {
+        assertEquals("agent-a", AirPromptInput.agentIdFromPath("4/agent-a/hash/tab"))
+    }
+
+    @Test
+    fun agentIdFromPathWithTooFewSegmentsIsNull() {
+        assertNull(AirPromptInput.agentIdFromPath("x"))
     }
 }

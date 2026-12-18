@@ -91,7 +91,8 @@ internal object AirPromptInput {
     /**
      * Identity of [file] when it is an Air chat tab, null for null or for any other file (Agents page, diffs, ...).
      * May run on any thread; never throws. A tab whose session id and agent id are both unreadable is still a chat
-     * tab: it yields AirChatTab(null, null), and one warning is logged per IDE session.
+     * tab: it yields AirChatTab(null, null), and one warning is logged per IDE session. After an IDE restart a
+     * cold-restored tab has no agent id getter value yet, so its agent id comes from the tab path (see [agentIdOf]).
      */
     fun chatTabOf(file: VirtualFile?): AirChatTab? {
         if (file == null || file.javaClass.name != TAB_CLASS) return null
@@ -126,17 +127,49 @@ internal object AirPromptInput {
      * The agent id of the chat tab [target]: the result of the first public no-argument getter that returns a String
      * and whose name is getAgentId or starts with getAgentId-. Kotlin names the getter of a value class
      * getAgentId-<suffix>, and the suffix is build dependent, so the match accepts any suffix after the dash. The dash
-     * keeps other getters such as getAgentIdentity out of the match. Null when there is no such getter or it cannot
-     * be called. Internal, so that a test can call it with a fake class.
+     * keeps other getters such as getAgentIdentity out of the match. When that getter is missing, cannot be called,
+     * or returns null or a blank string, the agent id is the second segment of the tab path (see [agentIdFromPath]).
+     * Null when neither gives one. Internal, so that a test can call it with a fake class.
      */
-    internal fun agentIdOf(target: Any): String? =
-        try {
+    internal fun agentIdOf(target: Any): String? {
+        val fromGetter = try {
             val getter = target.javaClass.methods.firstOrNull { method ->
                 (method.name == "getAgentId" || method.name.startsWith("getAgentId-")) &&
                     method.parameterCount == 0 &&
                     method.returnType == String::class.java
             }
             getter?.invoke(target) as? String
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+        if (!fromGetter.isNullOrBlank()) return fromGetter
+        return agentIdFromPath(pathOf(target))
+    }
+
+    /**
+     * The agent id carried by [path], the path of an Air chat tab, or null when it carries none. Air builds the path
+     * from the tab URL as `4/<agentId>/<projectHash or "single">/<tabKey>`, so the agent id is its second segment.
+     * After an IDE restart a cold-restored tab returns null from its agent id getter until Air resolves its session,
+     * while the path already names the agent; that is why [agentIdOf] falls back to it. Null for a null path, for a
+     * path with fewer than four segments, and for a blank second segment. Internal, so that a test can call it.
+     */
+    internal fun agentIdFromPath(path: String?): String? {
+        if (path == null) return null
+        val segments = path.split('/')
+        // A path with fewer than four segments has no agent segment.
+        if (segments.size < 4) return null
+        return segments[1].takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * The path of the chat tab [target], read through its public no-argument getPath method, or null when it cannot
+     * be read.
+     */
+    private fun pathOf(target: Any): String? =
+        try {
+            target.javaClass.getMethod("getPath").invoke(target) as? String
         } catch (_: Exception) {
             null
         } catch (_: LinkageError) {
