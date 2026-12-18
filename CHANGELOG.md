@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.35] - 2026-12-18
+
+### Fixed
+
+- The usage widget now also shows for a chat that Air restored after an IDE restart and has not resolved yet: the agent is read from the tab's path. The warning in the log for a chat that matches no account now names the agent id.
+
 ## [0.1.34] - 2026-12-18
 
 ### Changed
