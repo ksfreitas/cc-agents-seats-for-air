@@ -181,3 +181,8 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - Decision: [ADR-018](adr/018-catalog-only-connector.md).
 - **Icon after an update.** `LocalCatalogServer` serves the icon for any version segment and the archive only for the published version. On the first start after an update Air reads the previous catalog (its icon URL names the old version) before the plugin points the key at the new file, and it does not fetch an icon again after a 404.
 - **Entrypoint entry.** Once per IDE session, when the first project opens, the startup activity (`CcAgentsSeatsForAirStartup`) calls `IdeEntrypointSetting.ensure` (ADR-019), outside the EDT and in its own `try`, so a failure never blocks the steps after it. It adds only `env.CLAUDE_CODE_ENTRYPOINT` to `~/.claude/settings.json`, and only when that key is missing.
+
+## context-stale-after-compact — 2026-12-18
+
+- **Context after /compact.** `StreamJsonMapper` maps `system/compact_boundary`: it keeps `compact_metadata.post_tokens` as the context used by the next result and clears the usage of the last assistant message. `resultUsage` reports the last top-level assistant usage when present, else the post-compact size, else 0; a later top-level assistant message takes over and clears it. The boundary sends no update of its own and is logged by trigger only.
+- Decision: [ADR-020](adr/020-context-after-compact-from-compact-boundary.md).

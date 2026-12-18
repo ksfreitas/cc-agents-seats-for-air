@@ -408,6 +408,16 @@ Setup: the plugin is installed, the IDE is closed, `~/.claude/settings.json` exi
 4. If the new chat still records `sdk-cli`, Claude Code does not apply the variable from `env`. Stop and tell the owner; do not change the approach (see ADR-019). Expected: the owner decides the next step.
 5. Restore the file: `cp /tmp/settings.json.bak ~/.claude/settings.json`. Check that `shasum -a 256 ~/.claude/settings.json` matches step 1, then delete `/tmp/settings.json.bak` and `~/.claude/settings.json.lock`. Expected: the checksum matches, and neither the backup nor the lock file remains.
 
+### A29. Context counter after /compact
+
+Setup: the plugin is installed, and a chat with several messages is open, so that the context counter shows a size.
+
+1. Note the value of the context counter. Expected: the counter shows a size, to compare with in step 2.
+2. Send `/compact` and wait for "Compacted". Expected: the counter drops to the compacted size (a small fraction of the earlier value), not the earlier one.
+3. Send a normal prompt. Expected: the counter then follows the new request as usual.
+
+A Claude Code version that does not report `post_tokens` shows 0 after `/compact` until the next prompt; if the counter keeps the old value instead, tell the owner.
+
 ## Before publishing
 
 - [ ] `README.md` and the `plugin.xml` description contain the disclaimer: the plugin is not official and is not endorsed by Anthropic or JetBrains, and each person uses their own account under Anthropic's terms.

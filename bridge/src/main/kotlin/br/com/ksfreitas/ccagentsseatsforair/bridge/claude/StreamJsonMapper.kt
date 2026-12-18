@@ -119,8 +119,14 @@ class StreamJsonMapper(
     /** Tool uses waiting for their tool_result, keyed by id in arrival order. */
     private val pending = LinkedHashMap<String, PendingToolUse>()
 
-    /** Usage of the last top-level assistant message; the next result reports the context from it. */
+    /**
+     * Usage of the last top-level assistant message; the next result reports the context from it.
+     * A compact_boundary clears it.
+     */
     private var lastAssistantUsage: JsonObject? = null
+
+    /** Context size that claude reports right after a compaction; used until the next top-level assistant message. */
+    private var postCompactTokens: Long? = null
 
     /** Background tasks spawned whose terminal update is not sent yet, as task_id to task type, in arrival order. */
     private val asyncTasks = LinkedHashMap<String, String>()
@@ -262,6 +268,8 @@ class StreamJsonMapper(
 
     /**
      * system/init is logged with model and version. The background task subtypes are mapped to async task updates.
+     * compact_boundary resets the context figures: post_tokens is the context used until the next top-level assistant
+     * message, so a result that follows a compaction does not report the size from before it.
      * Other subtypes are ignored; the ones in SILENT_SYSTEM_SUBTYPES are dropped silently, the rest are logged by subtype.
      */
     private fun mapSystem(root: JsonObject): List<MapperOutput> {
@@ -276,6 +284,13 @@ class StreamJsonMapper(
             "task_updated" -> taskUpdated(root)
             "task_notification" -> taskNotification(root)
             "background_tasks_changed" -> backgroundTasksChanged(root)
+            "compact_boundary" -> {
+                val metadata = root["compact_metadata"] as? JsonObject
+                postCompactTokens = metadata?.number("post_tokens")?.toLong()
+                lastAssistantUsage = null
+                log("compact_boundary trigger=${metadata?.stringField("trigger") ?: "unknown"}")
+                emptyList()
+            }
             else -> {
                 if (subtype == null || subtype !in SILENT_SYSTEM_SUBTYPES) {
                     log("ignored system subtype=${subtype ?: "none"}")
@@ -465,10 +480,15 @@ class StreamJsonMapper(
     /**
      * Assistant message. A top-level message maps its text and thinking blocks when they were not streamed.
      * Both levels map tool_use blocks. A top-level message also sets the usage that the next result reports.
+     * A top-level message also drops the post-compact size (`postCompactTokens`), so the two are never both set.
      */
     private fun mapAssistant(root: JsonObject, parent: String?): List<MapperOutput> {
         val message = root["message"] as? JsonObject ?: return emptyList()
-        if (parent == null) lastAssistantUsage = message["usage"] as? JsonObject
+        if (parent == null) {
+            lastAssistantUsage = message["usage"] as? JsonObject
+            // A real request now measures the context, so the post-compact size no longer applies.
+            postCompactTokens = null
+        }
         val streamed = message.stringField("id")?.let { streamedIds.contains(it) } == true
         val out = mutableListOf<MapperOutput>()
         for (block in message.objectsField("content")) {
@@ -608,13 +628,14 @@ class StreamJsonMapper(
     }
 
     /**
-     * Context used (the last top-level assistant usage, summed), the context window of the largest model in
-     * modelUsage (200000 when none names one) and the cost that the result reports.
+     * Context used: the summed usage of the last top-level assistant message, or else the post-compact size from
+     * compact_boundary, or 0 when neither is known. Also the context window of the largest model in modelUsage
+     * (200000 when none names one) and the cost that the result reports.
      */
     private fun resultUsage(root: JsonObject): MapperOutput.ResultUsage {
         val used = lastAssistantUsage?.let { usage ->
             CONTEXT_FIELDS.fold(0L) { sum, key -> sum + usage.tokens(key) }
-        } ?: 0L
+        } ?: postCompactTokens ?: 0L
         val size = (root["modelUsage"] as? JsonObject)?.values
             ?.mapNotNull { model -> (model as? JsonObject)?.number("contextWindow") }
             ?.filter { it > 0.0 }

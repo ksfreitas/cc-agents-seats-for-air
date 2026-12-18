@@ -448,6 +448,174 @@ class StreamJsonMapperTest {
     }
 
     @Test
+    fun manualCompactReportsThePostCompactSizeNotThePreCompactUsage() {
+        val mapper = mapper()
+        mapper.map(
+            """{"type":"assistant","message":{"id":"msg_pre","role":"assistant","content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":400000,"cache_creation_input_tokens":2000}},"parent_tool_use_id":null,"session_id":"$SESSION_ID"}""",
+        )
+        val boundary = mapper.map(
+            """{"type":"system","subtype":"compact_boundary","session_id":"$SESSION_ID","compact_metadata":{"trigger":"manual","pre_tokens":453000,"post_tokens":8135}}""",
+        )
+
+        val outputs = mapper.map(
+            """{"type":"result","subtype":"success","is_error":false,"session_id":"$SESSION_ID"}""",
+        )
+
+        assertEquals(emptyList<MapperOutput>(), boundary)
+        assertEquals(
+            listOf(
+                MapperOutput.ResultUsage(used = 8135L, size = 200_000L, totalCostUsd = null),
+                MapperOutput.TurnEnd("end_turn", null, null),
+            ),
+            outputs,
+        )
+    }
+
+    @Test
+    fun autoCompactMidTurnKeepsTheUsageOfTheNextAssistantMessage() {
+        val mapper = mapper()
+        mapper.map(
+            """{"type":"system","subtype":"compact_boundary","session_id":"$SESSION_ID","compact_metadata":{"trigger":"auto","pre_tokens":190000,"post_tokens":8135}}""",
+        )
+        mapper.map(
+            """{"type":"assistant","message":{"id":"msg_after","role":"assistant","content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}},"parent_tool_use_id":null,"session_id":"$SESSION_ID"}""",
+        )
+
+        val outputs = mapper.map(
+            """{"type":"result","subtype":"success","is_error":false,"session_id":"$SESSION_ID"}""",
+        )
+
+        // The context of the new request is its input, cache creation, cache read and output tokens: 100 + 0 + 0 + 20.
+        assertEquals(
+            listOf(
+                MapperOutput.ResultUsage(used = 120L, size = 200_000L, totalCostUsd = null),
+                MapperOutput.TurnEnd("end_turn", null, null),
+            ),
+            outputs,
+        )
+    }
+
+    @Test
+    fun compactBoundaryWithoutPostTokensReportsZeroUsedAndDropsThePreCompactUsage() {
+        val mapper = mapper()
+        mapper.map(
+            """{"type":"assistant","message":{"id":"msg_big","role":"assistant","content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":400000,"cache_creation_input_tokens":2000}},"parent_tool_use_id":null,"session_id":"$SESSION_ID"}""",
+        )
+        val boundary = mapper.map(
+            """{"type":"system","subtype":"compact_boundary","session_id":"$SESSION_ID","compact_metadata":{"trigger":"manual","pre_tokens":453000}}""",
+        )
+
+        val outputs = mapper.map(
+            """{"type":"result","subtype":"success","is_error":false,"session_id":"$SESSION_ID"}""",
+        )
+
+        assertEquals(emptyList<MapperOutput>(), boundary)
+        assertEquals(
+            listOf(
+                MapperOutput.ResultUsage(used = 0L, size = 200_000L, totalCostUsd = null),
+                MapperOutput.TurnEnd("end_turn", null, null),
+            ),
+            outputs,
+        )
+    }
+
+    @Test
+    fun assistantWithoutUsageAfterCompactDropsThePostCompactSize() {
+        val mapper = mapper()
+        val boundary = mapper.map(
+            """{"type":"system","subtype":"compact_boundary","session_id":"$SESSION_ID","compact_metadata":{"trigger":"auto","pre_tokens":190000,"post_tokens":8135}}""",
+        )
+        // A top-level assistant message is a real request, so the post-compact size no longer applies, even without usage.
+        mapper.map(
+            """{"type":"assistant","message":{"id":"msg_nousage","role":"assistant","content":[{"type":"text","text":"hi"}]},"parent_tool_use_id":null,"session_id":"$SESSION_ID"}""",
+        )
+
+        val outputs = mapper.map(
+            """{"type":"result","subtype":"success","is_error":false,"session_id":"$SESSION_ID"}""",
+        )
+
+        assertEquals(emptyList<MapperOutput>(), boundary)
+        assertEquals(
+            listOf(
+                MapperOutput.ResultUsage(used = 0L, size = 200_000L, totalCostUsd = null),
+                MapperOutput.TurnEnd("end_turn", null, null),
+            ),
+            outputs,
+        )
+    }
+
+    @Test
+    fun subagentAssistantAfterCompactDoesNotTakeOver() {
+        val mapper = mapper()
+        val boundary = mapper.map(
+            """{"type":"system","subtype":"compact_boundary","session_id":"$SESSION_ID","compact_metadata":{"trigger":"auto","pre_tokens":190000,"post_tokens":8135}}""",
+        )
+        // A subagent message does not change the context of the top-level turn, so the post-compact size stays.
+        mapper.map(
+            """{"type":"assistant","message":{"id":"msg_sub_after","role":"assistant","content":[{"type":"text","text":"sub"}],"usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":400000,"cache_creation_input_tokens":2000}},"parent_tool_use_id":"toolu_x","session_id":"$SESSION_ID"}""",
+        )
+
+        val outputs = mapper.map(
+            """{"type":"result","subtype":"success","is_error":false,"session_id":"$SESSION_ID"}""",
+        )
+
+        assertEquals(emptyList<MapperOutput>(), boundary)
+        assertEquals(
+            listOf(
+                MapperOutput.ResultUsage(used = 8135L, size = 200_000L, totalCostUsd = null),
+                MapperOutput.TurnEnd("end_turn", null, null),
+            ),
+            outputs,
+        )
+    }
+
+    @Test
+    fun compactBoundaryWithStringPostTokensReportsZeroAndIsLoggedByTrigger() {
+        val mapper = mapper()
+        val boundary = mapper.map(
+            """{"type":"system","subtype":"compact_boundary","session_id":"$SESSION_ID","compact_metadata":{"trigger":"manual","post_tokens":"8135"}}""",
+        )
+
+        val outputs = mapper.map(
+            """{"type":"result","subtype":"success","is_error":false,"session_id":"$SESSION_ID"}""",
+        )
+
+        assertEquals(emptyList<MapperOutput>(), boundary)
+        assertEquals(
+            listOf(
+                MapperOutput.ResultUsage(used = 0L, size = 200_000L, totalCostUsd = null),
+                MapperOutput.TurnEnd("end_turn", null, null),
+            ),
+            outputs,
+        )
+        // The boundary is logged by its trigger and is not reported as an ignored subtype.
+        assertTrue(logged.contains("compact_boundary trigger=manual"))
+        assertTrue(logged.none { it.startsWith("ignored system subtype=compact_boundary") })
+    }
+
+    @Test
+    fun compactBoundaryWithoutMetadataReportsZero() {
+        val mapper = mapper()
+        val boundary = mapper.map(
+            """{"type":"system","subtype":"compact_boundary","session_id":"$SESSION_ID"}""",
+        )
+
+        val outputs = mapper.map(
+            """{"type":"result","subtype":"success","is_error":false,"session_id":"$SESSION_ID"}""",
+        )
+
+        assertEquals(emptyList<MapperOutput>(), boundary)
+        assertEquals(
+            listOf(
+                MapperOutput.ResultUsage(used = 0L, size = 200_000L, totalCostUsd = null),
+                MapperOutput.TurnEnd("end_turn", null, null),
+            ),
+            outputs,
+        )
+        assertTrue(logged.contains("compact_boundary trigger=unknown"))
+    }
+
+    @Test
     fun rateLimitEventMapsToPlanLimitWithResetInSeconds() {
         val mapper = mapper()
 
