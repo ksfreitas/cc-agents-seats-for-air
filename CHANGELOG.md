@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.40] - 2026-12-18
+
+### Fixed
+
+- The usage widget showed the chat's original account when the account scheduled in its selector had been removed; it now shows the account the chat uses.
+- A scheduled account that no longer exists, or that is already in use, is cleared when the chat loads.
+- Deleting a chat while an account switch is being scheduled no longer leaves its entry behind.
+
+## [0.1.39] - 2026-12-18
+
+### Changed
+
+- The usage widget has more space on its left and right.
+
+## [0.1.38] - 2026-12-18
+
+### Changed
+
+- The usage widget updates within about half a second when the chat's account is changed in the Account selector or a reply brings new usage, instead of up to 20 seconds later.
+
+## [0.1.37] - 2026-12-18
+
+### Fixed
+
+- An account chosen in a chat's Account selector survives an IDE restart before the next message: it is saved and scheduled again when the chat loads. Before, the chat went on with the old account while the selector showed the new one.
+
+### Changed
+
+- The usage widget shows the account chosen in the chat's Account selector at once, before the switch is applied at the next message.
+
+## [0.1.36] - 2026-12-18
+
+### Fixed
+
+- The usage widget now shows for chats whose agent Air names in its encoded form (`acp.dynamic.` followed by the hex of the agent id); it stayed hidden for them.
+
 ## [0.1.35] - 2026-12-18
 
 ### Fixed
