@@ -52,74 +52,24 @@ class UsageTextTest {
     }
 
     @Test
-    fun `widget text shows the percentages left in the 5-hour and weekly windows`() {
-        val text = UsageText.widgetText(
+    fun `window lines show the percent used and the percent left of the 5-hour and weekly windows`() {
+        val html = UsageText.tooltipHtml(
             snapshot(window("five_hour", "allowed", 42.4), window("seven_day", "allowed", 7.5)),
-            lookup,
-        )
-
-        // 7.5 used leaves 92.5, which rounds half up to 93.
-        assertEquals("usage.widget.text(58,93)", text)
-    }
-
-    @Test
-    fun `widget text uses a question mark for a missing weekly window`() {
-        val text = UsageText.widgetText(snapshot(window("five_hour", "allowed", 42.4)), lookup)
-
-        assertEquals("usage.widget.text(58,?)", text)
-    }
-
-    @Test
-    fun `widget text without a snapshot is the empty text`() {
-        assertEquals("usage.widget.empty", UsageText.widgetText(null, lookup))
-    }
-
-    @Test
-    fun `widget text is prefixed with a warning while the 5-hour window is rejected`() {
-        val text = UsageText.widgetText(
-            snapshot(window("five_hour", "rejected", 100.0), window("seven_day", "allowed", 60.0)),
-            lookup,
-        )
-
-        assertTrue(text.startsWith("⚠ "))
-        assertEquals("⚠ usage.widget.text(0,40)", text)
-    }
-
-    @Test
-    fun `widget text has no warning prefix for a warning or for a rejected weekly window`() {
-        val warning = UsageText.widgetText(
-            snapshot(window("five_hour", "allowed_warning", 90.0), window("seven_day", "rejected", 100.0)),
-            lookup,
-        )
-
-        assertFalse(warning.startsWith("⚠"))
-    }
-
-    @Test
-    fun `a rejected window whose reset time has passed is shown as reset`() {
-        val resetAt = now.minusSeconds(3600).epochSecond
-
-        val text = UsageText.widgetText(
-            snapshot(window("five_hour", "rejected", 100.0, resetsAt = resetAt), window("seven_day", "allowed", 60.0)),
+            "Personal",
             lookup,
             now,
         )
 
-        assertFalse(text.startsWith("⚠"))
-        assertEquals("usage.widget.text(100,40)", text)
+        // 42.4 used leaves 57.6, which rounds to 58. 7.5 used rounds to 8 and leaves 92.5, which rounds half up to 93.
+        assertTrue(html.contains("usage.tooltip.line(usage.window.five_hour,42,58,?)"))
+        assertTrue(html.contains("usage.tooltip.line(usage.window.seven_day,8,93,?)"))
     }
 
     @Test
-    fun `a rejected window that has not reset yet keeps its warning prefix`() {
-        val resetAt = now.plusSeconds(3600).epochSecond
+    fun `a window with an unknown utilization shows question marks in its line`() {
+        val html = UsageText.tooltipHtml(snapshot(window("seven_day", "allowed", null)), "Personal", lookup, now)
 
-        val text = UsageText.widgetText(
-            snapshot(window("five_hour", "rejected", 100.0, resetsAt = resetAt), window("seven_day", "allowed", 60.0)),
-            lookup,
-            now,
-        )
-
-        assertEquals("⚠ usage.widget.text(0,40)", text)
+        assertTrue(html.contains("usage.tooltip.line(usage.window.seven_day,?,?,?)"))
     }
 
     @Test
@@ -127,8 +77,8 @@ class UsageTextTest {
         val resetAt = now.minusSeconds(3600).epochSecond
 
         val html = UsageText.tooltipHtml(
-            listOf(snapshot(window("five_hour", "rejected", 100.0, resetsAt = resetAt))),
-            emptyMap(),
+            snapshot(window("five_hour", "rejected", 100.0, resetsAt = resetAt)),
+            "Personal",
             lookup,
             now,
         )
@@ -138,15 +88,25 @@ class UsageTextTest {
     }
 
     @Test
-    fun `widget and tooltip show the same percent left for a fractional utilization`() {
-        val usage = snapshot(window("five_hour", "allowed", 33.5))
+    fun `a rejected window that has not reset yet shows its status under its line`() {
+        val resetAt = now.plusSeconds(3600).epochSecond
 
-        val widget = UsageText.widgetText(usage, lookup, now)
-        val html = UsageText.tooltipHtml(listOf(usage), emptyMap(), lookup, now)
+        val html = UsageText.tooltipHtml(
+            snapshot(window("five_hour", "rejected", 100.0, resetsAt = resetAt)),
+            "Personal",
+            lookup,
+            now,
+        )
 
-        // 33.5 used leaves 66.5, which rounds half up to 67, in the widget and in the tooltip alike.
-        // The tooltip shows the used percent rounded on its own: 34.
-        assertEquals("usage.widget.text(67,?)", widget)
+        assertTrue(html.contains("usage.tooltip.line(usage.window.five_hour,100,0,"))
+        assertTrue(html.contains("usage.status.rejected"))
+    }
+
+    @Test
+    fun `the percent left comes from the unrounded utilization for a fractional utilization`() {
+        val html = UsageText.tooltipHtml(snapshot(window("five_hour", "allowed", 33.5)), "Personal", lookup, now)
+
+        // 33.5 used leaves 66.5, which rounds half up to 67. The used percent is rounded on its own: 34.
         assertTrue(html.contains("usage.tooltip.line(usage.window.five_hour,34,67,?)"))
     }
 
@@ -159,9 +119,38 @@ class UsageTextTest {
             updatedAtEpochMillis = Long.MAX_VALUE,
         )
 
-        val html = UsageText.tooltipHtml(listOf(usage), emptyMap(), lookup, now)
+        val html = UsageText.tooltipHtml(usage, "Personal", lookup, now)
 
         assertTrue(html.contains("usage.tooltip.line(usage.window.five_hour,10,90,?)"))
         assertTrue(html.contains("usage.tooltip.updated("))
+    }
+
+    @Test
+    fun `the account name is escaped`() {
+        val withSnapshot = UsageText.tooltipHtml(
+            snapshot(window("five_hour", "allowed", 10.0)),
+            "A & <B>",
+            lookup,
+            now,
+        )
+        val withoutSnapshot = UsageText.tooltipHtml(null, "A & <B>", lookup, now)
+
+        assertTrue(withSnapshot.startsWith("<html><b>A &amp; &lt;B&gt;</b><br>"))
+        assertTrue(withoutSnapshot.startsWith("<html><b>A &amp; &lt;B&gt;</b><br>"))
+    }
+
+    @Test
+    fun `without a snapshot the tooltip is the account name, the no-usage line and the footer`() {
+        val html = UsageText.tooltipHtml(null, "Personal", lookup, now)
+
+        assertEquals("<html><b>Personal</b><br>usage.tooltip.none<br><br>usage.tooltip.footer</html>", html)
+    }
+
+    @Test
+    fun `the tooltip of a snapshot shows only its own account`() {
+        val html = UsageText.tooltipHtml(snapshot(window("five_hour", "allowed", 10.0)), "Personal", lookup, now)
+
+        assertTrue(html.startsWith("<html><b>Personal</b><br>"))
+        assertEquals(1, html.split("<b>").size - 1)
     }
 }

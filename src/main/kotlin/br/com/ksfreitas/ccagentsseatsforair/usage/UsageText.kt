@@ -14,19 +14,26 @@ import kotlin.math.roundToInt
 typealias MessageLookup = (key: String, params: Array<out Any>) -> String
 
 /**
- * Text of the usage status bar widget and of its tooltip, built from [UsageSnapshot]s. Pure: no file IO
- * and no IDE API. The messages come from the [MessageLookup] passed in, so the caller picks the bundle.
+ * Text of the usage tooltip, built from the [UsageSnapshot] of one account. Pure: no file IO and no IDE API.
+ * The messages come from the [MessageLookup] passed in, so the caller picks the bundle.
  *
  * A window whose reset time has passed at the `now` of the call has reset: it counts as 0 percent used and
  * has no status.
  */
 object UsageText {
-    private const val FIVE_HOUR = "five_hour"
-    private const val SEVEN_DAY = "seven_day"
-    private const val ALLOWED_WARNING = "allowed_warning"
-    private const val REJECTED = "rejected"
+    /** Window type of the 5-hour window. The usage bars use it too. */
+    internal const val FIVE_HOUR = "five_hour"
+
+    /** Window type of the weekly window. The usage bars use it too. */
+    internal const val SEVEN_DAY = "seven_day"
+
+    /** Status of a window close to its limit. The usage bars use it too. */
+    internal const val ALLOWED_WARNING = "allowed_warning"
+
+    /** Status of a window whose limit claude has rejected. The usage bars use it too. */
+    internal const val REJECTED = "rejected"
+
     private const val UNKNOWN = "?"
-    private const val WARNING_PREFIX = "⚠ "
 
     /** Window types in display order; any other type follows, sorted by name. */
     private val KNOWN_TYPES = listOf(FIVE_HOUR, SEVEN_DAY, "seven_day_opus", "seven_day_sonnet")
@@ -41,42 +48,33 @@ object UsageText {
     fun remainingText(used: Double?): String = percentText(used?.let { (100.0 - it).coerceIn(0.0, 100.0) })
 
     /**
-     * Status bar text for the most recent [snapshot] as of [now]: the percentages left in its 5-hour and weekly
-     * windows. The text gets a warning prefix while the 5-hour window is rejected and has not reset. Without a
-     * snapshot it is the empty text.
-     */
-    fun widgetText(snapshot: UsageSnapshot?, message: MessageLookup, now: Instant = Instant.now()): String {
-        if (snapshot == null) return message("usage.widget.empty", emptyArray<Any>())
-        val fiveHour = snapshot.windows[FIVE_HOUR]
-        val weekly = snapshot.windows[SEVEN_DAY]
-        val text = message(
-            "usage.widget.text",
-            arrayOf(remainingText(usedAt(fiveHour, now)), remainingText(usedAt(weekly, now))),
-        )
-        val rejected = fiveHour != null && fiveHour.status == REJECTED && !hasReset(fiveHour, now)
-        return if (rejected) WARNING_PREFIX + text else text
-    }
-
-    /**
-     * HTML tooltip as of [now]: one block per snapshot (account name, a line per window with its status when it
-     * has one and has not reset, the cost of the last session, the update time), then the footer. [names] maps
-     * profile ids to account names; an id without a name is shown as it is.
+     * HTML tooltip for one account as of [now], then the footer. The block starts with the account name in bold.
+     * With a [snapshot] it goes on with a line per window (and its status when it has one and has not reset),
+     * the cost of the last session and the update time. Without a snapshot it goes on with the "no usage" line.
+     * [accountName] is shown as it is, escaped.
      */
     fun tooltipHtml(
-        snapshots: List<UsageSnapshot>,
-        names: Map<String, String>,
+        snapshot: UsageSnapshot?,
+        accountName: String,
         message: MessageLookup,
         now: Instant = Instant.now(),
     ): String {
-        val blocks = snapshots.map { snapshot ->
-            snapshotBlock(snapshot, names[snapshot.profileId] ?: snapshot.profileId, message, now)
+        val block = if (snapshot == null) {
+            "<b>${escape(accountName)}</b><br>" + escape(message("usage.tooltip.none", emptyArray<Any>()))
+        } else {
+            snapshotBlock(snapshot, accountName, message, now)
         }
         val footer = escape(message("usage.tooltip.footer", emptyArray<Any>()))
-        return "<html>" + (blocks + footer).joinToString("<br><br>") + "</html>"
+        return "<html>" + listOf(block, footer).joinToString("<br><br>") + "</html>"
     }
 
-    private fun snapshotBlock(snapshot: UsageSnapshot, name: String, message: MessageLookup, now: Instant): String {
-        val lines = mutableListOf("<b>${escape(name)}</b>")
+    private fun snapshotBlock(
+        snapshot: UsageSnapshot,
+        accountName: String,
+        message: MessageLookup,
+        now: Instant,
+    ): String {
+        val lines = mutableListOf("<b>${escape(accountName)}</b>")
         for (type in orderedTypes(snapshot)) {
             val window = snapshot.windows.getValue(type)
             lines.add(windowLine(type, window, message, now))
@@ -92,7 +90,7 @@ object UsageText {
     }
 
     private fun windowLine(type: String, window: RateLimitWindow, message: MessageLookup, now: Instant): String {
-        // "Left" is computed from the unrounded utilization, the same way the widget text computes it.
+        // "Left" is computed from the unrounded utilization, so 33.5 used shows 67 left.
         val used = usedAt(window, now)
         val left = remainingText(used)
         val resets = window.resetsAtEpochSeconds?.let { formatEpochSeconds(it) } ?: UNKNOWN
@@ -101,7 +99,7 @@ object UsageText {
     }
 
     /** True when the reset time of [window] is not after [now], so the window has reset since then. */
-    private fun hasReset(window: RateLimitWindow, now: Instant): Boolean {
+    internal fun hasReset(window: RateLimitWindow, now: Instant): Boolean {
         val resetAt = window.resetsAtEpochSeconds ?: return false
         return resetAt <= now.epochSecond
     }
@@ -110,7 +108,7 @@ object UsageText {
      * Percent used of [window] as of [now]: 0 once the window has reset, otherwise the utilization claude
      * reported. Null when there is no window or the utilization is unknown.
      */
-    private fun usedAt(window: RateLimitWindow?, now: Instant): Double? {
+    internal fun usedAt(window: RateLimitWindow?, now: Instant): Double? {
         if (window == null) return null
         return if (hasReset(window, now)) 0.0 else window.utilizationPercent
     }

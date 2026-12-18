@@ -11,6 +11,12 @@ import java.awt.Container
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
+ * What an Air chat tab says about itself: the ACP session id (null for a new-chat composer that has none yet) and the
+ * id of the agent it runs on (null when unreadable).
+ */
+internal data class AirChatTab(val sessionId: String?, val agentId: String?)
+
+/**
  * Fills the input box of one JetBrains Air chat with a prompt suggestion, all of the text selected, so that typing
  * replaces it and Enter sends it.
  *
@@ -19,8 +25,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * members only: public methods, public constructors and public enum constants. It never turns off the Java access
  * checks, never reads private fields and never declares a dependency on the Air plugin. When Air changes, the lookups
  * fail: the failure is logged once per IDE session, the suggestion is not filled, and nothing else is affected.
+ * [chatTabOf] also reads, read-only and by public members, the session id and agent id of an Air chat tab for the
+ * usage widget, a decision the owner made on 2026-12-18 and recorded in AGENTS.md.
  *
- * Must run on the EDT. Failures never escape this object.
+ * [fill] must run on the EDT; [chatTabOf] may run on any thread. Failures never escape this object.
  */
 internal object AirPromptInput {
     private val log = logger<AirPromptInput>()
@@ -35,6 +43,7 @@ internal object AirPromptInput {
     private val warnedNoField = AtomicBoolean(false)
     private val warnedReflection = AtomicBoolean(false)
     private val warnedFallback = AtomicBoolean(false)
+    private val warnedChatIdentity = AtomicBoolean(false)
 
     /**
      * Puts [text] in the input box of the open chat whose ACP session id is [sessionId], selects all of it, and
@@ -78,6 +87,61 @@ internal object AirPromptInput {
             warnOnce(warnedReflection, "The Air prompt API could not be reached (${e.javaClass.simpleName}); the suggestion is not filled.")
         }
     }
+
+    /**
+     * Identity of [file] when it is an Air chat tab, null for null or for any other file (Agents page, diffs, ...).
+     * May run on any thread; never throws. A tab whose session id and agent id are both unreadable is still a chat
+     * tab: it yields AirChatTab(null, null), and one warning is logged per IDE session.
+     */
+    fun chatTabOf(file: VirtualFile?): AirChatTab? {
+        if (file == null || file.javaClass.name != TAB_CLASS) return null
+        val sessionId = sessionIdOf(file)
+        val agentId = agentIdOf(file)
+        if (sessionId == null && agentId == null) {
+            warnOnce(
+                warnedChatIdentity,
+                "An Air chat tab did not expose its session id or agent id; the usage widget hides.",
+            )
+        }
+        return AirChatTab(sessionId, agentId)
+    }
+
+    /**
+     * The ACP session id of the chat tab [target], or null when unreadable. It reads only
+     * `getAgentSessionId().getValue()`. The getThreadIdentity fallback that [matchesSession] uses on the older Air
+     * build is NOT used here, so on that build the session id is null and the agent id decides. Internal, so that a
+     * test can call it with a fake class.
+     */
+    internal fun sessionIdOf(target: Any): String? =
+        try {
+            val idObj = target.javaClass.getMethod("getAgentSessionId").invoke(target)
+            idObj?.javaClass?.getMethod("getValue")?.invoke(idObj) as? String
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+
+    /**
+     * The agent id of the chat tab [target]: the result of the first public no-argument getter that returns a String
+     * and whose name is getAgentId or starts with getAgentId-. Kotlin names the getter of a value class
+     * getAgentId-<suffix>, and the suffix is build dependent, so the match accepts any suffix after the dash. The dash
+     * keeps other getters such as getAgentIdentity out of the match. Null when there is no such getter or it cannot
+     * be called. Internal, so that a test can call it with a fake class.
+     */
+    internal fun agentIdOf(target: Any): String? =
+        try {
+            val getter = target.javaClass.methods.firstOrNull { method ->
+                (method.name == "getAgentId" || method.name.startsWith("getAgentId-")) &&
+                    method.parameterCount == 0 &&
+                    method.returnType == String::class.java
+            }
+            getter?.invoke(target) as? String
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
 
     /** The open tabs of the chat [sessionId], as pairs of its file manager and file. */
     private fun matchingTabs(sessionId: String): List<Pair<FileEditorManager, VirtualFile>> =

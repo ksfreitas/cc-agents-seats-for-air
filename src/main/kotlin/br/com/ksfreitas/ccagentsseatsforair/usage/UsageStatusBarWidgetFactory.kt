@@ -6,7 +6,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.StatusBarWidget
 import com.intellij.openapi.wm.StatusBarWidgetFactory
 
-/** Registers the Claude plan usage widget in the status bar; see the statusBarWidgetFactory entry in plugin.xml. */
+/** Registers the Claude Seat usage widget in the status bar; see the statusBarWidgetFactory entry in plugin.xml. */
 class UsageStatusBarWidgetFactory : StatusBarWidgetFactory {
     override fun getId(): String = UsageStatusBarWidget.WIDGET_ID
 

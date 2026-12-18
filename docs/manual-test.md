@@ -418,6 +418,20 @@ Setup: the plugin is installed, and a chat with several messages is open, so tha
 
 A Claude Code version that does not report `post_tokens` shows 0 after `/compact` until the next prompt; if the counter keeps the old value instead, tell the owner.
 
+### A30. Usage widget follows the selected chat
+
+Setup: two accounts signed in, **Personal** and **Codebit**, each with at least one reply (so each has a usage file), and a second chat with each agent.
+
+1. Open a chat with **Claude Code · Personal**. Expected: the status bar shows the plugin icon and two bars (5-hour on top, weekly below), and the tooltip lists only **Personal**.
+2. Open a chat with **Claude Code · Codebit**. Expected: the bars and the tooltip change to **Codebit** at once, without waiting.
+3. Switch between the two chats a few times. Expected: the bars always match the account of the chat on screen.
+4. Open the **Agents** screen, or close every chat. Expected: the widget is hidden and leaves no gap in the status bar. Select a chat again: it comes back.
+5. Open a chat of another agent (for example Air's own Claude Code). Expected: the widget is hidden, and the log has no warning from the widget.
+6. In the **Personal** chat, move it to **Codebit** with the **Account** selector and send a message. Expected: within 20 seconds of the reply the bars and the tooltip show **Codebit**.
+7. With an account that has no usage yet (just signed in), select its chat. Expected: empty bars and the tooltip "No usage reported yet".
+8. Check the bars in light and dark themes, and that an account close to its limit shows an orange bar and one at its limit a red bar (a test usage file can be edited by hand).
+9. If the widget stays hidden for a chat of this plugin, open `idea.log` and look for "Could not match the selected Air chat to a Claude account" or "did not expose its session id or agent id": the real `getAgentId` value of a catalog agent, or a tool-window chat, may not match what ADR-021 assumes.
+
 ## Before publishing
 
 - [ ] `README.md` and the `plugin.xml` description contain the disclaimer: the plugin is not official and is not endorsed by Anthropic or JetBrains, and each person uses their own account under Anthropic's terms.

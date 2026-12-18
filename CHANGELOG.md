@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The usage widget in the status bar shows the plugin icon and two bars, for the 5-hour and weekly limits, each filled by the percent used, instead of a text line. It shows only the account of the selected chat, follows chat changes and account switches, and is hidden when no chat of this plugin is selected.
+- The status bar widget menu name is now **Claude Seat Usage**.
+
+### Removed
+
+- The "⚠" text prefix of the old usage widget. A reached limit now turns its bar red.
+
 ### Fixed
 
 - After `/compact`, the context counter in Air drops to the compacted size instead of keeping the size from before the compaction.

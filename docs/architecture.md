@@ -79,7 +79,7 @@ Only the flows documented by finalized specs are described here; see the per-fea
 
 ## settings-screen-polish — 2026-12-15
 
-- **Account order is a setting.** The order of `profiles.json` is the order of the agents in Air and of the chat's **Account** selector. The usage tooltip lists accounts by id. The settings table has Move Up and Move Down; `ProfileStore.reorder(ids)` saves the whole id list (`ProfileOperations.reorder` then syncs the Air agents).
+- **Account order is a setting.** The order of `profiles.json` is the order of the agents in Air and of the chat's **Account** selector. The usage widget shows one account, the one of the selected chat (see the usage-widget-per-chat-graph section). The settings table has Move Up and Move Down; `ProfileStore.reorder(ids)` saves the whole id list (`ProfileOperations.reorder` then syncs the Air agents).
 - **Saves and reloads share one serial executor** on the settings page, so quick moves are written in order and a reload never reads the file before a queued save. A `moveEpoch` makes a reload keep a move made while it was loading.
 - **Toolbar by state.** `Row` keeps the `AuthState` and whether the check answered; Sign In, Sign Out and Remove are enabled from the selected row, and `ActivityTracker` makes the toolbar re-evaluate when a status arrives.
 - Decision: [ADR-008](adr/008-settings-screen-polish.md).
@@ -186,3 +186,10 @@ Only the flows documented by finalized specs are described here; see the per-fea
 
 - **Context after /compact.** `StreamJsonMapper` maps `system/compact_boundary`: it keeps `compact_metadata.post_tokens` as the context used by the next result and clears the usage of the last assistant message. `resultUsage` reports the last top-level assistant usage when present, else the post-compact size, else 0; a later top-level assistant message takes over and clears it. The boundary sends no update of its own and is logged by trigger only.
 - Decision: [ADR-020](adr/020-context-after-compact-from-compact-boundary.md).
+
+## usage-widget-per-chat-graph — 2026-12-18
+
+- **Widget.** `UsageStatusBarWidget` is a custom status bar widget painted by `UsageBarsComponent`: the agent icon and two bars (5-hour on top, weekly below) filled by percent used, orange or red by window status. `UsageBars` (pure) turns a `UsageSnapshot` into the bar model; `UsageText.tooltipHtml` builds the tooltip of one account.
+- **Selected chat to account.** The widget re-reads the selected editor on every `FileEditorManagerListener.selectionChanged` and every 20 seconds. `AirPromptInput.chatTabOf` gives the session id and agent id of an Air chat tab (null for any other file). `ChatUsageResolver` picks the account: the `session-accounts.json` entry (`shared.SessionAccountLookup`) when valid and the profile exists, else the profile of the agent id (`ChatAccountResolver.agentProfiles`, built with `CatalogComposer.agentId` in `profiles.json` order). No chat of this plugin, or a failure, hides the widget.
+- **Threads.** The editor is read on the EDT; file reads run on a pooled thread; a sequence number drops stale results.
+- Decision: [ADR-021](adr/021-usage-widget-per-chat-graph.md).

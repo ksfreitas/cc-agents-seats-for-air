@@ -2,106 +2,166 @@ package br.com.ksfreitas.ccagentsseatsforair.usage
 
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
+import br.com.ksfreitas.ccagentsseatsforair.air.AirChatTab
+import br.com.ksfreitas.ccagentsseatsforair.air.AirPromptInput
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.settings.CcAgentsSeatsForAirConfigurable
+import br.com.ksfreitas.ccagentsseatsforair.shared.SessionAccountLookup
 import br.com.ksfreitas.ccagentsseatsforair.shared.UsageStore
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.FileEditorManagerEvent
+import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.wm.CustomStatusBarWidget
 import com.intellij.openapi.wm.StatusBar
 import com.intellij.openapi.wm.StatusBarWidget
-import com.intellij.util.Consumer
 import com.intellij.util.concurrency.AppExecutorUtil
-import java.awt.Component
-import java.awt.event.MouseEvent
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import javax.swing.JComponent
 
 /**
- * Status bar widget with the Claude plan limits of each account, read from the usage files that the bridge
- * writes. A pooled thread reloads the files every [REFRESH_SECONDS] and the widget paints from that cache,
- * so no file IO runs on the EDT. A click opens the account settings.
+ * Status bar widget with the Claude Seat usage of ONE account: the bars of its 5-hour and weekly windows. The account
+ * is the one of the Air chat tab selected in this project window. The widget is hidden when the selected editor is
+ * not a chat of this plugin, or when its account cannot be told.
+ *
+ * The flow is selection -> account -> usage. A selection change, or the periodic refresh, calls [requestRefresh]. On
+ * the EDT that call reads the selected file (cheap, no IO) and hands it to a pooled thread. The pooled thread maps the
+ * chat to its account ([ChatAccountResolver]), reads that account's usage file ([UsageStore]) and sends the bars and
+ * the tooltip back to the EDT. All file IO runs on pooled threads, never on the EDT.
+ *
+ * Every request takes a sequence number. A result is applied only while its number is still the latest one, so a
+ * slow read for an earlier selection cannot overwrite the result of a newer one. A click opens the plugin settings.
  */
-class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, StatusBarWidget.TextPresentation {
-    @Volatile
-    private var installedStatusBar: StatusBar? = null
+class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, CustomStatusBarWidget {
+    /** The graphic; hidden until a chat of this plugin is selected and its usage has been read. */
+    private val component: UsageBarsComponent = UsageBarsComponent(::openSettings).apply { isVisible = false }
 
-    @Volatile
-    private var currentText: String = CcAgentsSeatsForAirBundle.message("usage.widget.empty")
+    /** Bumped on the EDT by every request, and on [dispose]; a result is applied only if it still matches. */
+    private val sequence = AtomicLong(0L)
 
-    @Volatile
-    private var currentTooltip: String? = null
+    /** Set once the "no account" warning is logged, so that it is logged once per widget lifetime. */
+    private val unmatchedLogged = AtomicBoolean(false)
 
-    /** True after profiles.json could not be read, until a read succeeds again; the failure is logged once. */
-    @Volatile
-    private var profilesReadFailed = false
+    /** Set once a failed refresh is logged; cleared by the next refresh that succeeds. */
+    private val failureLogged = AtomicBoolean(false)
 
     /** The periodic refresh; cancelled in [dispose]. */
+    @Volatile
     private var refreshTask: ScheduledFuture<*>? = null
 
     override fun ID(): String = WIDGET_ID
 
-    override fun getPresentation(): StatusBarWidget.WidgetPresentation = this
-
     override fun install(statusBar: StatusBar) {
-        installedStatusBar = statusBar
+        project.messageBus.connect(this).subscribe(
+            FileEditorManagerListener.FILE_EDITOR_MANAGER,
+            object : FileEditorManagerListener {
+                override fun selectionChanged(event: FileEditorManagerEvent) {
+                    requestRefresh()
+                }
+            },
+        )
         refreshTask = AppExecutorUtil.getAppScheduledExecutorService()
-            .scheduleWithFixedDelay({ refresh() }, 0L, REFRESH_SECONDS, TimeUnit.SECONDS)
+            .scheduleWithFixedDelay({ requestRefresh() }, 0L, REFRESH_SECONDS, TimeUnit.SECONDS)
     }
 
-    override fun getText(): String = currentText
-
-    override fun getAlignment(): Float = Component.CENTER_ALIGNMENT
-
-    override fun getTooltipText(): String? = currentTooltip
-
-    override fun getClickConsumer(): Consumer<MouseEvent> = Consumer { openSettings() }
+    override fun getComponent(): JComponent = component
 
     override fun dispose() {
         refreshTask?.cancel(false)
         refreshTask = null
-        installedStatusBar = null
+        // Any result still on its way to the EDT is now stale and is dropped.
+        sequence.incrementAndGet()
     }
 
-    /** Pooled thread: reads the usage files and the account names, then updates the widget on the EDT. */
-    private fun refresh() {
+    /**
+     * Any thread: asks for a refresh. The selected file is read on the EDT, which is where the editor manager is safe
+     * to query; the rest of the work moves to a pooled thread.
+     */
+    private fun requestRefresh() {
+        ApplicationManager.getApplication().invokeLater(
+            {
+                val seq = sequence.incrementAndGet()
+                val tab = AirPromptInput.chatTabOf(FileEditorManager.getInstance(project).selectedEditor?.file)
+                AppExecutorUtil.getAppExecutorService().execute { compute(seq, tab) }
+            },
+            ModalityState.any(),
+            project.disposed,
+        )
+    }
+
+    /**
+     * Pooled thread: maps [tab] to its account, reads that account's usage, and publishes the result for [seq]. A
+     * request that is already superseded skips the reads. A null [tab] hides the widget without any read. A failure
+     * hides the widget, so that the figures of an earlier chat never stay on screen. It is logged by its exception
+     * class only, once until a refresh succeeds.
+     */
+    private fun compute(seq: Long, tab: AirChatTab?) {
+        // A newer request already replaced this one: skip the file reads.
+        if (seq != sequence.get()) return
         try {
-            val snapshots = UsageStore(CcAgentsSeatsForAirEnvironment.paths).loadAll()
-            val names = if (snapshots.isEmpty()) emptyMap() else accountNames()
-            val newText = UsageText.widgetText(snapshots.maxByOrNull { it.updatedAtEpochMillis }, ::bundleText)
-            val newTooltip = UsageText.tooltipHtml(snapshots, names, ::bundleText)
-            ApplicationManager.getApplication().invokeLater(
-                {
-                    currentText = newText
-                    currentTooltip = newTooltip
-                    installedStatusBar?.updateWidget(ID())
-                },
-                ModalityState.any(),
-            )
+            val result = if (tab == null) {
+                ChatUsage.Hidden(false)
+            } else {
+                val profiles = ProfileService.getInstance().load().profiles
+                val paths = CcAgentsSeatsForAirEnvironment.paths
+                ChatUsageResolver.resolve(
+                    tab,
+                    profiles,
+                    SessionAccountLookup(paths)::accountOf,
+                    UsageStore(paths)::load,
+                )
+            }
+            failureLogged.set(false)
+            when (result) {
+                is ChatUsage.Hidden -> {
+                    if (result.warn && unmatchedLogged.compareAndSet(false, true)) thisLogger().warn(UNMATCHED_LOG)
+                    publish(seq, null)
+                }
+                is ChatUsage.Shown -> {
+                    val bars = UsageBars.model(result.snapshot)
+                    val tooltip = UsageText.tooltipHtml(result.snapshot, result.accountName, ::bundleText)
+                    publish(seq, bars to tooltip)
+                }
+            }
         } catch (e: Exception) {
+            // A failed refresh hides the widget so the previous chat's figures never stay on screen.
             // Only the exception class is logged: a message or a stack trace can contain paths.
-            thisLogger().warn("Could not refresh the Claude usage widget: ${e.javaClass.simpleName}")
+            if (failureLogged.compareAndSet(false, true)) {
+                thisLogger().warn("Could not refresh the Claude usage widget: ${e.javaClass.simpleName}")
+            }
+            publish(seq, null)
         }
     }
 
     /**
-     * Account names by profile id. When profiles.json cannot be read, the ids are shown instead. The failure is
-     * logged once, and again only after a read has succeeded.
+     * Any thread: hands the result to the EDT, where it is applied only if [seq] is still the latest request. A null
+     * [content] hides the widget; otherwise it is the bars and the tooltip to show.
      */
-    private fun accountNames(): Map<String, String> =
-        try {
-            val names = ProfileService.getInstance().load().profiles.associate { it.id to it.name }
-            profilesReadFailed = false
-            names
-        } catch (e: Exception) {
-            if (!profilesReadFailed) {
-                profilesReadFailed = true
-                thisLogger().warn("Could not read the Claude accounts for the usage widget: ${e.javaClass.simpleName}")
-            }
-            emptyMap()
-        }
+    private fun publish(seq: Long, content: Pair<UsageBarsModel, String>?) {
+        ApplicationManager.getApplication().invokeLater(
+            {
+                if (seq == sequence.get()) {
+                    if (content == null) {
+                        component.isVisible = false
+                    } else {
+                        component.show(content.first, content.second)
+                        component.isVisible = true
+                    }
+                    (component.parent as? JComponent)?.revalidate()
+                    component.parent?.repaint()
+                }
+            },
+            ModalityState.any(),
+            project.disposed,
+        )
+    }
 
     private fun openSettings() {
         ShowSettingsUtil.getInstance().showSettingsDialog(project, CcAgentsSeatsForAirConfigurable::class.java)
@@ -111,8 +171,12 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Stat
         /** Id of the widget; it is also the id of its factory in plugin.xml. */
         const val WIDGET_ID = "CcAgentsSeatsForAirUsage"
 
-        /** Seconds between two reads of the usage files. */
+        /** Seconds between two periodic refreshes; a selection change refreshes at once in between. */
         private const val REFRESH_SECONDS = 20L
+
+        /** Logged once when a chat of this plugin cannot be matched to a Claude account. */
+        private const val UNMATCHED_LOG =
+            "Could not match the selected Air chat to a Claude account; the usage widget is hidden."
     }
 }
 

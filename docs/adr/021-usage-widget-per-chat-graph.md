@@ -1,0 +1,40 @@
+# ADR-021: The usage widget is a bar graph that follows the selected chat
+
+**Status:** Accepted
+**Date:** 2026-12-18
+**Feature:** usage-widget-per-chat-graph
+**Spec:** [Archived spec](../../specs/archived/usage-widget-per-chat-graph/spec.md)
+
+## Context
+
+The status bar widget was a line of text (`Claude 5h 75% left · week 65% left`) that showed the account with the newest usage file, whatever chat was on screen, and a tooltip with every account. With several accounts, a user looking at one account's chat could read another account's numbers. Air's own meter for its native agent is an icon and two thin bars, and the owner asked for the same look, one account per chat, and a new menu name.
+
+The plugin does not see Air's ACP traffic (only files cross from the bridge to the plugin), it does not observe which chat Air shows, and the account of a chat lives in the bridge (`session-accounts.json` after a switch, otherwise the agent's `--profile`).
+
+## Decision
+
+- **Look.** `UsageStatusBarWidget` is a `CustomStatusBarWidget`. `UsageBarsComponent` paints the agent icon (`agentIcon/cc-agents-seats.svg`, scaled to 16 px) and two bars: 5-hour window on top, weekly below, filled by percent used. Orange when the window status is `allowed_warning`, red when `rejected` (a rejected window with unknown utilization is drawn full), as long as the window has not reset. A window past its reset time counts as 0. The old `⚠` text prefix is gone.
+- **Selected chat.** The widget listens to `FileEditorManagerListener.FILE_EDITOR_MANAGER` on its project and re-reads `FileEditorManager.selectedEditor?.file` on the EDT at every selection change and every 20 seconds. Both are public platform API.
+- **Identity of the tab.** `AirPromptInput.chatTabOf(file)` returns `AirChatTab(sessionId, agentId)` for Air's chat tab class and null for any other file. It uses only public members: `getAgentSessionId().getValue()` (as the prompt fill does) and the public no-argument String getter named `getAgentId` or `getAgentId-<suffix>` (Kotlin mangles the value-class getter, and the suffix depends on the Air build). No new Air class name was added. AGENTS.md records this as an extension of the ADR-017 exception, with no Settings option (owner decision of 2026-12-18).
+- **Account of the chat.** `ChatUsageResolver` (pure) decides: (1) the `account` of the session's entry in `session-accounts.json`, when it exists and the profile still exists (`SessionAccountLookup` in `shared`, read-only, mirrors the bridge's rule for a valid entry); (2) else the profile of the agent id, through a map built with `CatalogComposer.agentId` over `profiles.json` in order (collision suffixes match the catalog); the id is searched for the `cc-agents-seats-` prefix, so a registry prefix does not matter. A tab of another agent hides the widget silently. A plugin tab that matches no account hides it with one warning in the log.
+- **Threads.** Selection is read on the EDT. File reads run on a pooled thread. A sequence number, taken on the EDT per request, drops results of superseded requests. A failed refresh hides the widget and is logged once until a refresh succeeds, so the previous chat's figures never stay on screen.
+- **Tooltip.** One account: name, window lines with status, cost of the last session, update time, footer. "No usage reported yet" when the account has no usage file.
+- **Name.** The menu entry is "Claude Seat Usage" ("Uso do Assento do Claude" in pt-BR).
+
+## Alternatives Considered
+
+- **Air's own selection service** (`AgentThreadViewTabSelectionService`, a StateFlow): Air-internal, needs coroutine glue and names more Air classes. Rejected.
+- **`StatusBarWidgetsManager` to add and remove the widget** instead of hiding the component: not clearly public API. Rejected.
+- **Moving `SessionAccounts` from the bridge to `shared`:** larger refactor; a small read-only lookup that mirrors its validity rule was enough.
+- **Falling back to the newest account when the chat is unknown:** shows another account's figures, which is the problem this change removes. Rejected.
+
+## Consequences
+
+- The widget is per project window and hidden when the selected tab is not a chat of this plugin.
+- An account switch made in the chat already on screen shows at the next 20-second tick (the switch is applied at the next prompt anyway).
+- The plugin now depends on two public members of Air's tab class (`getAgentSessionId`, `getAgentId*`). When Air changes them, the widget hides and one warning is logged; nothing else is affected.
+
+## Non-Obvious Constraints
+
+- Whether a catalog agent's `getAgentId` is the bare `cc-agents-seats-<slug>` or carries a registry prefix, and whether a chat hosted in Air's `air.chat` tool window is a selected editor, were verified only in the jars, not at runtime. Manual test A30 is the end-to-end check.
+- `ProfileService.load()` may write `profiles.json` when the default profile is missing; the widget calls it from its pooled thread every 20 seconds.
