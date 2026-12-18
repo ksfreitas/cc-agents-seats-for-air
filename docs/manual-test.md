@@ -398,6 +398,16 @@ Setup: version N of the plugin is installed, the catalog is Active, and accounts
 1. Install version N+1 from disk through **Settings > Plugins > gear icon > Install Plugin from Disk...**, and restart the IDE. Expected: on this first start, **Claude Code · A** and **Claude Code · B** show the plugin icon in Air's agent picker and on the **Agents** screen, not Air's generic icon, and no second restart is needed.
 2. With the IDE running, check the icon of version N: `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:<port>/cc-agents-seats/<N>/icon.svg`, where `<port>` is the `port` value in `~/.cc-agents-seats-for-air/catalog/catalog-state.json`. Expected: `200`.
 
+### A28. IDE entrypoint in settings.json
+
+Setup: the plugin is installed, the IDE is closed, `~/.claude/settings.json` exists and its `env` block has no `CLAUDE_CODE_ENTRYPOINT` key, and at least one older chat exists (it records `sdk-cli`). The plugin acts the first time a project opens in an IDE session, not at the IDE start.
+
+1. Back up `~/.claude/settings.json` and record its checksum: `cp ~/.claude/settings.json /tmp/settings.json.bak` and `shasum -a 256 ~/.claude/settings.json`. Expected: the backup exists, and the checksum is noted for step 5.
+2. Open the IDE with the plugin and a project. Expected: `env.CLAUDE_CODE_ENTRYPOINT` is `claude-vscode` in `~/.claude/settings.json`, and no other key changed: a diff against the backup (`diff /tmp/settings.json.bak ~/.claude/settings.json`) shows only the 4-space indentation and the new block.
+3. Open a new chat, send a prompt, and run `grep -oh '"entrypoint":"[^"]*"' ~/.cc-agents-seats-for-air/profiles/default/claude/projects/*/*.jsonl | sort | uniq -c`. Expected: the new chat records `claude-vscode`, and the older chats stay `sdk-cli`.
+4. If the new chat still records `sdk-cli`, Claude Code does not apply the variable from `env`. Stop and tell the owner; do not change the approach (see ADR-019). Expected: the owner decides the next step.
+5. Restore the file: `cp /tmp/settings.json.bak ~/.claude/settings.json`. Check that `shasum -a 256 ~/.claude/settings.json` matches step 1, then delete `/tmp/settings.json.bak` and `~/.claude/settings.json.lock`. Expected: the checksum matches, and neither the backup nor the lock file remains.
+
 ## Before publishing
 
 - [ ] `README.md` and the `plugin.xml` description contain the disclaimer: the plugin is not official and is not endorsed by Anthropic or JetBrains, and each person uses their own account under Anthropic's terms.

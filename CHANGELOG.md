@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The plugin adds `CLAUDE_CODE_ENTRYPOINT` = `claude-vscode` to the `env` block of `~/.claude/settings.json` the first time a project opens in each IDE session, so Claude Code identifies the IDE. An existing value is never changed, and an unreadable file is left alone.
+
 ## [0.1.32] - 2026-12-17
 
 ### Removed

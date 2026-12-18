@@ -7,6 +7,7 @@ import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
+import br.com.ksfreitas.ccagentsseatsforair.shared.IdeEntrypointSetting
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.diagnostic.logger
@@ -32,6 +33,12 @@ class CcAgentsSeatsForAirStartup : ProjectActivity {
         } catch (e: Exception) {
             log.warn("The prompt suggestions could not be started: ${e.javaClass.simpleName}")
         }
+        // Its own try, so a failure here never stops the steps below.
+        try {
+            ensureIdeEntrypointInUserSettings()
+        } catch (e: Exception) {
+            log.warn("The IDE entrypoint setting could not be written: ${e.javaClass.simpleName}")
+        }
         clearObsoletePreferences()
         // execute() already runs off the EDT, so the file and process work is done here.
         val result = CcAgentsSeatsForAirEnvironment.syncAgents()
@@ -50,6 +57,15 @@ class CcAgentsSeatsForAirStartup : ProjectActivity {
     private fun startPromptSuggestions() {
         val enabled = runCatching { ProfileService.getInstance().load().promptSuggestions }.getOrDefault(false)
         PromptSuggestionWatcher.getInstance().apply(enabled)
+    }
+
+    /**
+     * Adds `CLAUDE_CODE_ENTRYPOINT` = `claude-vscode` to the `env` block of `~/.claude/settings.json`, so that
+     * Claude Code identifies the IDE. A value the user already set is kept. Only the outcome name is logged.
+     */
+    private fun ensureIdeEntrypointInUserSettings() {
+        val settingsFile = CcAgentsSeatsForAirEnvironment.paths.defaultClaudeDir.resolve("settings.json")
+        ensureIdeEntrypoint(settingsFile)
     }
 
     /** Warns when claude is not installed, or when the installed version is older than the minimum. */
@@ -101,4 +117,22 @@ internal fun clearObsoletePreferences(properties: PropertiesComponent = Properti
     properties.unsetValue("cc-agents-seats-for-air.legacyAgents")
     // Removes the setting of the dropped catalog mode option; the catalog is always on.
     properties.unsetValue("cc-agents-seats-for-air.catalogMode")
+}
+
+/** Logger of the top-level startup functions, which cannot reach the companion's private logger. */
+private val ideEntrypointLog = logger<CcAgentsSeatsForAirStartup>()
+
+/**
+ * Adds `CLAUDE_CODE_ENTRYPOINT` to the `env` block of [settingsFile] through [IdeEntrypointSetting.ensure], and logs
+ * the outcome by name only: a warning when the file was skipped, an info line otherwise. Returns the outcome.
+ */
+internal fun ensureIdeEntrypoint(settingsFile: Path): IdeEntrypointSetting.Outcome {
+    val outcome = IdeEntrypointSetting.ensure(settingsFile)
+    val message = "The IDE entrypoint setting: ${outcome.name}"
+    when (outcome) {
+        IdeEntrypointSetting.Outcome.SKIPPED_UNREADABLE,
+        IdeEntrypointSetting.Outcome.SKIPPED_ENV_NOT_OBJECT -> ideEntrypointLog.warn(message)
+        else -> ideEntrypointLog.info(message)
+    }
+    return outcome
 }

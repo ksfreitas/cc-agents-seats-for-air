@@ -27,6 +27,7 @@ Specs: [specs/archived/claude-chat-multi-account/](specs/archived/claude-chat-mu
 - Process calls never run on the EDT.
 - Bridge stdout carries only ACP messages. Logs go to `~/.cc-agents-seats-for-air/logs` and stderr.
 - Project-level Claude settings (`<cwd>/.claude/settings.json` and `settings.local.json`) are untrusted: never take `bypassPermissions` or `auto` from them, and never follow symbolic links when reading them (see `ClaudeSettingsDefaults.kt` and ADR-017).
+- The plugin writes exactly one entry in `~/.claude/settings.json`, `env.CLAUDE_CODE_ENTRYPOINT` (see ADR-019), through `IdeEntrypointSetting`; it never changes another key and never renames that file.
 
 ## Hard rules (terms of use)
 
