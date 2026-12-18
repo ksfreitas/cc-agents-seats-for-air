@@ -1,149 +1,149 @@
-# Chore: Acabamento da tela de configurações do plugin
+# Chore: Polishing the plugin settings screen
 
 ## Chore Description
 
-A tela **Settings > AI > Air > CC Agents Seats for Air** (`settings/CcAgentsSeatsForAirConfigurable.kt`) funciona, mas tem arestas. Esta chore reúne o que o usuário pediu e o acabamento que decorre disso. A captura de tela anexada (`AIR_Screenshot_2026-12-15_11-34-05.png`) mostra a tela como está: breadcrumb `AI › Air › CC Agents Seats for Air`, grupo "Claude accounts", barra com Add, Remove, Edit (desabilitado), Sign In, Sign Out, Refresh Status e Repair Sharing, e a tabela Name / Status / Sign-In Method com Codebit e Personal conectadas e Codebit Extra desconectada.
+The **Settings > AI > Air > CC Agents Seats for Air** screen (`settings/CcAgentsSeatsForAirConfigurable.kt`) works, but has rough edges. This chore gathers what the user asked for and the polish that follows from it. The attached screenshot (`AIR_Screenshot_2026-12-15_11-34-05.png`) shows the screen as it is: breadcrumb `AI › Air › CC Agents Seats for Air`, group "Claude accounts", toolbar with Add, Remove, Edit (disabled), Sign In, Sign Out, Refresh Status and Repair Sharing, and the table Name / Status / Sign-In Method with Codebit and Personal connected and Codebit Extra disconnected.
 
-### 1. Caminho do menu na documentação
+### 1. Menu path in the documentation
 
-O usuário viu que o caminho do menu na doc não bate com a tela. O caminho real, pelo breadcrumb da captura, é `AI › Air › CC Agents Seats for Air` (dentro de Settings). A pesquisa achou estes pontos desatualizados ou inconsistentes, que viram a lista de correção:
+The user saw that the menu path in the docs does not match the screen. The real path, from the breadcrumb in the screenshot, is `AI › Air › CC Agents Seats for Air` (inside Settings). The research found these outdated or inconsistent points, which become the fix list:
 
-- `CcAgentsSeatsForAirConfigurable.kt:50`: o KDoc diz `Settings > Tools > CC Agents Seats for Air`. É o caminho antigo, anterior ao grupo Air.
-- `README.md:55` e `README.md:230` (seção "Upgrading from Agent Seats"): apontam a página `Air Claude Accounts`, nome que não existe mais. A página se chama `CC Agents Seats for Air`.
-- `docs/manual-test.md:222`: idem, `Settings > AI > Air > Air Claude Accounts`.
-- `plugin.xml:23` (change-notes): usa a notação `Settings | AI | Air | ...` e `Tools | Manage Claude Accounts`, diferente do `>` usado no resto do projeto e da doc.
-- `ManageAccountsAction.kt:9`: o KDoc cita só "Tools menu or Find Action"; está certo, mas a doc deve dizer onde a ação fica (menu Tools, último item) de forma idêntica à do README.
+- `CcAgentsSeatsForAirConfigurable.kt:50`: the KDoc says `Settings > Tools > CC Agents Seats for Air`. It is the old path, from before the Air group.
+- `README.md:55` and `README.md:230` (section "Upgrading from Agent Seats"): point to the page `Air Claude Accounts`, a name that no longer exists. The page is called `CC Agents Seats for Air`.
+- `docs/manual-test.md:222`: same, `Settings > AI > Air > Air Claude Accounts`.
+- `plugin.xml:23` (change-notes): uses the notation `Settings | AI | Air | ...` and `Tools | Manage Claude Accounts`, different from the `>` used in the rest of the project and the docs.
+- `ManageAccountsAction.kt:9`: the KDoc only cites "Tools menu or Find Action"; it is correct, but the docs must say where the action is (Tools menu, last item) in the same way as the README.
 
-A forma padrão passa a ser **Settings > AI > Air > CC Agents Seats for Air** (EN) e **Configurações > AI > Air > CC Agents Seats for Air** (PT), igual ao breadcrumb da captura. A entrada do menu Tools continua **Tools > Manage Claude Accounts** / **Ferramentas > Gerenciar contas do Claude**. O executor deve **conferir no IDE em execução** (`./gradlew runIde`) o caminho real do Settings e a posição da ação no menu Tools, e corrigir o padrão acima se o IDE mostrar outra coisa (ver Notes).
+The default form becomes **Settings > AI > Air > CC Agents Seats for Air** (EN) and **Configurações > AI > Air > CC Agents Seats for Air** (PT), the same as the breadcrumb in the screenshot. The Tools menu entry stays **Tools > Manage Claude Accounts** / **Ferramentas > Gerenciar contas do Claude**. The executor must **check in the running IDE** (`./gradlew runIde`) the real Settings path and the position of the action in the Tools menu, and fix the default above if the IDE shows something else (see Notes).
 
-### 2. Reordenar contas (setas para cima e para baixo)
+### 2. Reorder accounts (up and down arrows)
 
-Hoje a barra tem `.disableUpDownActions()`. A ordem das contas em `profiles.json` define a ordem dos agentes no `acp.json` (`AcpJsonSync.desiredEntries` mapeia `config.profiles` na ordem), do seletor de conta no chat (bridge) e do tooltip do widget de uso. Falta permitir ao usuário mudar essa ordem:
+Today the toolbar has `.disableUpDownActions()`. The order of the accounts in `profiles.json` sets the order of the agents in `acp.json` (`AcpJsonSync.desiredEntries` maps `config.profiles` in order), of the account selector in the chat (bridge), and of the usage widget tooltip. The user cannot yet change this order:
 
-- Botões **Move Up** e **Move Down** na barra, atuando na linha selecionada, com a seleção acompanhando a linha. Desabilitados na primeira linha (subir) e na última (descer), e sem seleção.
-- A conta padrão (`Personal`) também pode ser movida; o id `default` não muda.
-- A mudança de linha aparece na hora (otimista) e é gravada em `profiles.json` por uma thread de pool, em fila serial (um executor de 1 thread), para que cliques rápidos não gravem fora de ordem. Grava-se a **lista inteira de ids na ordem exibida** (`reorder(ids)`), não "mover um passo", assim a última gravação vence e fica idempotente. Falha na gravação: mostra erro e recarrega a lista do arquivo.
-- A ordem deve chegar ao Air: o `AcpJsonSync.sync` hoje preserva a posição de chaves já existentes e compara o JSON por igualdade de mapa (que ignora ordem), então reordenar não escreveria nada. O sync passa a reordenar as chaves que o plugin gerencia dentro das mesmas posições, sem mexer nas posições dos servidores de terceiros, e a tratar "mesma lista, ordem diferente" como mudança. Quando muda, o `onAgentsChanged` avisa, como já acontece em add/remove/rename (o aviso diz para reiniciar a IDE).
+- **Move Up** and **Move Down** buttons on the toolbar, acting on the selected row, with the selection following the row. Disabled on the first row (up) and on the last row (down), and when there is no selection.
+- The default account (`Personal`) can also be moved; the id `default` does not change.
+- The row change shows up right away (optimistic) and is saved to `profiles.json` by a pool thread, in a serial queue (an executor with 1 thread), so that fast clicks do not save out of order. The **whole list of ids in the displayed order** is saved (`reorder(ids)`), not "move one step", so the last save wins and it is idempotent. On a save failure, it shows an error and reloads the list from the file.
+- The order must reach Air: `AcpJsonSync.sync` today keeps the position of keys that already exist and compares the JSON by map equality (which ignores order), so reordering would write nothing. The sync now reorders the keys that the plugin manages within the same positions, without moving the positions of third-party servers, and treats "same list, different order" as a change. When it changes, `onAgentsChanged` warns, as it already does on add/remove/rename (the warning says to restart the IDE).
 
-### 3. Entrar e Sair habilitados conforme o estado
+### 3. Sign In and Sign Out enabled according to the state
 
-Hoje **Sign In…** e **Sign Out** ficam sempre habilitados. Regra pedida: conta conectada habilita só **Sign Out**; conta desconectada habilita só **Sign In…**. Definição completa, sobre a linha selecionada:
+Today **Sign In…** and **Sign Out** are always enabled. Requested rule: a connected account enables only **Sign Out**; a disconnected account enables only **Sign In…**. Full definition, for the selected row:
 
-| Estado da linha | Sign In… | Sign Out |
+| Row state | Sign In… | Sign Out |
 | --- | --- | --- |
-| sem seleção | desabilitado | desabilitado |
-| `CONNECTED` (Signed in) | desabilitado | habilitado |
-| `DISCONNECTED`, `EXPIRED`, `UNKNOWN` | habilitado | desabilitado |
-| ainda verificando ("Checking…") | desabilitado | desabilitado |
+| no selection | disabled | disabled |
+| `CONNECTED` (Signed in) | disabled | enabled |
+| `DISCONNECTED`, `EXPIRED`, `UNKNOWN` | enabled | disabled |
+| still checking ("Checking…") | disabled | disabled |
 
-`EXPIRED` e `UNKNOWN` ficam com Sign In porque o caminho para recuperar a conta é entrar de novo. Para isso a `Row` passa a guardar o `AuthState` (hoje guarda só o texto). A barra precisa atualizar quando o estado chega depois da verificação: `replaceRow`/`showChecking` chamam `ActivityTracker.getInstance().inc()` (API pública) para a barra reavaliar os botões, além da atualização por mudança de seleção, que o `ToolbarDecorator` já faz.
+`EXPIRED` and `UNKNOWN` keep Sign In because the way to recover the account is to sign in again. For this, the `Row` now keeps the `AuthState` (today it keeps only the text). The toolbar must update when the state arrives after the check: `replaceRow`/`showChecking` call `ActivityTracker.getInstance().inc()` (public API) so that the toolbar re-evaluates the buttons, besides the update on selection change, which the `ToolbarDecorator` already does.
 
-### 4. Acabamento adicional na tela
+### 4. Additional polish on the screen
 
-Decisões minhas, dentro do pedido "caprichar e melhorar o acabamento", todas pequenas e contidas na tela:
+My own decisions, within the request to "polish it carefully and improve the finish", all small and contained in the screen:
 
-- **Remove desabilitado para a conta padrão.** Hoje o botão fica habilitado e mostra um aviso "não pode ser removida". Passa a ficar desabilitado (`setRemoveActionUpdate`) quando a linha é a conta padrão ou não há seleção. O aviso `settings.remove.defaultNotAllowed` continua como proteção dentro de `removeAccount()`.
-- **A seleção sobrevive a recarregamentos.** Hoje `tableModel.items = ...` em `showChecking` perde a seleção a cada Refresh, add, rename e retorno do login. Passa a guardar o id da conta selecionada antes e restaurar depois. Na abertura da página (sem seleção anterior), seleciona a primeira linha, para os botões já refletirem uma conta.
-- **Coluna "Sign-In Method" sem valor cru.** Quando o claude informa `none` ou nada, mostra `—` em vez de `none`. Constante no código, sem texto traduzível.
-- **Dica sob a tabela** (nova chave `settings.profiles.comment`, EN e PT): "Changes to the account list apply to the Air agents after the IDE restarts." Alinha a tela com o aviso `notification.agentsUpdated` e explica por que a ordem só aparece no Air depois do restart.
-- **Tooltips das novas setas** vêm do próprio `ToolbarDecorator` (nomes padrão da plataforma, já traduzidos pelo IDE); não criar chaves novas para elas.
+- **Remove disabled for the default account.** Today the button is enabled and shows a warning "não pode ser removida". It is now disabled (`setRemoveActionUpdate`) when the row is the default account or when there is no selection. The warning `settings.remove.defaultNotAllowed` stays as a guard inside `removeAccount()`.
+- **The selection survives reloads.** Today `tableModel.items = ...` in `showChecking` loses the selection on every Refresh, add, rename and return from login. It now stores the id of the selected account before and restores it afterwards. When the page opens (with no previous selection), it selects the first row, so the buttons already reflect an account.
+- **"Sign-In Method" column without a raw value.** When claude reports `none` or nothing, it shows `—` instead of `none`. A constant in the code, with no translatable text.
+- **Hint below the table** (new key `settings.profiles.comment`, EN and PT): "Changes to the account list apply to the Air agents after the IDE restarts." It aligns the screen with the `notification.agentsUpdated` warning and explains why the order only appears in Air after the restart.
+- **Tooltips of the new arrows** come from the `ToolbarDecorator` itself (standard platform names, already translated by the IDE); do not create new keys for them.
 
-Fora do escopo: mudar a janela de login, o campo do executável, a opção de ícone, o `RemoveAccountDialog` e qualquer texto fora desta tela.
+Out of scope: changing the login window, the executable field, the icon option, the `RemoveAccountDialog` and any text outside this screen.
 
 ## Relevant Files
 
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/settings/CcAgentsSeatsForAirConfigurable.kt`: a tela. Remove `.disableUpDownActions()`, adiciona `setMoveUpAction`/`setMoveDownAction` com atualização de habilitação, `setRemoveActionUpdate`, ações de login/logout com `update(e)`, `Row` com `AuthState`, restauração da seleção, texto do método, dica sob a tabela, e o KDoc corrigido (linha 50, "Settings > Tools").
-- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/ProfileStore.kt`: ganha `reorder(ids: List<String>)`. Segue o padrão de `rename`/`remove` (`JsonFiles.update`, `normalize`, `rawProfiles`, `withProfiles`): reordena os objetos da lista bruta preservando campos desconhecidos de cada perfil; ids desconhecidos são ignorados; perfis que não estão em `ids` (por exemplo criados por outra janela no meio) ficam no fim, na ordem atual; o perfil `default` continua existindo.
-- `shared/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/ProfileStoreTest.kt`: testes de `reorder` (ver passo 2).
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileOperations.kt`: `reorder(ids)`: chama `store().reorder(ids)` e `syncAgents()`.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileService.kt`: `reorder(ids)` delegando a `ops`, com KDoc.
-- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileOperationsTest.kt`: teste de que `reorder` grava a ordem e chama o `sync`.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/acp/AcpJsonSync.kt`: `sync` reordena as chaves gerenciadas dentro das posições já ocupadas por elas (chaves de terceiros não se movem; chaves novas vão para o fim) e considera `changed` também a mudança só de ordem (comparar `servers.keys.toList()` com `merged.keys.toList()`, já que `JsonObject ==` ignora a ordem).
-- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/acp/AcpJsonSyncTest.kt`: testes de reordenação (ver passo 3).
-- `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` e `CcAgentsSeatsForAirBundle_pt_BR.properties`: chave nova `settings.profiles.comment`. `BundleParityTest` e `BundleKeysInCodeTest` exigem paridade de chaves e que toda chave usada no código exista.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/actions/ManageAccountsAction.kt`: só o KDoc (alinha o texto com o caminho padrão).
-- `src/main/resources/META-INF/plugin.xml`: change-notes do 0.1.x com a notação `|` (linha 23), alinhada ao `>`.
-- `bridge/src/main/resources/i18n/bridge.properties` e `bridge_pt_BR.properties` (linhas 73 e 75) e `src/main/resources/messages/CcAgentsSeatsForAirBundle*.properties` (linha 15): já usam o caminho padrão; conferir e manter iguais. Não devem mudar, a menos que a conferência no IDE (passo 1) mostre outro caminho.
-- `README.md` (EN e PT): linhas 55 e 230 (nome antigo da página); seção "Accounts and sharing" / "Contas e compartilhamento" (linhas 111 a 118 e 286 a 293): lista de ações da tabela passa a incluir **Move Up** / **Move Down** e a regra de Sign In / Sign Out; remover da lista `Remove…` a frase sobre a conta padrão só se o botão ficar desabilitado (manter "não pode ser removida"). `Status: ... (0.1.13)` fica como está (não faz parte desta chore).
-- `docs/manual-test.md`: linha 222 (nome antigo), seção de Sign Out (SC-006, linha ~90) e as verificações de tradução (SC-005, linha 78); novo bloco de verificação da tela (ver passo 6).
-- `docs/architecture.md` (linha 72) e `docs/adr/005-air-agent-connector.md` (linhas 21 e 43): só conferir o caminho; ADR é histórico e não se reescreve, então só `architecture.md` muda se divergir.
-- `CHANGELOG.md`: entradas em `[Unreleased]`: Added (reordenar contas) e Changed (botões Sign In / Sign Out e Remove conforme o estado, seleção mantida, caminho do menu na documentação).
-- `AGENTS.md`: sem mudança (regras relevantes: comentários em inglês; todo texto visível em bundle nos dois idiomas; sem API `@ApiStatus.Internal`; chamadas de processo nunca na EDT).
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/settings/CcAgentsSeatsForAirConfigurable.kt`: the screen. Removes `.disableUpDownActions()`, adds `setMoveUpAction`/`setMoveDownAction` with enabling update, `setRemoveActionUpdate`, login/logout actions with `update(e)`, `Row` with `AuthState`, selection restoration, method text, hint below the table, and the corrected KDoc (line 50, "Settings > Tools").
+- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/ProfileStore.kt`: gets `reorder(ids: List<String>)`. It follows the pattern of `rename`/`remove` (`JsonFiles.update`, `normalize`, `rawProfiles`, `withProfiles`): it reorders the objects of the raw list, preserving unknown fields of each profile; unknown ids are ignored; profiles that are not in `ids` (for example created by another window in the meantime) stay at the end, in the current order; the `default` profile still exists.
+- `shared/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/ProfileStoreTest.kt`: `reorder` tests (see step 2).
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileOperations.kt`: `reorder(ids)`: calls `store().reorder(ids)` and `syncAgents()`.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileService.kt`: `reorder(ids)` delegating to `ops`, with KDoc.
+- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileOperationsTest.kt`: test that `reorder` saves the order and calls the `sync`.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/acp/AcpJsonSync.kt`: `sync` reorders the managed keys within the positions they already occupy (third-party keys do not move; new keys go to the end) and considers `changed` also a change in order alone (comparing `servers.keys.toList()` with `merged.keys.toList()`, since `JsonObject ==` ignores order).
+- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/acp/AcpJsonSyncTest.kt`: reordering tests (see step 3).
+- `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` and `CcAgentsSeatsForAirBundle_pt_BR.properties`: new key `settings.profiles.comment`. `BundleParityTest` and `BundleKeysInCodeTest` require parity of keys and that every key used in the code exists.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/actions/ManageAccountsAction.kt`: only the KDoc (aligns the text with the standard path).
+- `src/main/resources/META-INF/plugin.xml`: 0.1.x change-notes with the `|` notation (line 23), aligned to `>`.
+- `bridge/src/main/resources/i18n/bridge.properties` and `bridge_pt_BR.properties` (lines 73 and 75) and `src/main/resources/messages/CcAgentsSeatsForAirBundle*.properties` (line 15): already use the standard path; check and keep them equal. They must not change, unless the check in the IDE (step 1) shows another path.
+- `README.md` (EN and PT): lines 55 and 230 (old name of the page); section "Accounts and sharing" / "Contas e compartilhamento" (lines 111 to 118 and 286 to 293): the action list of the table now includes **Move Up** / **Move Down** and the Sign In / Sign Out rule; remove from the `Remove…` list the sentence about the default account only if the button becomes disabled (keep "não pode ser removida"). `Status: ... (0.1.13)` stays as it is (it is not part of this chore).
+- `docs/manual-test.md`: line 222 (old name), the Sign Out section (SC-006, line ~90) and the translation checks (SC-005, line 78); new screen verification block (see step 6).
+- `docs/architecture.md` (line 72) and `docs/adr/005-air-agent-connector.md` (lines 21 and 43): only check the path; the ADR is historical and is not rewritten, so only `architecture.md` changes if it diverges.
+- `CHANGELOG.md`: entries under `[Unreleased]`: Added (reorder accounts) and Changed (Sign In / Sign Out and Remove buttons according to the state, selection kept, menu path in the documentation).
+- `AGENTS.md`: no change (relevant rules: comments in English; all visible text in a bundle in both languages; no `@ApiStatus.Internal` API; process calls never on the EDT).
 
 ### New Files
 
-Nenhum arquivo novo de código. Este plano fica em `specs/settings-screen-polish.md`.
+No new code file. This plan stays in `specs/settings-screen-polish.md`.
 
 ## Step by Step Tasks
 
-### 1. Confirmar o caminho do menu no IDE e consertar a documentação
+### 1. Confirm the menu path in the IDE and fix the documentation
 
-- Subir `./gradlew runIde -PplatformLocalPath="/Applications/IntelliJ IDEA.app/Contents"` (ou o caminho local usado no projeto) e conferir: (a) o breadcrumb da página em Settings; (b) onde fica **Manage Claude Accounts** no menu Tools; (c) o texto real do menu em PT (`Ferramentas > Gerenciar contas do Claude`, vem de `action.br.com.ksfreitas.ccagentsseatsforair.ManageAccounts.text` no bundle PT).
-- Padronizar, em todos os pontos listados em "Chore Description, item 1", para o que o IDE mostrar. Se confirmar `AI › Air › CC Agents Seats for Air`, usar **Settings > AI > Air > CC Agents Seats for Air** (EN) e **Configurações > AI > Air > CC Agents Seats for Air** (PT).
-- Corrigir: KDoc `CcAgentsSeatsForAirConfigurable.kt:50`; `README.md` linhas 55 e 230; `docs/manual-test.md` linha 222; `plugin.xml` linha 23 (trocar `|` por `>`); ajustar o KDoc de `ManageAccountsAction.kt`.
-- Procurar de novo com `grep -rnIE "Air Claude Accounts|Settings \||Settings > Tools" . --exclude-dir=build --exclude-dir=.git --exclude-dir=archived --exclude-dir=.idea` e conferir que só sobram menções históricas legítimas (nome do plugin antigo na seção de migração, `CHANGELOG.md` e `docs/adr/`).
+- Run `./gradlew runIde -PplatformLocalPath="/Applications/IntelliJ IDEA.app/Contents"` (or the local path used in the project) and check: (a) the breadcrumb of the page in Settings; (b) where **Manage Claude Accounts** is in the Tools menu; (c) the real text of the menu in PT (`Ferramentas > Gerenciar contas do Claude`, comes from `action.br.com.ksfreitas.ccagentsseatsforair.ManageAccounts.text` in the PT bundle).
+- Standardize, at all the points listed in "Chore Description, item 1", to what the IDE shows. If it confirms `AI › Air › CC Agents Seats for Air`, use **Settings > AI > Air > CC Agents Seats for Air** (EN) and **Configurações > AI > Air > CC Agents Seats for Air** (PT).
+- Fix: KDoc `CcAgentsSeatsForAirConfigurable.kt:50`; `README.md` lines 55 and 230; `docs/manual-test.md` line 222; `plugin.xml` line 23 (replace `|` with `>`); adjust the KDoc of `ManageAccountsAction.kt`.
+- Search again with `grep -rnIE "Air Claude Accounts|Settings \||Settings > Tools" . --exclude-dir=build --exclude-dir=.git --exclude-dir=archived --exclude-dir=.idea` and check that only legitimate historical mentions remain (old plugin name in the migration section, `CHANGELOG.md` and `docs/adr/`).
 
-### 2. `ProfileStore.reorder` e os testes dele
+### 2. `ProfileStore.reorder` and its tests
 
-- `reorder(ids: List<String>)`: dentro de `JsonFiles.update`, `normalize` e `rawProfiles`; monta a nova lista: primeiro os objetos cujo `id` está em `ids`, na ordem de `ids` (ids repetidos e desconhecidos ignorados), depois os restantes na ordem atual; `withProfiles(root, novaLista)`. Não altera nenhum campo dos perfis.
-- Testes em `ProfileStoreTest` (JUnit 5, `@TempDir`): ordem aplicada e persistida (recarregar e comparar); id desconhecido ignorado; perfil ausente da lista vai para o fim; campo desconhecido de um perfil é mantido; reordenar com arquivo corrompido lança `CorruptJsonException` e mantém o arquivo; a conta `default` pode ir para qualquer posição.
+- `reorder(ids: List<String>)`: inside `JsonFiles.update`, `normalize` and `rawProfiles`; builds the new list: first the objects whose `id` is in `ids`, in the order of `ids` (repeated and unknown ids ignored), then the rest in the current order; `withProfiles(root, novaLista)`. It does not change any field of the profiles.
+- Tests in `ProfileStoreTest` (JUnit 5, `@TempDir`): order applied and persisted (reload and compare); unknown id ignored; profile missing from the list goes to the end; unknown field of a profile is kept; reordering with a corrupted file throws `CorruptJsonException` and keeps the file; the `default` account can go to any position.
 
-### 3. Ordem no `acp.json`
+### 3. Order in `acp.json`
 
-- Em `AcpJsonSync.sync`: construir `merged` mantendo as chaves de terceiros e as gerenciadas nas posições atuais, mas preenchendo as posições ocupadas pelas gerenciadas, em sequência, com as chaves de `entries` na ordem desejada; as que sobrarem (novas) entram no fim. `changed` passa a ser `newRoot != root || ordem das chaves mudou`. Manter o backup `acp.json.bak` e o resto como está.
-- Testes em `AcpJsonSyncTest`: (a) trocar a ordem de dois perfis reescreve o arquivo e devolve `changed = true`; (b) um servidor de terceiros entre dois agentes do plugin permanece na posição; (c) sync repetido com a mesma ordem devolve `changed = false`; (d) campos desconhecidos de um agente (por exemplo `env`) sobrevivem à reordenação.
+- In `AcpJsonSync.sync`: build `merged` keeping the third-party keys and the managed ones in their current positions, but filling the positions occupied by the managed ones, in sequence, with the keys of `entries` in the desired order; the ones left over (new) go to the end. `changed` becomes `newRoot != root || ordem das chaves mudou`. Keep the `acp.json.bak` backup and the rest as it is.
+- Tests in `AcpJsonSyncTest`: (a) swapping the order of two profiles rewrites the file and returns `changed = true`; (b) a third-party server between two plugin agents stays in its position; (c) a repeated sync with the same order returns `changed = false`; (d) unknown fields of an agent (for example `env`) survive the reordering.
 
-### 4. `ProfileOperations` e `ProfileService`
+### 4. `ProfileOperations` and `ProfileService`
 
-- `ProfileOperations.reorder(ids)`: `store().reorder(ids)` e `syncAgents()`. `ProfileService.reorder(ids)` delega, com KDoc em inglês.
-- Teste em `ProfileOperationsTest`: adiciona duas contas, chama `reorder`, `load()` devolve a ordem nova e o `sync` fake foi chamado.
+- `ProfileOperations.reorder(ids)`: `store().reorder(ids)` and `syncAgents()`. `ProfileService.reorder(ids)` delegates, with KDoc in English.
+- Test in `ProfileOperationsTest`: adds two accounts, calls `reorder`, `load()` returns the new order and the fake `sync` was called.
 
-### 5. A tela (`CcAgentsSeatsForAirConfigurable.kt`)
+### 5. The screen (`CcAgentsSeatsForAirConfigurable.kt`)
 
-- `Row`: acrescentar `authState: AuthState?`. `showChecking` cria as linhas com `authState = null` e `state = "Checking…"`; a verificação preenche `status?.state`.
-- Linha selecionada ainda "verificando" é distinguida por um campo `checked: Boolean` (ou `authState == null && state == checking`); escolher uma forma só e documentar no KDoc da `Row`.
-- Substituir `extraAction(...)` das ações de login e logout por uma variante com `enabledWhen: (Row?) -> Boolean` aplicada em `update(e)`: `e.presentation.isEnabled = enabledWhen(selectedRow())`. Sign In: linha existe, verificada e `authState != CONNECTED`. Sign Out: linha existe e `authState == CONNECTED`. Refresh e Repair continuam sempre habilitados.
-- Setas: remover `.disableUpDownActions()`; `setMoveUpAction { moveSelected(-1) }`, `setMoveDownAction { moveSelected(+1) }`, mais `setMoveUpActionUpdate`/`setMoveDownActionUpdate` para desabilitar no topo, no fim e sem seleção. `moveSelected(delta)` roda na EDT: troca as linhas no `tableModel` (`exchangeRows`) mantendo a seleção na linha movida, atualiza `profiles` na nova ordem e enfileira a gravação no executor serial (`AppExecutorUtil.createBoundedApplicationPoolExecutor("CC Agents Seats for Air reorder", 1)`) com `ProfileService.getInstance().reorder(ids)`. Falha: `Messages.showErrorDialog` com a mensagem e `reload(bindValues = false)`. Um reload não deve reverter uma gravação ainda na fila: o reload roda no mesmo executor serial depois da gravação, ou `showChecking` descarta o resultado se houver gravação pendente (escolher o primeiro; é o mais simples e correto).
+- `Row`: add `authState: AuthState?`. `showChecking` creates the rows with `authState = null` and `state = "Checking…"`; the check fills `status?.state`.
+- A selected row that is still "checking" is told apart by a field `checked: Boolean` (or `authState == null && state == checking`); pick only one form and document it in the KDoc of the `Row`.
+- Replace `extraAction(...)` of the login and logout actions with a variant with `enabledWhen: (Row?) -> Boolean` applied in `update(e)`: `e.presentation.isEnabled = enabledWhen(selectedRow())`. Sign In: row exists, is checked and `authState != CONNECTED`. Sign Out: row exists and `authState == CONNECTED`. Refresh and Repair stay always enabled.
+- Arrows: remove `.disableUpDownActions()`; `setMoveUpAction { moveSelected(-1) }`, `setMoveDownAction { moveSelected(+1) }`, plus `setMoveUpActionUpdate`/`setMoveDownActionUpdate` to disable them at the top, at the end and without a selection. `moveSelected(delta)` runs on the EDT: swaps the rows in the `tableModel` (`exchangeRows`) keeping the selection on the moved row, updates `profiles` in the new order and queues the save on the serial executor (`AppExecutorUtil.createBoundedApplicationPoolExecutor("CC Agents Seats for Air reorder", 1)`) with `ProfileService.getInstance().reorder(ids)`. Failure: `Messages.showErrorDialog` with the message and `reload(bindValues = false)`. A reload must not revert a save that is still in the queue: the reload runs on the same serial executor after the save, or `showChecking` discards the result if there is a pending save (choose the first; it is the simplest and correct one).
 - `.setRemoveActionUpdate { selectedRow()?.profile?.isDefault == false }`.
-- Seleção: em `showChecking`, guardar `selectedRow()?.profile?.id` antes de trocar `tableModel.items` e restaurar com `table.setRowSelectionInterval` depois; se não havia seleção e `bindValues` é true, selecionar a linha 0 quando existir.
-- `ActivityTracker.getInstance().inc()` ao final de `replaceRow` e de `showChecking` (importar `com.intellij.ide.ActivityTracker`; API pública).
-- Coluna de método: ao criar a linha de resultado, `method = status?.authMethod?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) } ?: "—"`; linha "Checking…" fica com método vazio.
-- Dica sob a tabela: no grupo, depois do `row { cell(decorator.createPanel()) }`, `row { comment(CcAgentsSeatsForAirBundle.message("settings.profiles.comment")) }`.
-- Corrigir o KDoc da classe: `Settings > AI > Air > CC Agents Seats for Air`, e acrescentar que as contas podem ser reordenadas.
-- Chave nova nos dois bundles, EN: `settings.profiles.comment=Changes to the account list apply to the Air agents after the IDE restarts.`; PT: `settings.profiles.comment=As mudanças na lista de contas valem para os agentes do Air depois que a IDE for reiniciada.` Respeitar as convenções dos bundles (acentos como no arquivo PT existente; reticências com `…`).
+- Selection: in `showChecking`, store `selectedRow()?.profile?.id` before replacing `tableModel.items` and restore it with `table.setRowSelectionInterval` afterwards; if there was no selection and `bindValues` is true, select row 0 when it exists.
+- `ActivityTracker.getInstance().inc()` at the end of `replaceRow` and of `showChecking` (import `com.intellij.ide.ActivityTracker`; public API).
+- Method column: when creating the result row, `method = status?.authMethod?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) } ?: "—"`; the "Checking…" row keeps the method empty.
+- Hint below the table: in the group, after `row { cell(decorator.createPanel()) }`, `row { comment(CcAgentsSeatsForAirBundle.message("settings.profiles.comment")) }`.
+- Fix the class KDoc: `Settings > AI > Air > CC Agents Seats for Air`, and add that the accounts can be reordered.
+- New key in both bundles, EN: `settings.profiles.comment=Changes to the account list apply to the Air agents after the IDE restarts.`; PT: `settings.profiles.comment=As mudanças na lista de contas valem para os agentes do Air depois que a IDE for reiniciada.` Follow the conventions of the bundles (accents as in the existing PT file; ellipses with `…`).
 
-### 6. Documentação, manual de teste e changelog
+### 6. Documentation, test manual and changelog
 
-- `README.md` EN e PT: na lista de ações da tabela (linhas 111 a 118 e 286 a 293), acrescentar **Move Up** / **Move Down** ("muda a posição da conta; a ordem vale também para a lista de agentes do Air, depois de reiniciar a IDE") e, em **Sign In…** e **Sign Out**, a frase da regra de habilitação (Sign In só para conta desconectada; Sign Out só para conta conectada). Em **Remove…**, dizer que fica desabilitado para a conta padrão.
-- `docs/manual-test.md`: novo bloco curto "Settings screen" (EN, como o resto do arquivo) com os passos: (1) selecionar conta conectada, só Sign Out habilitado; (2) selecionar desconectada, só Sign In habilitado; (3) logo após Refresh, os dois desabilitados até a verificação terminar; (4) conta padrão selecionada, Remove desabilitado; (5) mover uma conta para cima e para baixo, a seleção a acompanha, o topo desabilita Move Up e o fim desabilita Move Down; (6) reiniciar a IDE e conferir a ordem na lista de agentes do Air e em `~/.jetbrains/acp.json`; (7) Refresh mantém a conta selecionada; (8) `none` aparece como `—`; (9) a dica sob a tabela existe em EN e em PT. Referenciar o bloco em SC-005 (strings) e SC-006 (sign out).
-- `CHANGELOG.md` em `[Unreleased]`:
+- `README.md` EN and PT: in the action list of the table (lines 111 to 118 and 286 to 293), add **Move Up** / **Move Down** ("muda a posição da conta; a ordem vale também para a lista de agentes do Air, depois de reiniciar a IDE") and, in **Sign In…** and **Sign Out**, the sentence of the enabling rule (Sign In only for a disconnected account; Sign Out only for a connected account). In **Remove…**, say that it is disabled for the default account.
+- `docs/manual-test.md`: new short block "Settings screen" (EN, as the rest of the file) with the steps: (1) select a connected account, only Sign Out enabled; (2) select a disconnected one, only Sign In enabled; (3) right after Refresh, both disabled until the check finishes; (4) default account selected, Remove disabled; (5) move an account up and down, the selection follows it, the top disables Move Up and the end disables Move Down; (6) restart the IDE and check the order in the Air agent list and in `~/.jetbrains/acp.json`; (7) Refresh keeps the selected account selected; (8) `none` appears as `—`; (9) the hint below the table exists in EN and in PT. Reference the block in SC-005 (strings) and SC-006 (sign out).
+- `CHANGELOG.md` under `[Unreleased]`:
   - `### Added`: "The accounts table can be reordered with the Move Up and Move Down buttons. The order is also the order of the agents in Air, after a restart."
   - `### Changed`: "Sign In is enabled only for a signed-out account and Sign Out only for a signed-in one. Remove is disabled for the default account. The selected account stays selected after a refresh. The sign-in method column shows a dash instead of `none`. The settings page has a note about restarting the IDE. Documentation and the plugin change notes now use the same menu path as the settings page."
-- Não alterar a versão (`pluginVersion`) nem `bumpBuild`; isso só vale quando se entrega um zip.
+- Do not change the version (`pluginVersion`) nor `bumpBuild`; this only applies when a zip is delivered.
 
-### 7. Rodar os comandos de validação
+### 7. Run the validation commands
 
-Executar os "Validation Commands" abaixo, corrigir o que falhar e rodar de novo até ficar tudo verde. Conferir à mão a tela no `runIde` com os casos do bloco novo do manual de teste (a captura de tela de referência mostra três contas: duas conectadas e uma desconectada, bom cenário para os passos 1 a 3).
+Run the "Validation Commands" below, fix what fails and run again until everything is green. Check the screen by hand in `runIde` with the cases of the new block of the manual test (the reference screenshot shows three accounts: two connected and one disconnected, a good scenario for steps 1 to 3).
 
 ## Validation Commands
 
-Substituir `<IDE>` pela pasta de instalação do IDE (por exemplo `"/Applications/IntelliJ IDEA.app/Contents"`) ou usar `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`; JDK 25 (`JAVA_HOME` apontando para o `jbr` do IDE).
+Replace `<IDE>` with the IDE installation folder (for example `"/Applications/IntelliJ IDEA.app/Contents"`) or use `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH`; JDK 25 (`JAVA_HOME` pointing to the IDE's `jbr`).
 
-- `./gradlew :shared:test :bridge:test -PplatformLocalPath=<IDE>`: testes de `ProfileStore.reorder` e nenhuma regressão em `shared` e `bridge`.
-- `./gradlew test -PplatformLocalPath=<IDE>`: testes do plugin, incluindo `AcpJsonSyncTest`, `ProfileOperationsTest`, `BundleParityTest` e `BundleKeysInCodeTest` (paridade EN/PT e chaves usadas no código).
-- `./gradlew build -PplatformLocalPath=<IDE>`: compila tudo (plugin, shared, bridge) e roda as verificações do build.
-- `grep -rnIE "Air Claude Accounts|Settings \||Settings > Tools" . --exclude-dir=build --exclude-dir=.git --exclude-dir=.gradle --exclude-dir=archived --exclude-dir=.idea`: só devem restar as menções históricas (seção de migração do README, `CHANGELOG.md`, `docs/adr/`).
-- `grep -n "disableUpDownActions" src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/settings/CcAgentsSeatsForAirConfigurable.kt`: não pode retornar nada.
-- Conferência manual no `./gradlew runIde -PplatformLocalPath=<IDE>` seguindo o bloco "Settings screen" do `docs/manual-test.md` (não há teste automatizado de UI no projeto).
-- Rodar `/codeadvisor-dev:fix-idea-diagnostics` nos arquivos alterados antes do commit.
+- `./gradlew :shared:test :bridge:test -PplatformLocalPath=<IDE>`: `ProfileStore.reorder` tests and no regression in `shared` and `bridge`.
+- `./gradlew test -PplatformLocalPath=<IDE>`: plugin tests, including `AcpJsonSyncTest`, `ProfileOperationsTest`, `BundleParityTest` and `BundleKeysInCodeTest` (EN/PT parity and keys used in the code).
+- `./gradlew build -PplatformLocalPath=<IDE>`: builds everything (plugin, shared, bridge) and runs the build checks.
+- `grep -rnIE "Air Claude Accounts|Settings \||Settings > Tools" . --exclude-dir=build --exclude-dir=.git --exclude-dir=.gradle --exclude-dir=archived --exclude-dir=.idea`: only the historical mentions should remain (migration section of the README, `CHANGELOG.md`, `docs/adr/`).
+- `grep -n "disableUpDownActions" src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/settings/CcAgentsSeatsForAirConfigurable.kt`: must not return anything.
+- Manual check in `./gradlew runIde -PplatformLocalPath=<IDE>` following the "Settings screen" block of `docs/manual-test.md` (there is no automated UI test in the project).
+- Run `/codeadvisor-dev:fix-idea-diagnostics` on the changed files before the commit.
 
 ## Notes
 
-- **Ponto não resolvido: qual caminho do menu o usuário viu como diferente.** O breadcrumb da captura (`AI › Air › CC Agents Seats for Air`) bate com o que o README já dizia (`Settings > AI > Air > CC Agents Seats for Air`). Os desencontros reais que a pesquisa achou são os listados no item 1 (KDoc "Settings > Tools", nome antigo "Air Claude Accounts" em dois lugares do README e no manual de teste, notação `|` no `plugin.xml`). Se o usuário estava se referindo ao caminho do menu **Tools > Manage Claude Accounts** (por exemplo, a ação não aparece em Tools no Air, ou aparece em outro menu), o passo 1 (conferência no `runIde`) é o que decide, e a doc e o `plugin.xml` seguem o que o IDE mostrar.
-- A ordem só chega ao Air depois de reiniciar a IDE, como add, rename e remove hoje (o Air lê o `~/.jetbrains/acp.json` na partida). A dica sob a tabela e a mensagem de `notification.agentsUpdated` deixam isso explícito.
-- Reordenar mexe em `~/.jetbrains/acp.json`: o `AcpJsonSync` já guarda `acp.json.bak` antes de escrever; a reordenação não toca nos servidores de terceiros nem em campos desconhecidos dos agentes do plugin.
-- A API `ToolbarDecorator.setMoveUpAction` / `setRemoveActionUpdate` e `ActivityTracker` são públicas, em linha com a regra do `AGENTS.md` de não usar `@ApiStatus.Internal`. Se alguma delas se mostrar interna na plataforma 2026.2.5, trocar por uma `AnAction` própria na barra (`addExtraAction`) com ícones `AllIcons.Actions.MoveUp` / `MoveDown`, mantendo a mesma lógica.
-- Regra global do usuário para a execução: o orquestrador não edita código; os agentes Haiku aplicam as edições dos passos 2 a 6 (com este plano como briefing mecânico, arquivos exatos e o antes/depois) e o orquestrador roda lint, testes e confere o diff. Edições no mesmo arquivo (`CcAgentsSeatsForAirConfigurable.kt`, `README.md`, os dois bundles) vão para um agente só.
+- **Unresolved point: which menu path the user saw as different.** The breadcrumb in the screenshot (`AI › Air › CC Agents Seats for Air`) matches what the README already said (`Settings > AI > Air > CC Agents Seats for Air`). The real mismatches found by the research are the ones listed in item 1 (KDoc "Settings > Tools", old name "Air Claude Accounts" in two places in the README and in the test manual, `|` notation in `plugin.xml`). If the user was referring to the menu path **Tools > Manage Claude Accounts** (for example, the action does not appear in Tools in Air, or appears in another menu), step 1 (the check in `runIde`) is what decides, and the docs and `plugin.xml` follow what the IDE shows.
+- The order reaches Air only after restarting the IDE, as add, rename and remove do today (Air reads `~/.jetbrains/acp.json` at startup). The hint below the table and the message of `notification.agentsUpdated` make this explicit.
+- Reordering changes `~/.jetbrains/acp.json`: `AcpJsonSync` already keeps `acp.json.bak` before writing; the reordering does not touch third-party servers or unknown fields of the plugin's agents.
+- The `ToolbarDecorator.setMoveUpAction` / `setRemoveActionUpdate` API and `ActivityTracker` are public, in line with the `AGENTS.md` rule of not using `@ApiStatus.Internal`. If any of them turns out to be internal in platform 2026.2.5, replace it with an own `AnAction` in the toolbar (`addExtraAction`) with the icons `AllIcons.Actions.MoveUp` / `MoveDown`, keeping the same logic.
+- The user's global rule for execution: the orchestrator does not edit code; the Haiku agents apply the edits of steps 2 to 6 (with this plan as the mechanical brief, exact files and the before/after) and the orchestrator runs lint, tests and checks the diff. Edits in the same file (`CcAgentsSeatsForAirConfigurable.kt`, `README.md`, the two bundles) go to a single agent.
 
 ## Implementation status
 

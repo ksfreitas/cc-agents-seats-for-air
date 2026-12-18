@@ -16,6 +16,7 @@ Specs: [specs/archived/claude-chat-multi-account/](specs/archived/claude-chat-mu
 
 - Kotlin.
 - Code comments in English.
+- Everything under `specs/` (specs, plans, architecture notes, contracts, code review reports) is written in English, whatever the language of the conversation. Portuguese appears there only as the literal pt-BR text of a UI string.
 - Every user-visible string lives in a bundle, and every key must exist in both languages:
   - plugin: `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` and `CcAgentsSeatsForAirBundle_pt_BR.properties`;
   - bridge: `bridge/src/main/resources/i18n/bridge.properties` and `bridge_pt_BR.properties`.

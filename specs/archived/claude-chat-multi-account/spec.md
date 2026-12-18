@@ -1,115 +1,115 @@
-# Feature Specification: Claude no chat do Air com várias contas
+# Feature Specification: Claude in the Air chat with multiple accounts
 
 **Feature Branch**: `claude-chat-multi-account`
-**Input**: Pedido do usuário no chat do Claude Code em 2026-12-13: usar o Claude no JetBrains Air pela interface da IDE em vez do terminal, alternar rápido entre contas com uma aba por conta e ter a interface em inglês e português.
+**Input**: User request in the Claude Code chat on 2026-12-13: use Claude in JetBrains Air through the IDE interface instead of the terminal, switch quickly between accounts with one tab per account, and have the interface in English and Portuguese.
 
 ## Context and Understanding
 
-O JetBrains Air (plugin "Air in IDEs", embutido nas IDEs JetBrains a partir da 2026.3 e substituto do AI Assistant, que deixa de receber suporte em 2027-01-08) oferece duas formas de usar o Claude:
+JetBrains Air (plugin "Air in IDEs", built into JetBrains IDEs from 2026.3 and a replacement for AI Assistant, which stops receiving support on 2027-01-08) offers two ways to use Claude:
 
-- **Chat**: aceita só JetBrains AI ou chave de API da Anthropic. Segundo a JetBrains, a assinatura do Claude não funciona ali porque o chat usa uma integração via SDK, e os termos da Anthropic não permitem assinaturas nesse caso ([Air: Claude subscription](https://www.jetbrains.com/help/air/air-in-ides-claude-subscription.html)).
-- **Terminal**: roda o Claude Code numa aba de editor e aceita login com a assinatura, mas a interação é a do terminal.
+- **Chat**: accepts only JetBrains AI or an Anthropic API key. According to JetBrains, the Claude subscription does not work there because the chat uses an SDK integration, and Anthropic's terms do not allow subscriptions in that case ([Air: Claude subscription](https://www.jetbrains.com/help/air/air-in-ides-claude-subscription.html)).
+- **Terminal**: runs Claude Code in an editor tab and accepts login with the subscription, but the interaction is the terminal's.
 
-O usuário tem duas contas do Claude, uma pessoal e outra profissional, e quer:
+The user has two Claude accounts, one personal and one professional, and wants:
 
-1. conversar com o Claude pela interface de chat da IDE usando a própria assinatura, sem a tela do terminal;
-2. ter abas abertas ao mesmo tempo, cada uma presa a uma conta, para tocar projetos pessoais e profissionais em paralelo;
-3. trocar de conta rápido;
-4. ter a interface do plugin em inglês e em português.
+1. talk to Claude through the IDE's chat interface using their own subscription, without the terminal screen;
+2. have tabs open at the same time, each one tied to an account, to work on personal and professional projects in parallel;
+3. switch accounts quickly;
+4. have the plugin's interface in English and in Portuguese.
 
-Hoje, para usar duas contas é preciso sair e entrar de novo (`/login`) ou manter terminais separados, e nenhuma das duas formas dá a interface de chat da IDE.
+Today, to use two accounts you have to sign out and sign in again (`/login`) or keep separate terminals, and neither of the two gives the IDE chat interface.
 
-**Restrição de termos** (verificada em [Claude Code: Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) em 2026-12-13):
+**Terms restriction** (verified in [Claude Code: Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) on 2026-12-13):
 
-- **Permitido:** a pessoa entrar com a própria assinatura no binário do Claude Code sem modificações.
-- **Proibido:** quem desenvolve produtos oferecer o login do Claude.ai, encaminhar requisições de terceiros por credenciais de plano, ou coletar, guardar ou intermediar credenciais e tokens de sessão do Claude.ai. O login precisa terminar no fluxo da própria Anthropic.
-- **Limites dos planos:** os limites anunciados dos planos Pro, Max e Ultra pressupõem "uso comum e individual do Claude Code e do Agent SDK".
-- **Conta Team:** segue os Commercial Terms.
+- **Allowed:** the person signs in with their own subscription in the unmodified Claude Code binary.
+- **Prohibited:** product developers offering the Claude.ai login, forwarding third-party requests with plan credentials, or collecting, storing or brokering Claude.ai credentials and session tokens. The login must end in Anthropic's own flow.
+- **Plan limits:** the announced limits of the Pro, Max and Ultra plans assume "common and individual use of Claude Code and the Agent SDK".
+- **Team account:** follows the Commercial Terms.
 
-Por isso a feature roda o binário oficial, nunca toca em credenciais e segue as regras de distribuição da Decision 2.
+That is why the feature runs the official binary, never touches credentials, and follows the distribution rules of Decision 2.
 
 ## Feature Description
 
-Um plugin para IDEs JetBrains com Air que:
+A plugin for JetBrains IDEs with Air that:
 
-- registra no Air um agente "Claude" por conta configurada (por exemplo "Claude · Pessoal" e "Claude · KSFREITAS");
-- usa o chat nativo do Air, sem janela de chat própria;
-- roda o Claude Code instalado na máquina, sem modificações, com o login de cada conta isolado do das outras.
+- registers in Air one "Claude" agent per configured account (for example "Claude · Personal" and "Claude · KSFREITAS");
+- uses Air's native chat, without a chat window of its own;
+- runs the Claude Code installed on the machine, without modifications, with each account's login isolated from the others.
 
-A pessoa abre uma aba de chat escolhendo a conta, mantém abas de contas diferentes abertas ao mesmo tempo e vê em cada aba qual conta está em uso. Um gerenciador de contas permite cadastrar, renomear, remover, entrar e sair de cada conta; entrar abre o fluxo oficial de login da Anthropic. Toda a interface do plugin existe em inglês e em português do Brasil.
+The person opens a chat tab choosing the account, keeps tabs of different accounts open at the same time and sees in each tab which account is in use. An account manager lets them add, rename, remove, sign in and sign out of each account; signing in opens Anthropic's official login flow. The whole plugin interface exists in English and in Brazilian Portuguese.
 
-O valor está em trabalhar em projetos pessoais e profissionais na mesma IDE, com a interface de chat (diffs, contexto do editor, histórico de sessões), sem misturar cobrança nem histórico entre as contas e sem o atrito de trocar de login.
+The value is in working on personal and professional projects in the same IDE, with the chat interface (diffs, editor context, session history), without mixing billing or history between accounts and without the friction of switching logins.
 
 ## Requirements *(mandatory)*
 
 ### Proposed solution
 
-- **US-001**: Como desenvolvedor, quero conversar com o Claude Code pela interface de chat da IDE usando minha assinatura, para não depender da interface de terminal.
-- **US-002**: Como desenvolvedor com mais de uma conta do Claude, quero cadastrar cada conta com um nome meu (por exemplo "Pessoal" e "KSFREITAS"), para escolher entre elas sem decorar caminhos ou comandos.
-- **US-003**: Como desenvolvedor, quero abrir uma aba de chat presa a uma conta e manter abas de contas diferentes abertas ao mesmo tempo, para tocar um projeto pessoal e um profissional em paralelo.
-- **US-004**: Como desenvolvedor, quero ver em cada aba qual conta ela usa, para não gastar a cota da conta errada.
-- **US-005**: Como desenvolvedor, quero entrar e sair de cada conta pelo login oficial da Anthropic dentro do plugin, sem abrir terminal.
-- **US-006**: Como desenvolvedor, quero que o projeto aberto já sugira a conta certa, para não precisar escolher toda vez.
-- **US-007**: Como desenvolvedor, quero a interface do plugin em inglês ou português.
+- **US-001**: As a developer, I want to talk to Claude Code through the IDE's chat interface using my subscription, so that I don't depend on the terminal interface.
+- **US-002**: As a developer with more than one Claude account, I want to register each account with a name of my own (for example "Personal" and "KSFREITAS"), so that I can choose between them without memorizing paths or commands.
+- **US-003**: As a developer, I want to open a chat tab tied to an account and keep tabs of different accounts open at the same time, so that I can work on a personal and a professional project in parallel.
+- **US-004**: As a developer, I want to see in each tab which account it uses, so that I don't spend the quota of the wrong account.
+- **US-005**: As a developer, I want to sign in and out of each account through Anthropic's official login inside the plugin, without opening a terminal.
+- **US-006**: As a developer, I want the open project to already suggest the right account, so that I don't have to choose it every time.
+- **US-007**: As a developer, I want the plugin interface in English or Portuguese.
 
 ### Functional Requirements
 
-- **FR-001**: O sistema MUST permitir conversar com o Claude Code no chat nativo do Air, sem exibir a interface de terminal do Claude Code, registrando um agente por perfil.
-- **FR-002**: O sistema MUST rodar o binário oficial do Claude Code instalado na máquina, sem modificá-lo nem desativar nenhum dos métodos de autenticação dele.
-- **FR-003**: O sistema MUST permitir cadastrar, renomear e remover perfis de conta, cada um com nome de exibição.
-- **FR-004**: O sistema MUST manter o login e o histórico de sessões de cada perfil isolados dos demais, de modo que entrar ou sair em um perfil não afete os outros, e MUST compartilhar entre os perfis as instruções globais (CLAUDE.md do usuário), as skills e os plugins do Claude Code.
-- **FR-005**: O sistema MUST permitir sessões simultâneas de perfis diferentes na mesma janela da IDE, cada sessão presa ao perfil escolhido ao abri-la. (Emenda 2026-12-15: o seletor **Conta** pode mover a sessão para outro perfil; ver `specs/switch-chat-account.md`.)
-- **FR-006**: O sistema MUST mostrar em cada aba ou sessão o nome do perfil em uso.
-- **FR-007**: O sistema MUST permitir abrir uma nova sessão escolhendo o perfil em no máximo duas ações.
-- **FR-008**: O sistema MUST iniciar o login de um perfil pelo fluxo oficial da Anthropic (navegador e `/login` do próprio Claude Code) e MUST NOT ler, copiar, guardar, registrar em log ou transmitir credenciais ou tokens de sessão.
-- **FR-009**: O sistema MUST mostrar o estado de login de cada perfil (conectado, desconectado, expirado) e oferecer o login quando necessário.
-- **FR-010**: O sistema MUST apresentar todos os textos da própria interface em inglês e em português do Brasil, seguindo sempre o idioma configurado na IDE (inglês quando o idioma da IDE não for nenhum dos dois), sem configuração de idioma própria.
-- **FR-011**: O sistema MUST funcionar no Windows, no macOS e no Linux.
-- **FR-014**: O sistema MUST seguir as diretrizes de interface e as convenções da plataforma JetBrains (componentes, configurações, notificações, internacionalização), sem padrões visuais próprios.
-- **FR-012**: O sistema MUST avisar, sem bloquear, quando o Claude Code não estiver instalado ou estiver numa versão sem suporte, indicando como instalar ou atualizar.
-- **FR-013**: O sistema MUST lembrar o último perfil usado em cada projeto e sugeri-lo ao abrir uma nova sessão, e MUST permitir fixar um perfil padrão por projeto.
+- **FR-001**: The system MUST allow talking to Claude Code in Air's native chat, without showing the Claude Code terminal interface, registering one agent per profile.
+- **FR-002**: The system MUST run the official Claude Code binary installed on the machine, without modifying it or disabling any of its authentication methods.
+- **FR-003**: The system MUST allow adding, renaming and removing account profiles, each with a display name.
+- **FR-004**: The system MUST keep each profile's login and session history isolated from the others, so that signing in or out of one profile does not affect the others, and MUST share among the profiles the global instructions (user's CLAUDE.md), the skills and the plugins of Claude Code.
+- **FR-005**: The system MUST allow simultaneous sessions of different profiles in the same IDE window, each session tied to the profile chosen when it was opened. (Amendment 2026-12-15: the **Account** selector can move the session to another profile; see `specs/switch-chat-account.md`.)
+- **FR-006**: The system MUST show the name of the profile in use in each tab or session.
+- **FR-007**: The system MUST allow opening a new session by choosing the profile in at most two actions.
+- **FR-008**: The system MUST start a profile's login through Anthropic's official flow (browser and Claude Code's own `/login`) and MUST NOT read, copy, store, log or transmit credentials or session tokens.
+- **FR-009**: The system MUST show the login state of each profile (connected, disconnected, expired) and offer login when needed.
+- **FR-010**: The system MUST present all of its own interface texts in English and in Brazilian Portuguese, always following the language set in the IDE (English when the IDE language is neither of the two), without a language setting of its own.
+- **FR-011**: The system MUST work on Windows, macOS and Linux.
+- **FR-014**: The system MUST follow the interface guidelines and conventions of the JetBrains platform (components, settings, notifications, internationalization), without visual standards of its own.
+- **FR-012**: The system MUST warn, without blocking, when Claude Code is not installed or is on an unsupported version, indicating how to install or update it.
+- **FR-013**: The system MUST remember the last profile used in each project and suggest it when opening a new session, and MUST allow pinning a default profile per project.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Com dois perfis conectados a contas diferentes, duas sessões abertas ao mesmo tempo na mesma janela respondem cada uma pela sua conta, conferido pelo `/status` (ou equivalente) de cada sessão e pelo consumo de cada conta.
-- **SC-002**: Abrir uma nova sessão num perfil já conectado leva no máximo 2 ações e menos de 5 segundos até o chat aceitar a primeira mensagem.
-- **SC-003**: Uma inspeção do armazenamento, das configurações e dos logs do plugin não encontra nenhum token, cookie ou credencial do Claude.
-- **SC-004**: O hash do binário do Claude Code é o mesmo antes e depois de instalar e usar o plugin.
-- **SC-005**: 100% dos textos da interface do plugin têm versão em inglês e em português do Brasil.
-- **SC-006**: Sair de um perfil não desconecta nenhum outro perfil, conferido pelo estado mostrado no gerenciador e por uma sessão aberta no outro perfil.
-- **SC-007**: Instruções globais, skills e plugins adicionados ao Claude Code ficam disponíveis em todos os perfis sem passo extra.
-- **SC-008**: Os critérios SC-001 a SC-006 passam no Windows, no macOS e no Linux.
+- **SC-001**: With two profiles connected to different accounts, two sessions open at the same time in the same window each answer through their own account, checked by the `/status` (or equivalent) of each session and by the usage of each account.
+- **SC-002**: Opening a new session in an already connected profile takes at most 2 actions and less than 5 seconds until the chat accepts the first message.
+- **SC-003**: An inspection of the plugin's storage, settings and logs finds no Claude token, cookie or credential.
+- **SC-004**: The hash of the Claude Code binary is the same before and after installing and using the plugin.
+- **SC-005**: 100% of the plugin's interface texts have an English and a Brazilian Portuguese version.
+- **SC-006**: Signing out of one profile does not disconnect any other profile, checked by the state shown in the manager and by a session open in the other profile.
+- **SC-007**: Global instructions, skills and plugins added to Claude Code are available in all profiles without an extra step.
+- **SC-008**: Criteria SC-001 to SC-006 pass on Windows, macOS and Linux.
 
 ## Clarification Needed
 
-Nenhuma pendente. As decisões estão registradas abaixo.
+None pending. The decisions are recorded below.
 
 ## Decisions
 
-Respostas do usuário em 2026-12-13:
+User answers on 2026-12-13:
 
-1. **Interface:** chat nativo do Air, com um agente por perfil. Sem janela de chat própria.
-2. **Distribuição:** pública (código aberto e JetBrains Marketplace), para que outras pessoas usem, sem violar os termos da Anthropic nem os da JetBrains. Revisado pelo usuário em 2026-12-13, depois da decisão inicial de uso pessoal. Regras obrigatórias:
-   - rodar só o binário oficial `claude`, instalado pelo próprio usuário, sem modificá-lo nem desativar nenhum método de login dele;
-   - cada usuário entra com a própria conta pelo fluxo da Anthropic; o plugin nunca lê, guarda, registra ou transmite credenciais e não paga, revende ou intermedeia uso;
-   - nome, ícone e identificador do plugin sem "Claude", "Anthropic" ou marcas da JetBrains; o texto pode dizer que ele "roda o Claude Code";
-   - README e página do Marketplace avisam que o plugin não é oficial nem endossado pela Anthropic ou pela JetBrains e que cada pessoa usa a própria conta, sujeita aos termos da Anthropic;
-   - antes da publicação, pedir confirmação por escrito à Anthropic (contato indicado na página de termos para métodos de autenticação). A publicação depende dessa resposta; o desenvolvimento não.
-3. **Isolamento:** login e histórico separados por perfil; instruções globais, skills e plugins compartilhados.
-4. **Idioma e convenções:** sempre o padrão e as convenções da IDE; o idioma segue o da IDE, sem configuração própria.
-5. **Perfil por projeto:** lembrar o último perfil usado em cada projeto e permitir fixar um padrão.
-6. **Plataformas:** Windows, macOS e Linux.
-7. **Conta profissional:** é do plano Team, e o usuário é o administrador ou já tem aprovação para esse uso.
-8. **Ponte com o Claude Code (caminho B):** o plugin fala direto com o binário oficial `claude` pelo modo programático documentado (entrada e saída em stream-json), sem o Agent SDK e sem o adaptador `claude-agent-acp`. O lado que conversa com o chat do Air (ACP) é implementado pelo próprio projeto. Motivos: o login da assinatura funciona com o `claude` oficial, e o desenho se encaixa no "produto que roda o Claude Code sem modificações" que os termos da Anthropic permitem, servindo tanto para uso pessoal quanto para uma eventual publicação.
+1. **Interface:** Air's native chat, with one agent per profile. No chat window of its own.
+2. **Distribution:** public (open source and JetBrains Marketplace), so that other people can use it, without violating Anthropic's or JetBrains' terms. Reviewed by the user on 2026-12-13, after the initial decision for personal use. Mandatory rules:
+   - run only the official `claude` binary, installed by the user, without modifying it or disabling any of its login methods;
+   - each user signs in with their own account through Anthropic's flow; the plugin never reads, stores, logs or transmits credentials and does not pay, resell or broker usage;
+   - name, icon and identifier of the plugin without "Claude", "Anthropic" or JetBrains trademarks; the text may say that it runs Claude Code;
+   - README and Marketplace page warn that the plugin is not official and not endorsed by Anthropic or JetBrains, and that each person uses their own account, subject to Anthropic's terms;
+   - before publication, ask Anthropic for written confirmation (contact given on the terms page for authentication methods). Publication depends on that answer; development does not.
+3. **Isolation:** login and history separated per profile; global instructions, skills and plugins shared.
+4. **Language and conventions:** always the IDE's default and conventions; the language follows the IDE's, with no setting of its own.
+5. **Project profile:** remember the last profile used in each project and allow pinning a default.
+6. **Platforms:** Windows, macOS and Linux.
+7. **Professional account:** it belongs to the Team plan, and the user is the administrator or already has approval for this use.
+8. **Bridge with Claude Code (path B):** the plugin talks directly to the official `claude` binary through the documented programmatic mode (input and output in stream-json), without the Agent SDK and without the `claude-agent-acp` adapter. The side that talks to the Air chat (ACP) is implemented by the project itself. Reasons: the subscription login works with the official `claude`, and the design fits the "product that runs Claude Code without modifications" that Anthropic's terms allow, serving both personal use and a possible publication.
 
 ## Notes
 
-- **Risco técnico principal:** com o caminho B (Decision 8), a ponte própria precisa cobrir o que o adaptador pronto faria: mensagens, pedidos de permissão de ferramentas, diffs de edição e retomada de sessão. O design precisa confirmar quais partes do modo programático do `claude` são documentadas e estáveis, principalmente o pedido de permissão.
-- **Isolamento de contas:** o Claude Code guarda configuração e credenciais num diretório de configuração que pode ser trocado por variável de ambiente. Isso indica que cada perfil pode ter o próprio diretório. O design precisa confirmar em cada plataforma onde fica o token (no macOS ele pode ir para o Keychain, e não para o diretório) e como compartilhar CLAUDE.md, skills e plugins entre diretórios diferentes (Decision 3).
-- **Agentes personalizados no Air:** o Air aceita agentes ACP personalizados pelo `acp.json` (`C:\Users\<usuário>\.jetbrains\acp.json`, chave `agent_servers`), mas exige reiniciar a IDE depois de editar. Isso afeta o FR-007 se cadastrar um perfil exigir uma nova entrada.
-- **Estabilidade:** a documentação do Air diz que ele está "em desenvolvimento ativo"; a API de plugins e o formato do `acp.json` podem mudar.
-- **Postura de uso:** a feature parte do binário sem modificações e do login pelo fluxo da Anthropic. Qualquer decisão que se afaste disso (pedir token, guardar credencial, usar o Agent SDK) precisa ser revista contra os termos.
-- **Nome:** o repositório `air-claude-accounts` foi criado antes da decisão de publicar; o nome público do plugin e do repositório publicado não pode conter "Claude" nem "Air" (ver Decision 2).
-- **Convenções KSFREITAS:** comentários em inglês; strings em português marcadas com `// I18N`.
+- **Main technical risk:** with path B (Decision 8), the project's own bridge must cover what the ready-made adapter would do: messages, tool permission requests, edit diffs and session resumption. The design must confirm which parts of the `claude` programmatic mode are documented and stable, mainly the permission request.
+- **Account isolation:** Claude Code stores configuration and credentials in a config directory that can be changed through an environment variable. This indicates that each profile can have its own config directory. The design must confirm on each platform where the token is kept (on macOS it may go to the Keychain, and not to the directory) and how to share CLAUDE.md, skills and plugins between different directories (Decision 3).
+- **Custom agents in Air:** Air accepts custom ACP agents through `acp.json` (`C:\Users\<usuário>\.jetbrains\acp.json`, key `agent_servers`), but it requires restarting the IDE after editing. This affects FR-007 if registering a profile requires a new entry.
+- **Stability:** Air's documentation says it is "in active development"; the plugin API and the `acp.json` format may change.
+- **Usage posture:** the feature starts from the unmodified binary and from the login through Anthropic's flow. Any decision that departs from this (asking for a token, storing a credential, using the Agent SDK) must be reviewed against the terms.
+- **Name:** the repository `air-claude-accounts` was created before the decision to publish; the public name of the plugin and of the published repository cannot contain "Claude" or "Air" (see Decision 2).
+- **KSFREITAS conventions:** comments in English; strings in Portuguese marked with `// I18N`.

@@ -1,172 +1,172 @@
-# Architecture: Conector do Air Claude Accounts
+# Architecture: Air Claude Accounts connector
 
-**Feature**: Conector com ícone do Claude, configurações no conector e renomeação para "Air Claude Accounts"
+**Feature**: Connector with the Claude icon, settings in the connector and rename to "Air Claude Accounts"
 **Date**: 2026-12-13
 **Branch**: `air-agent-connector`
 **Specs**: [spec.md](spec.md)
 
 ## Summary
 
-A pesquisa no código do Air 263.8311.190 mostrou que o card próprio e o ícone do Claude não estão ao alcance de um plugin de terceiros. Esta entrega faz o que a plataforma permite:
+The research into the Air 263.8311.190 code showed that the own card and the Claude icon are out of reach of a third-party plugin. This delivery does what the platform allows:
 
-- renomeia o plugin para "Air Claude Accounts" em todo lugar, com migração automática da pasta de dados;
-- põe as configurações dentro do grupo de configurações do Air;
-- cria uma ação "Gerenciar contas" que abre essas configurações de qualquer lugar da IDE;
-- registra o bloqueio do card e do ícone com as evidências, para quando a JetBrains abrir uma API.
+- renames the plugin to "Air Claude Accounts" everywhere, with automatic migration of the data folder;
+- puts the settings inside the Air settings group;
+- creates a "Manage accounts" action that opens these settings from anywhere in the IDE;
+- records the block on the card and the icon with the evidence, for when JetBrains opens an API.
 
 ## Technical Context
 
-- **Language/Stack**: Kotlin 2.4, IntelliJ Platform Gradle Plugin 2.20.1, JDK 25 para o build (bytecode 21 em `shared` e `bridge`).
-- **Key Dependencies**: `kotlinx-serialization-json` (API de árvore), plataforma IntelliJ 2026.2.
-- **Storage**: arquivos JSON na pasta de dados do plugin (`profiles.json`, `projects.json`, `state.json`) e `~/.jetbrains/acp.json`.
-- **Testing**: JUnit 5 em `:test`, `:shared:test` e `:bridge:test`.
-- **Platform**: IntelliJ IDEA 2026.2 com Air (plugin `com.intellij.air`), em Windows, macOS e Linux.
+- **Language/Stack**: Kotlin 2.4, IntelliJ Platform Gradle Plugin 2.20.1, JDK 25 for the build (bytecode 21 in `shared` and `bridge`).
+- **Key Dependencies**: `kotlinx-serialization-json` (tree API), IntelliJ platform 2026.2.
+- **Storage**: JSON files in the plugin's data folder (`profiles.json`, `projects.json`, `state.json`) and `~/.jetbrains/acp.json`.
+- **Testing**: JUnit 5 in `:test`, `:shared:test` and `:bridge:test`.
+- **Platform**: IntelliJ IDEA 2026.2 with Air (plugin `com.intellij.air`), on Windows, macOS and Linux.
 
 ## Technical Decisions
 
-### Decision 1: Card próprio e ícone do Claude ficam fora desta entrega
+### Decision 1: Own card and Claude icon are out of this delivery
 
-**What**: Não registrar o agente pelos pontos de extensão do Air. Os agentes continuam no `acp.json`, com o ícone genérico do Air.
+**What**: Do not register the agent through Air's extension points. The agents stay in `acp.json`, with Air's generic icon.
 
-**Why**: Evidência lida no `air-plugin.jar!/META-INF/plugin.xml` e no código descompilado do Air 263.8311.190:
+**Why**: Evidence read from `air-plugin.jar!/META-INF/plugin.xml` and from the decompiled code of Air 263.8311.190:
 
-- **Visibilidade dos módulos.** Todos os módulos com os tipos necessários são declarados `<idea-plugin visibility="internal">` dentro de `<content namespace="jetbrains">`. A plataforma (`ModuleVisibilityKt.checkVisibilityAndReturnErrorMessage`) só deixa módulos do mesmo namespace dependerem deles. Os módulos são:
-  - `intellij.air.backend.session.api`: ponto de extensão `com.intellij.air.agent`, `AgentDeclaration`, `createAgentPresentation`;
+- **Module visibility.** All modules with the required types are declared as `<idea-plugin visibility="internal">` inside `<content namespace="jetbrains">`. The platform (`ModuleVisibilityKt.checkVisibilityAndReturnErrorMessage`) only lets modules from the same namespace depend on them. The modules are:
+  - `intellij.air.backend.session.api`: extension point `com.intellij.air.agent`, `AgentDeclaration`, `createAgentPresentation`;
   - `intellij.air.backend.session.launch.api`: `com.intellij.air.agentCatalogContributor`;
-  - `intellij.air.backend.session.acp`: descritores ACP;
+  - `intellij.air.backend.session.acp`: ACP descriptors;
   - `intellij.air.shared.session`: `AgentPresentation`;
   - `intellij.air.shared.core`: `AirSharedCoreIcons.Claude`;
   - `intellij.air.frontend.settings.api`: `com.intellij.air.settingsContributor`.
-- **Ícone de agente ACP.** Vem do mapa privado `ACP_CATALOG_ICONS`, que só tem o Megachat. Os demais recebem `AllIcons.Toolwindows.ToolWindowMessages`, marcado como `STAND_IN`. O `acp.json` não tem campo de ícone.
-- **Card de agente vindo de plugin.** Seria um card de terminal na seção Installed (`AgentsPageFileEditor.cliCards`), sem linha "Chat". O chat nativo só existe para ids do registro ACP oficial (`FOLDED_ACP_AGENTS`, `productionOfferedPrebundledAcpAgentIds`). Featured só aceita ids `acp.registry.*`.
+- **ACP agent icon.** It comes from the private map `ACP_CATALOG_ICONS`, which only has Megachat. The others get `AllIcons.Toolwindows.ToolWindowMessages`, marked as `STAND_IN`. `acp.json` has no icon field.
+- **Agent card coming from a plugin.** It would be a terminal card in the Installed section (`AgentsPageFileEditor.cliCards`), with no "Chat" row. The native chat only exists for ids from the official ACP registry (`FOLDED_ACP_AGENTS`, `productionOfferedPrebundledAcpAgentIds`). Featured only accepts ids `acp.registry.*`.
 
 **Alternatives Considered**:
 
-- **Declarar um módulo próprio no namespace `jetbrains`.** Contorna o controle de visibilidade da plataforma e se passa pela JetBrains. Rejeitado.
-- **Reflexão sobre o mapa `ACP_CATALOG_ICONS`.** O mapa é imutável, quebra a cada atualização e é proibido no Marketplace. Rejeitado.
-- **Registro ACP próprio (`air.acp.registry.path`).** Substitui o catálogo oficial da pessoa, exige distribuir o agente como pacote do registro e pôr o logo da Anthropic num catálogo. Rejeitado.
-- **Pedir à JetBrains um campo `icon` em `agent_servers` ou uma API pública para agentes de plugin.** É a única saída limpa. Fica como próximo passo, e quem decide se abre a solicitação é o usuário.
+- **Declare an own module in the `jetbrains` namespace.** It bypasses the platform's visibility control and passes itself off as JetBrains. Rejected.
+- **Reflection on the `ACP_CATALOG_ICONS` map.** The map is immutable, breaks on every update and is forbidden on the Marketplace. Rejected.
+- **Own ACP registry (`air.acp.registry.path`).** It replaces the person's official catalog, requires distributing the agent as a registry package and putting Anthropic's logo in a catalog. Rejected.
+- **Ask JetBrains for an `icon` field in `agent_servers` or for a public API for plugin agents.** It is the only clean way out. It stays as the next step, and the user decides whether to open the request.
 
-**Trade-offs**: O pedido principal do usuário (card e ícone) não é entregue. Em troca, o plugin continua funcionando nas próximas versões do Air sem depender de API interna.
+**Trade-offs**: The user's main request (card and icon) is not delivered. In exchange, the plugin keeps working in the next Air versions without depending on an internal API.
 
-### Decision 2: Renomeação completa para "Air Claude Accounts"
+### Decision 2: Full rename to "Air Claude Accounts"
 
-**What**: Trocar tudo o que diz Agent Seats.
+**What**: Change everything that says Agent Seats.
 
-| Item | Antes | Depois |
+| Item | Before | After |
 |---|---|---|
-| Nome do plugin | Agent Seats | Air Claude Accounts |
-| Id do plugin e raiz de pacotes | `br.com.ksfreitas.agentseats` | `br.com.ksfreitas.airclaudeaccounts` |
+| Plugin name | Agent Seats | Air Claude Accounts |
+| Plugin id and package root | `br.com.ksfreitas.agentseats` | `br.com.ksfreitas.airclaudeaccounts` |
 | Classes | `AgentSeats*` | `AirClaudeAccounts*` |
-| Configurações do projeto | `ProjectSeatConfigurable` | `ProjectAccountConfigurable` |
+| Project settings | `ProjectSeatConfigurable` | `ProjectAccountConfigurable` |
 | Bundle | `AgentSeatsBundle` | `AirClaudeAccountsBundle` |
-| Jar do bridge | `agentseats-bridge.jar` | `air-claude-accounts-bridge.jar` |
-| Projeto Gradle | `agent-seats` | `air-claude-accounts` (zip `air-claude-accounts-<versão>.zip`) |
-| Variável de ambiente | `AGENTSEATS_IDE_PATH` | `AIR_CLAUDE_ACCOUNTS_IDE_PATH` |
-| Pasta de dados | `~/.agentseats` | `~/.air-claude-accounts` |
+| Bridge jar | `agentseats-bridge.jar` | `air-claude-accounts-bridge.jar` |
+| Gradle project | `agent-seats` | `air-claude-accounts` (zip `air-claude-accounts-<versão>.zip`) |
+| Environment variable | `AGENTSEATS_IDE_PATH` | `AIR_CLAUDE_ACCOUNTS_IDE_PATH` |
+| Data folder | `~/.agentseats` | `~/.air-claude-accounts` |
 
-**Why**: Pedido do usuário (US-008). O plugin ainda não foi publicado, então trocar o id não deixa ninguém com dois plugins além do próprio usuário, que remove o antigo uma vez.
+**Why**: User request (US-008). The plugin has not been published yet, so changing the id does not leave anyone with two plugins other than the user, who removes the old one once.
 
-**Alternatives Considered**: Manter o id antigo para atualizar por cima. Rejeitado, porque o usuário pediu o nome do projeto em todo lugar.
+**Alternatives Considered**: Keep the old id to update over it. Rejected, because the user asked for the project name everywhere.
 
-**Trade-offs**: Na primeira instalação o usuário precisa desinstalar o "Agent Seats" antigo. O README e o CHANGELOG avisam.
+**Trade-offs**: On the first install the user needs to uninstall the old "Agent Seats". The README and the CHANGELOG warn about it.
 
-### Decision 3: Migração da pasta de dados ao resolver o caminho padrão
+### Decision 3: Data folder migration when resolving the default path
 
-**What**: `AirClaudeAccountsPaths` ganha `resolveHome(userHome)`, usado como valor padrão de `home`:
+**What**: `AirClaudeAccountsPaths` gets `resolveHome(userHome)`, used as the default value of `home`:
 
-1. Se `~/.air-claude-accounts` existe, usa essa pasta.
-2. Senão, se `~/.agentseats` é uma pasta, tenta `Files.move(antiga, nova)`. Na mesma pasta pai, isso é um rename e leva junto `profiles/`, `state.json` e os links. Deu certo, usa a nova; falhou, por exemplo porque um bridge está com arquivo aberto, usa a antiga nesta execução e tenta de novo na próxima.
-3. Senão, usa a nova.
+1. If `~/.air-claude-accounts` exists, use that folder.
+2. Otherwise, if `~/.agentseats` is a folder, try `Files.move(antiga, nova)`. In the same parent folder, this is a rename and carries along `profiles/`, `state.json` and the links. If it works, use the new one; if it fails, for example because a bridge has a file open, use the old one in this run and try again on the next.
+3. Otherwise, use the new one.
 
-**Why**: Plugin e bridge usam o mesmo construtor padrão, então a migração acontece no primeiro que rodar. O rename não abre nem lê arquivos de credenciais. Como o `state.json` vai junto, o `AcpJsonSync` reconhece as chaves antigas (`acpKeys`) e só reescreve `args` com o jar novo (FR-013). As chaves "Claude Code · <conta>" não mudam.
+**Why**: The plugin and the bridge use the same default constructor, so the migration happens in whichever runs first. The rename does not open or read credential files. Since `state.json` goes along, `AcpJsonSync` recognizes the old keys (`acpKeys`) and only rewrites `args` with the new jar (FR-013). The "Claude Code · <account>" keys do not change.
 
-**Alternatives Considered**: Copiar e apagar, que lê arquivos de credenciais e falha no meio. Usar link simbólico, que deixa a pasta antiga para sempre. Ambos rejeitados.
+**Alternatives Considered**: Copy and delete, which reads credential files and fails halfway. Use a symbolic link, which leaves the old folder forever. Both rejected.
 
-**Trade-offs**: No macOS, o Claude Code guarda o login no Keychain com uma chave derivada da pasta de configuração. Mudar a pasta pode pedir novo login por conta. No Windows e no Linux, `.credentials.json` vai junto com a pasta. O CHANGELOG avisa.
+**Trade-offs**: On macOS, Claude Code stores the login in the Keychain with a key derived from the config folder. Changing the folder may require a new login per account. On Windows and Linux, `.credentials.json` goes along with the folder. The CHANGELOG warns about it.
 
-### Decision 4: Configurações dentro do grupo do Air e ação "Gerenciar contas"
+### Decision 4: Settings inside the Air group and "Manage accounts" action
 
 **What**:
 
-- `applicationConfigurable` e `projectConfigurable` passam a usar `parentId="com.intellij.air.settings"`, o id da página de configurações do Air. A referência é só por string e não cria dependência de módulo interno.
-- Nova ação `ManageAccountsAction`, no menu Tools e no Find Action, abre as configurações de contas.
+- `applicationConfigurable` and `projectConfigurable` now use `parentId="com.intellij.air.settings"`, the id of Air's settings page. The reference is only a string and does not create an internal module dependency.
+- New action `ManageAccountsAction`, in the Tools menu and in Find Action, opens the account settings.
 
-**Why**: É o lugar mais perto do conector que a plataforma permite (Decisão 4 da spec: "todas acessíveis, com Settings como atalho e reserva"). Se o Air não estiver presente, a plataforma põe a página órfã no nível raiz.
+**Why**: It is the closest place to the connector that the platform allows (Decision 4 of the spec: "all accessible, with Settings as a shortcut and fallback"). If Air is not present, the platform puts the orphan page at the root level.
 
-**Trade-offs**: Não aparece dentro do card, que não existe para o plugin. A ação compensa no acesso rápido.
+**Trade-offs**: It does not appear inside the card, which does not exist for the plugin. The action makes up for it with quick access.
 
-### Decision 5: Ícone do Claude no seletor por reflexão, experimental e ligado por padrão
+### Decision 5: Claude icon in the session selector through reflection, experimental and on by default
 
-**What**: Mesmo com a Decisão 1, o usuário escolheu em 2026-12-13 tentar por reflexão. `icons/ClaudeIconPatch.kt` roda em `AppLifecycleListener.appFrameCreated` quando a opção está ligada. Os passos:
+**What**: Even with Decision 1, the user chose on 2026-12-13 to try through reflection. `icons/ClaudeIconPatch.kt` runs on `AppLifecycleListener.appFrameCreated` when the option is on. The steps:
 
-1. Acha o `AcpAgentCatalogContributor` do Air pelo ponto de extensão `com.intellij.air.agentCatalogContributor`, que é API pública de `ExtensionsArea`.
-2. Com o class loader dele, troca `AcpCatalogAgentDescriptorKt.ACP_CATALOG_ICONS` por um `ClaudeIconMap`, via `sun.misc.Unsafe`. O mapa responde `AirSharedCoreIcons.Claude` para os ids `acp.dynamic.<hex de "acp.Claude Code · ..." ou "acp.claude-code-...">` e repassa todo o resto ao original.
-3. Esvazia o cache de descritores, para que os agentes sejam montados de novo com o ícone.
+1. Finds Air's `AcpAgentCatalogContributor` through the extension point `com.intellij.air.agentCatalogContributor`, which is a public API of `ExtensionsArea`.
+2. With its class loader, replaces `AcpCatalogAgentDescriptorKt.ACP_CATALOG_ICONS` with a `ClaudeIconMap`, via `sun.misc.Unsafe`. The map answers `AirSharedCoreIcons.Claude` for the ids `acp.dynamic.<hex de "acp.Claude Code · ..." ou "acp.claude-code-...">` and passes everything else to the original.
+3. Empties the descriptor cache, so that the agents are built again with the icon.
 
-**Why**: Pedido explícito do usuário, que aceitou os custos.
+**Why**: Explicit user request, who accepted the costs.
 
-**Trade-offs**: Quebra a cada atualização do Air. Impede publicação no Marketplace. Depende de API em remoção (`Unsafe`). Qualquer falha deixa o ícone genérico. Não há dependência de compilação dos módulos internos, então o plugin carrega mesmo que o Air mude.
+**Trade-offs**: It breaks on every Air update. It prevents publishing on the Marketplace. It depends on an API being removed (`Unsafe`). Any failure leaves the generic icon. There is no compile-time dependency on the internal modules, so the plugin loads even if Air changes.
 
-Mudou para ligado por padrão na 0.1.6 porque o usuário nunca encontrou a caixa de seleção para ligar a opção.
+It was changed to on by default in 0.1.6 because the user never found the checkbox to turn the option on.
 
 ## Architecture Overview
 
-O fluxo não muda: o plugin grava os agentes no `acp.json`; o Air sobe o bridge (`java -jar air-claude-accounts-bridge.jar --profile <id>`); o bridge roda o `claude` oficial com a pasta de configuração da conta. Mudam só nomes, caminhos e o ponto de entrada das configurações.
+The flow does not change: the plugin writes the agents to `acp.json`; Air starts the bridge (`java -jar air-claude-accounts-bridge.jar --profile <id>`); the bridge runs the official `claude` with the account's config folder. Only names, paths and the entry point of the settings change.
 
 ### Component Structure
 
 **New Files/Modules**:
 
-- `src/main/kotlin/.../airclaudeaccounts/actions/ManageAccountsAction.kt`: ação que abre as configurações.
-- `shared/src/test/.../AirClaudeAccountsPathsTest.kt`: casos novos da migração.
+- `src/main/kotlin/.../airclaudeaccounts/actions/ManageAccountsAction.kt`: action that opens the settings.
+- `shared/src/test/.../AirClaudeAccountsPathsTest.kt`: new migration cases.
 
-**Modified Files**: todos os arquivos com o nome antigo (Decisão 2). Além disso:
+**Modified Files**: all files with the old name (Decision 2). In addition:
 
 - `AirClaudeAccountsPaths.kt`: `resolveHome`.
-- `plugin.xml`: `parentId`, a ação, nome, id e descrição.
-- Bundles en e pt_BR: chaves da ação.
-- AGENTS.md: regra de nomes atualizada com a decisão do usuário.
-- README, CHANGELOG e `docs/manual-test.md`.
+- `plugin.xml`: `parentId`, the action, name, id and description.
+- en and pt_BR bundles: action keys.
+- AGENTS.md: naming rule updated with the user's decision.
+- README, CHANGELOG and `docs/manual-test.md`.
 
 ### Data Flow
 
-Primeira execução depois da atualização: o `AirClaudeAccountsPaths()` do plugin, na inicialização, ou do bridge, no que vier primeiro, move `~/.agentseats` para `~/.air-claude-accounts`. Em seguida, a sincronização do `acp.json` substitui os `args` das chaves já conhecidas pelo novo jar.
+First run after the update: the plugin's `AirClaudeAccountsPaths()`, at startup, or the bridge's, whichever comes first, moves `~/.agentseats` to `~/.air-claude-accounts`. Then the `acp.json` sync replaces the `args` of the already known keys with the new jar.
 
 ## Implementation Approach
 
 ### User Story Mapping
 
-- **US-001, US-002 e US-005** (card, ícone, chave do card): não implementáveis nesta versão do Air (Decisão 1). Ficam documentadas como bloqueadas.
-- **US-003 e US-004** (configurações): Decisão 4, via `plugin.xml` e `ManageAccountsAction`. Teste manual.
-- **US-006** (reserva): o modo `acp.json` já é o único modo, então nada a fazer.
-- **US-007** (idiomas): chaves novas nos dois bundles; o `BundleParityTest` cobre.
-- **US-008** (renomeação): Decisões 2 e 3, com testes de migração no `AirClaudeAccountsPathsTest`, a suíte inteira e a verificação por grep de que "agentseats" sumiu.
+- **US-001, US-002 and US-005** (card, icon, card key): not implementable in this version of Air (Decision 1). They are documented as blocked.
+- **US-003 and US-004** (settings): Decision 4, via `plugin.xml` and `ManageAccountsAction`. Manual test.
+- **US-006** (fallback): the `acp.json` mode is already the only mode, so nothing to do.
+- **US-007** (languages): new keys in both bundles; the `BundleParityTest` covers it.
+- **US-008** (rename): Decisions 2 and 3, with migration tests in `AirClaudeAccountsPathsTest`, the full suite and the grep check that "agentseats" is gone.
 
 ## Integration Points
 
-- **Air:** `~/.jetbrains/acp.json` (inalterado) e o id de configurável `com.intellij.air.settings`, usado só como string.
-- **Claude Code:** inalterado.
+- **Air:** `~/.jetbrains/acp.json` (unchanged) and the configurable id `com.intellij.air.settings`, used only as a string.
+- **Claude Code:** unchanged.
 
 ## Technical Constraints
 
-- As regras de segurança do AGENTS.md continuam valendo.
-- A migração nunca lê o conteúdo das pastas de configuração do Claude.
+- The security rules of AGENTS.md still apply.
+- The migration never reads the contents of the Claude config folders.
 
 ## Risks & Mitigations
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| O rename da pasta falha com o bridge rodando | Usa a pasta antiga até a próxima execução | Tenta de novo a cada inicialização; não perde dados. |
-| `parentId` do Air muda | Configurações vão para o nível raiz | A ação "Gerenciar contas" continua abrindo a página. |
-| Login perdido no macOS | Novo login por conta | Aviso no CHANGELOG. |
-| Plugin antigo instalado junto | Dois plugins gravando no `acp.json` | README pede para desinstalar o antigo; as chaves são as mesmas, então não duplica. |
+| Folder rename fails while the bridge is running | Uses the old folder until the next run | Retries on every startup; no data is lost. |
+| Air's `parentId` changes | Settings go to the root level | The "Manage accounts" action keeps opening the page. |
+| Login lost on macOS | New login per account | Warning in the CHANGELOG. |
+| Old plugin installed alongside | Two plugins writing to `acp.json` | README asks to uninstall the old one; the keys are the same, so nothing is duplicated. |
 
 ## Open Questions
 
-Nenhuma. O card e o ícone dependem da JetBrains (Decisão 1).
+None. The card and the icon depend on JetBrains (Decision 1).
 
 ## Next Steps
 
 1. `plan.md`.
-2. Implementação por agentes Haiku.
+2. Implementation by Haiku agents.

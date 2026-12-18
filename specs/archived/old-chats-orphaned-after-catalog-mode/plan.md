@@ -1,121 +1,121 @@
-# Bug: Conversas antigas duplicadas, sem ícone e impossíveis de apagar depois do modo catálogo
+# Bug: Old chats duplicated, without icon and impossible to delete after catalog mode
 
 ## Bug Description
 
-Depois de atualizar para a 0.1.24/0.1.25 (commit 9ba6100, "List each account as an Air agent via a local catalog"), a lista de chats do Air mostra:
+After updating to 0.1.24/0.1.25 (commit 9ba6100, "List each account as an Air agent via a local catalog"), the Air chat list shows:
 
-- **Linhas antigas sem ícone**: todas as conversas criadas antes da atualização aparecem com o ícone genérico de lista, e não com o ícone do agente.
-- **Duplicatas**: uma conversa antiga aparece duas vezes, uma linha sem ícone (a antiga) e outra com o ícone do plugin (a importada pelo agente novo). Exemplo real: "Fix duplicate Air chat rows for the default Claude account" em `local:19c90414-…` (agente `acp.claude-code-codebit`) e em `local:40fa1756-…` (agente `acp.registry.cc-agents-seats-default`, `importedExistingSession: true`), as duas com o mesmo `agentSessionId` `7f32541d-…`.
-- **Delete desabilitado**: no menu de contexto de uma linha antiga, **Delete…** fica cinza. Só **Archive** funciona.
+- **Old rows without icon**: all conversations created before the update appear with the generic list icon, not with the agent icon.
+- **Duplicates**: an old conversation appears twice, one row without icon (the old one) and another with the plugin icon (the one imported by the new agent). Real example: "Fix duplicate Air chat rows for the default Claude account" in `local:19c90414-…` (agent `acp.claude-code-codebit`) and in `local:40fa1756-…` (agent `acp.registry.cc-agents-seats-default`, `importedExistingSession: true`), both with the same `agentSessionId` `7f32541d-…`.
+- **Delete disabled**: in the context menu of an old row, **Delete…** is greyed out. Only **Archive** works.
 
-Esperado: cada conversa aparece uma vez, e qualquer linha da lista pode ser apagada.
-Obtido: as linhas antigas viram lixo permanente na lista. Pior: quando o usuário apaga a linha nova (com ícone), a bridge apaga o transcrito (`session/delete` em `bridge-personal-3d5a.log` às 13:03:58Z removeu e061f411, 96feacc8 e 6fc5cee9), e a linha antiga continua lá, órfã, sem poder ser apagada.
+Expected: each conversation appears once, and any row in the list can be deleted.
+Actual: the old rows become permanent junk in the list. Worse: when the user deletes the new row (with icon), the bridge deletes the transcript (`session/delete` in `bridge-personal-3d5a.log` at 13:03:58Z removed e061f411, 96feacc8 and 6fc5cee9), and the old row stays there, orphaned, and cannot be deleted.
 
 ## Problem Statement
 
-No modo catálogo, o plugin remove do `~/.jetbrains/acp.json` os agentes que ele mesmo tinha registrado ("Claude Code · Personal", "Claude Code · Codebit"…). O Air guarda cada linha da lista ligada ao id do agente que a criou (`association.namespaceId` em `…/acp/projects/<hash>/threads/local%3A<uuid>/summary.json`), e para essas linhas o id é `acp.claude-code-<nome>`, derivado da chave do `acp.json`. Esse agente deixou de existir, então o Air não tem ícone para ele nem como executar `session/delete`. Enquanto isso, o agente novo do catálogo (`acp.registry.cc-agents-seats-<perfil>`) lista pelo `session/list` os mesmos transcritos, e o Air os importa como linhas novas. O plugin não oferece nenhum caminho para remover as linhas antigas.
+In catalog mode, the plugin removes from `~/.jetbrains/acp.json` the agents it had registered itself ("Claude Code · Personal", "Claude Code · Codebit"…). Air stores each list row linked to the id of the agent that created it (`association.namespaceId` in `…/acp/projects/<hash>/threads/local%3A<uuid>/summary.json`), and for these rows the id is `acp.claude-code-<nome>`, derived from the key in `acp.json`. That agent no longer exists, so Air has no icon for it and no way to run `session/delete`. Meanwhile, the new catalog agent (`acp.registry.cc-agents-seats-<perfil>`) lists the same transcripts through `session/list`, and Air imports them as new rows. The plugin offers no way to remove the old rows.
 
 ## Solution Statement
 
-O plugin não pode mexer nos arquivos internos do Air (AGENTS.md). A correção é devolver ao Air, com as **mesmas chaves antigas**, um agente "legado" por conta no `acp.json` enquanto o modo catálogo estiver ativo. Assim cada linha antiga volta a ter um agente, e o Air habilita o Delete. O agente legado roda a mesma bridge com a nova flag `--legacy`, que a deixa só com o necessário para limpar a lista:
+The plugin cannot touch Air's internal files (AGENTS.md). The fix is to give Air back, under the **same old keys**, one "legacy" agent per account in `acp.json` while catalog mode is active. This way each old row has an agent again, and Air enables Delete. The legacy agent runs the same bridge with the new flag `--legacy`, which leaves it only with what is needed to clean up the list:
 
-- `initialize` anuncia as mesmas capacidades (`sessionCapabilities.delete` e `list`), para o Air habilitar o Delete;
-- `session/list` responde uma lista vazia, para o agente legado não criar linhas;
-- `session/delete` responde `{}` **sem apagar nenhum transcrito**, então o Air remove só a linha antiga, e a conversa continua na linha nova do agente do catálogo;
-- `session/new`, `session/load`, `session/resume` e `session/prompt` respondem um erro localizado que manda usar o agente de mesmo nome com o ícone do plugin.
+- `initialize` announces the same capabilities (`sessionCapabilities.delete` and `list`), so Air enables Delete;
+- `session/list` responds with an empty list, so the legacy agent does not create rows;
+- `session/delete` responds `{}` **without deleting any transcript**, so Air removes only the old row, and the conversation stays on the new row of the catalog agent;
+- `session/new`, `session/load`, `session/resume` and `session/prompt` respond with a localized error that tells the user to use the agent with the same name and the plugin icon.
 
-Uma opção nas configurações, **Manter os agentes das conversas antigas** (ligada por padrão, visível só com o modo catálogo), controla esses agentes. Depois de limpar a lista, o usuário a desliga e reinicia a IDE, e as entradas legadas saem do `acp.json`.
+A setting, **Keep the agents of the old chats** (on by default, visible only with catalog mode), controls these agents. After cleaning up the list, the user turns it off and restarts the IDE, and the legacy entries leave `acp.json`.
 
 ## Steps to Reproduce
 
-1. Com a 0.1.21 (modo `acp.json`) instalada, abra um projeto e crie duas ou três conversas com "Claude Code · Personal" no Air.
-2. Atualize para a 0.1.25 e reinicie a IDE. O modo catálogo liga, o `~/.jetbrains/acp.json` fica `{"agent_servers": {}}` e o `state.json` fica com `"acpKeys": []`.
-3. Em **Agents**, clique em **Install** na conta e abra a lista de chats do projeto.
-4. As conversas antigas aparecem sem ícone e também, com ícone, como linhas importadas pelo agente novo.
-5. Clique com o botão direito numa linha sem ícone: **Delete…** está desabilitado.
-6. Apague a linha com ícone da mesma conversa: o transcrito some, e a linha sem ícone continua na lista sem poder ser apagada.
+1. With 0.1.21 (`acp.json` mode) installed, open a project and create two or three conversations with "Claude Code · Personal" in Air.
+2. Update to 0.1.25 and restart the IDE. Catalog mode turns on, `~/.jetbrains/acp.json` becomes `{"agent_servers": {}}` and `state.json` gets `"acpKeys": []`.
+3. In **Agents**, click **Install** for the account and open the project's chat list.
+4. The old conversations appear without icon, and also, with icon, as rows imported by the new agent.
+5. Right-click a row without icon: **Delete…** is disabled.
+6. Delete the row with icon of the same conversation: the transcript disappears, and the row without icon stays in the list and cannot be deleted.
 
-Para confirmar no disco (só leitura), conte as linhas por agente:
+To confirm on disk (read only), count the rows per agent:
 
 ```bash
 python3 -I -c 'import json,glob,collections,os;c=collections.Counter(json.load(open(f)).get("association",{}).get("namespaceId","?") for f in glob.glob(os.path.expanduser("~/Library/Caches/JetBrains/IntelliJIdea2026.3/acp/projects/*/threads/*/summary.json")));[print(n,k,bytes.fromhex(k.split(".")[-1]).decode() if k.startswith("acp.dynamic.") else "") for k,n in c.most_common()]'
 ```
 
-As linhas em `acp.claude-code-*` são as órfãs.
+The rows in `acp.claude-code-*` are the orphans.
 
 ## Root Cause Analysis
 
-1. `CcAgentsSeatsForAirEnvironment.clearAcpJson()` (`src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/CcAgentsSeatsForAirEnvironment.kt:93-94`) chama `AcpJsonSync.sync(emptyList())` sempre que o modo catálogo está ativo ou iniciando: em `syncAgents()` (`:73`) e em `AgentCatalogEngine.activate()` (`catalog/AgentCatalogEngine.kt:238`). Isso remove do `acp.json` todas as chaves gravadas antes e grava `acpKeys: []` no `state.json` (`acp/AcpJsonSync.kt:105-107`). A lista das chaves antigas se perde, e só dá para reconstruí-la pelos nomes atuais dos perfis (`NAME_PREFIX + profile.name`, `AcpJsonSync.kt:160`).
-2. O Air identifica o agente de cada linha por `association.namespaceId = acp.dynamic.<hex>`. Nas linhas antigas o hex decodifica para `acp.claude-code-codebit` / `acp.claude-code-personal`, um slug da chave do `acp.json`. O agente do catálogo usa outro id, `acp.registry.cc-agents-seats-<perfil>` (`catalog/CatalogComposer.kt:88-103`, `:126`). Nada no plugin liga um id ao outro (não existe migração).
-3. Sem o agente, o Air não consegue iniciar o processo para mandar `session/delete` e por isso desabilita o Delete. Também não tem ícone, porque o ícone vem do agente.
-4. A bridge do agente do catálogo é a mesma de antes (o commit 9ba6100 não tocou em `bridge/`). Seu `session/list` (`bridge/…/acp/AcpAgent.kt:146-167`) devolve todos os transcritos do perfil para o `cwd`, e o Air importa como linhas novas os que já tinha sob o id antigo. É daí que vem a duplicata.
-5. O risco estava previsto (`specs/archived/air-plugin-only-connector/architecture.md:311`, `docs/adr/014-air-catalog-connector.md:45`, `README.md:143`), mas o desenho supôs que as conversas antigas iam "sumir da lista de recentes". Na prática elas continuam na lista, sem dono.
+1. `CcAgentsSeatsForAirEnvironment.clearAcpJson()` (`src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/CcAgentsSeatsForAirEnvironment.kt:93-94`) calls `AcpJsonSync.sync(emptyList())` whenever catalog mode is active or starting up: in `syncAgents()` (`:73`) and in `AgentCatalogEngine.activate()` (`catalog/AgentCatalogEngine.kt:238`). This removes from `acp.json` all the keys written before and writes `acpKeys: []` to `state.json` (`acp/AcpJsonSync.kt:105-107`). The list of old keys is lost, and it can only be rebuilt from the current profile names (`NAME_PREFIX + profile.name`, `AcpJsonSync.kt:160`).
+2. Air identifies each row's agent by `association.namespaceId = acp.dynamic.<hex>`. In the old rows the hex decodes to `acp.claude-code-codebit` / `acp.claude-code-personal`, a slug of the key in `acp.json`. The catalog agent uses another id, `acp.registry.cc-agents-seats-<perfil>` (`catalog/CatalogComposer.kt:88-103`, `:126`). Nothing in the plugin links one id to the other (there is no migration).
+3. Without the agent, Air cannot start the process to send `session/delete`, so it disables Delete. It also has no icon, because the icon comes from the agent.
+4. The catalog agent's bridge is the same as before (commit 9ba6100 did not touch `bridge/`). Its `session/list` (`bridge/…/acp/AcpAgent.kt:146-167`) returns all the transcripts of the profile for the `cwd`, and Air imports as new rows those it already had under the old id. That is where the duplicate comes from.
+5. The risk was foreseen (`specs/archived/air-plugin-only-connector/architecture.md:311`, `docs/adr/014-air-catalog-connector.md:45`, `README.md:143`), but the design assumed the old conversations would "disappear from the recent list". In practice they stay in the list, without an owner.
 
-O sintoma "não dá para apagar" é a consequência direta do item 1. Recolocar no `acp.json` as chaves antigas devolve o dono às linhas, e o comportamento `--legacy` impede que esse dono crie mais duplicatas ou apague transcritos em uso pelas linhas novas.
+The "cannot delete" symptom is the direct consequence of item 1. Putting the old keys back into `acp.json` gives the rows their owner back, and the `--legacy` behavior prevents that owner from creating more duplicates or deleting transcripts in use by the new rows.
 
 ## Relevant Files
 
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/BridgeArgs.kt`: nova flag `--legacy`, sem valor.
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/acp/AcpAgent.kt`: registro dos handlers no modo legado (`register()`, `:77-91`).
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/Main.kt`: registrar `legacy=` na linha de início do log (`:24-27`).
-- `bridge/src/main/resources/i18n/bridge.properties` e `bridge_pt_BR.properties`: a mensagem de erro do agente legado.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/acp/AcpJsonSync.kt`: `legacyEntries(...)` e o argumento `--legacy` em `bridgeArgs`.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/CcAgentsSeatsForAirEnvironment.kt`: `clearAcpJson()` passa a gravar as entradas legadas quando a opção está ligada.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/settings/CcAgentsSeatsForAirConfigurable.kt`: caixa de seleção nova abaixo de **Show the accounts as connectors in Air** (`:205`) e sincronização ao aplicar. **Atenção**: o arquivo já tem uma alteração não commitada do usuário, que precisa ser preservada.
-- `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` e `CcAgentsSeatsForAirBundle_pt_BR.properties`: os textos da opção.
-- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/acp/AcpJsonSyncTest.kt`, `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/BridgeArgsTest.kt`, `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/acp/AcpAgentFlowTest.kt`: testes de regressão.
-- `README.md` (inglês `:143`, `:170`; português `:359`, `:386`), `CHANGELOG.md` (`[Unreleased]`), `docs/adr/014-air-catalog-connector.md` (`:45`), `docs/manual-test.md`: documentação.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/BridgeArgs.kt`: new flag `--legacy`, with no value.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/acp/AcpAgent.kt`: registration of the handlers in legacy mode (`register()`, `:77-91`).
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/Main.kt`: log `legacy=` on the startup line of the log (`:24-27`).
+- `bridge/src/main/resources/i18n/bridge.properties` and `bridge_pt_BR.properties`: the error message of the legacy agent.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/acp/AcpJsonSync.kt`: `legacyEntries(...)` and the `--legacy` argument in `bridgeArgs`.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/CcAgentsSeatsForAirEnvironment.kt`: `clearAcpJson()` starts writing the legacy entries when the setting is on.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/settings/CcAgentsSeatsForAirConfigurable.kt`: new checkbox below **Show the accounts as connectors in Air** (`:205`) and sync on apply. **Attention**: the file already has an uncommitted change by the user, which must be preserved.
+- `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` and `CcAgentsSeatsForAirBundle_pt_BR.properties`: the texts of the setting.
+- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/acp/AcpJsonSyncTest.kt`, `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/BridgeArgsTest.kt`, `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/acp/AcpAgentFlowTest.kt`: regression tests.
+- `README.md` (English `:143`, `:170`; Portuguese `:359`, `:386`), `CHANGELOG.md` (`[Unreleased]`), `docs/adr/014-air-catalog-connector.md` (`:45`), `docs/manual-test.md`: documentation.
 
 ### New Files
 
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/catalog/LegacyAgentsSetting.kt`: a preferência `cc-agents-seats-for-air.legacyAgents` (ligada por padrão), no mesmo molde de `catalog/CatalogSetting.kt`.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/catalog/LegacyAgentsSetting.kt`: the preference `cc-agents-seats-for-air.legacyAgents` (on by default), using the same pattern as `catalog/CatalogSetting.kt`.
 
 ## Step by Step Tasks
 
-### [x] 1. Bridge: flag `--legacy`
+### [x] 1. Bridge: `--legacy` flag
 
-- Em `BridgeArgs`, acrescentar `val legacy: Boolean = false` ao data class. Em `parse`, tratar `--legacy` antes da checagem de valor: `legacy = true; index += 1; continue`. As outras flags continuam exigindo valor.
-- Atualizar o KDoc de `parse` (comentário em inglês).
-- `BridgeArgsTest`: `--profile p --legacy` e `--legacy --profile p` dão `legacy = true`; sem a flag, `false`; `--legacy` seguido de `--locale pt-BR` continua lendo o locale.
+- In `BridgeArgs`, add `val legacy: Boolean = false` to the data class. In `parse`, handle `--legacy` before the value check: `legacy = true; index += 1; continue`. The other flags still require a value.
+- Update the KDoc of `parse` (comment in English).
+- `BridgeArgsTest`: `--profile p --legacy` and `--legacy --profile p` give `legacy = true`; without the flag, `false`; `--legacy` followed by `--locale pt-BR` still reads the locale.
 
-### [x] 2. Bridge: handlers do modo legado
+### [x] 2. Bridge: legacy mode handlers
 
-- Em `AcpAgent.register()`, quando `args.legacy` for verdadeiro, registrar só:
-  - `initialize`: o mesmo `initialize(params)` de hoje (mesmas capacidades, inclusive `sessionCapabilities.delete` e `list`);
+- In `AcpAgent.register()`, when `args.legacy` is true, register only:
+  - `initialize`: the same `initialize(params)` as today (same capabilities, including `sessionCapabilities.delete` and `list`);
   - `authenticate`: `{}`;
-  - `session/list`: valida `cwdParam(params)` e responde `{"sessions": []}`, com log `session/list legacy count=0`;
-  - `session/delete`: valida `sessionIdParam(params)`, **não chama** `sessions.deleteSession` e responde `{}`, com log `session/delete legacy sessionId=<id> transcript kept`;
+  - `session/list`: validates `cwdParam(params)` and responds `{"sessions": []}`, with log `session/list legacy count=0`;
+  - `session/delete`: validates `sessionIdParam(params)`, **does not call** `sessions.deleteSession` and responds `{}`, with log `session/delete legacy sessionId=<id> transcript kept`;
   - `session/new`, `session/load`, `session/resume`, `session/prompt`: `throw AcpError(AcpErrorCodes.INVALID_REQUEST, messages.get("legacy.agent.readOnly"))`;
-  - `session/cancel`: notificação ignorada.
-  Os outros métodos ficam sem handler (a conexão já responde METHOD_NOT_FOUND). O caminho normal (`args.legacy == false`) não muda.
-- `Main.kt`: incluir `legacy=${parsed.legacy}` na linha `bridge … starting`.
+  - `session/cancel`: notification ignored.
+  Other methods get no handler (the connection already responds METHOD_NOT_FOUND). The normal path (`args.legacy == false`) does not change.
+- `Main.kt`: include `legacy=${parsed.legacy}` in the `bridge … starting` line.
 - `bridge.properties`: `legacy.agent.readOnly=This agent only keeps the chats made before catalog mode, so you can delete them from Air''s list. To continue a chat or start a new one, use the agent with the same name that has the plugin icon.`
 - `bridge_pt_BR.properties`: `legacy.agent.readOnly=Este agente só mantém as conversas criadas antes do modo catálogo, para que você possa apagá-las da lista do Air. Para continuar uma conversa ou abrir uma nova, use o agente de mesmo nome que tem o ícone do plugin.`
-- `AcpAgentFlowTest`, com uma bridge `--legacy` e um transcrito `<uuid>.jsonl` no perfil:
-  - `initialize` anuncia `sessionCapabilities.delete`;
-  - `session/list` devolve `sessions` vazio mesmo com o transcrito presente;
-  - `session/delete` com esse uuid responde `{}`, e o arquivo continua no disco, assim como a entrada em `session-accounts.json`;
-  - `session/new` responde erro `-32600` com a mensagem localizada (en e pt-BR).
+- `AcpAgentFlowTest`, with a `--legacy` bridge and a transcript `<uuid>.jsonl` in the profile:
+  - `initialize` announces `sessionCapabilities.delete`;
+  - `session/list` returns empty `sessions` even with the transcript present;
+  - `session/delete` with that uuid responds `{}`, and the file stays on disk, as does the entry in `session-accounts.json`;
+  - `session/new` responds with error `-32600` and the localized message (en and pt-BR).
 
-### [x] 3. Plugin: entradas legadas no `acp.json`
+### [x] 3. Plugin: legacy entries in `acp.json`
 
-- `AcpJsonSync.bridgeArgs(profileId, bridgeJar, localeTag, legacy: Boolean = false)`: com `legacy`, acrescenta `"--legacy"` ao fim. O catálogo (`CatalogComposer`) continua chamando sem o parâmetro.
-- `AcpJsonSync.legacyEntries(config, javaPath, bridgeJar, localeTag)`: uma entrada por perfil, com a **mesma chave** de `desiredEntries` (`NAME_PREFIX + profile.name`), `args = bridgeArgs(..., legacy = true)` e `useIdeMcp = false`. O KDoc (em inglês) explica que a chave precisa ser idêntica à antiga, porque o Air deriva dela o id `acp.claude-code-<slug>` gravado nas linhas antigas.
-- Novo `catalog/LegacyAgentsSetting.kt`: `object LegacyAgentsSetting { const val KEY = "cc-agents-seats-for-air.legacyAgents"; var enabled: Boolean }`, com padrão `true`, igual a `CatalogSetting`.
+- `AcpJsonSync.bridgeArgs(profileId, bridgeJar, localeTag, legacy: Boolean = false)`: with `legacy`, appends `"--legacy"` at the end. The catalog (`CatalogComposer`) keeps calling it without the parameter.
+- `AcpJsonSync.legacyEntries(config, javaPath, bridgeJar, localeTag)`: one entry per profile, with the **same key** as `desiredEntries` (`NAME_PREFIX + profile.name`), `args = bridgeArgs(..., legacy = true)` and `useIdeMcp = false`. The KDoc (in English) explains that the key must be identical to the old one, because Air derives from it the id `acp.claude-code-<slug>` stored in the old rows.
+- New `catalog/LegacyAgentsSetting.kt`: `object LegacyAgentsSetting { const val KEY = "cc-agents-seats-for-air.legacyAgents"; var enabled: Boolean }`, with default `true`, same as `CatalogSetting`.
 - `CcAgentsSeatsForAirEnvironment.clearAcpJson()`:
-  - com `LegacyAgentsSetting.enabled` e `bridgeJar() != null`: carrega os perfis como em `syncAcpJson()` e chama `AcpJsonSync(paths).sync(legacyEntries(...))`, devolvendo o `changed` real. O Air só vê as entradas novas depois de reiniciar, então o aviso "reinicie a IDE" (`startup/CcAgentsSeatsForAirStartup.kt:33`) precisa aparecer;
-  - caso contrário: o comportamento de hoje, `sync(emptyList()).copy(changed = false)`.
-  - Atualizar o KDoc de `clearAcpJson()` e de `syncAgents()` (o trecho "An emptying sync reports changed = false").
-  - Como `sync` grava as chaves legadas em `acpKeys`, o retorno ao modo `acp.json` (fallback ou opção do catálogo desligada) as substitui pelas entradas normais, que têm as mesmas chaves, e desligar a opção legada as remove. Nenhuma outra mudança em `AcpJsonSync.sync` é necessária.
+  - with `LegacyAgentsSetting.enabled` and `bridgeJar() != null`: loads the profiles as in `syncAcpJson()` and calls `AcpJsonSync(paths).sync(legacyEntries(...))`, returning the real `changed`. Air only sees the new entries after a restart, so the "restart the IDE" notice (`startup/CcAgentsSeatsForAirStartup.kt:33`) must appear;
+  - otherwise: today's behavior, `sync(emptyList()).copy(changed = false)`.
+  - Update the KDoc of `clearAcpJson()` and of `syncAgents()` (the passage "An emptying sync reports changed = false").
+  - Since `sync` records the legacy keys in `acpKeys`, the return to `acp.json` mode (fallback or catalog option turned off) replaces them with the normal entries, which have the same keys, and turning the legacy option off removes them. No other change to `AcpJsonSync.sync` is needed.
 - `AcpJsonSyncTest`:
-  - `legacyEntries` tem as mesmas chaves de `desiredEntries`, args terminando em `--legacy` e `use_idea_mcp = false`;
-  - `sync(legacyEntries)` seguido de `sync(emptyList())` remove as chaves e deixa os servidores de terceiros;
-  - `sync(legacyEntries)` seguido de `sync(desiredEntries)` troca os args sem duplicar chaves e sem mudar a posição delas.
+  - `legacyEntries` has the same keys as `desiredEntries`, args ending in `--legacy` and `use_idea_mcp = false`;
+  - `sync(legacyEntries)` followed by `sync(emptyList())` removes the keys and leaves the third-party servers;
+  - `sync(legacyEntries)` followed by `sync(desiredEntries)` swaps the args without duplicating keys and without changing their position.
 
-### [x] 4. Plugin: opção nas configurações
+### [x] 4. Plugin: option in settings
 
-- Em `CcAgentsSeatsForAirConfigurable`, logo abaixo da caixa do modo catálogo (`:205`), uma caixa ligada a `LegacyAgentsSetting.enabled` com o texto `settings.legacyAgents` e o comentário `settings.legacyAgents.comment`, habilitada só quando a caixa do catálogo está marcada (`enabledIf`). Antes de editar, ler o `git diff` do arquivo e preservar a alteração do usuário.
-- No `apply`, se a opção mudou e o modo catálogo está ativo: em thread de pool (nunca na EDT), `CcAgentsSeatsForAirEnvironment.syncAgents()` e, se `changed`, `CcAgentsSeatsForAirNotifier.agentsUpdated(null)` (o aviso de reinício que já existe). Guardar o valor lido no `reset`, como `savedCatalogMode`.
+- In `CcAgentsSeatsForAirConfigurable`, right below the catalog mode checkbox (`:205`), a checkbox bound to `LegacyAgentsSetting.enabled` with the text `settings.legacyAgents` and the comment `settings.legacyAgents.comment`, enabled only when the catalog checkbox is checked (`enabledIf`). Before editing, read the file's `git diff` and preserve the user's change.
+- In `apply`, if the option changed and catalog mode is active: on a pool thread (never on the EDT), `CcAgentsSeatsForAirEnvironment.syncAgents()` and, if `changed`, `CcAgentsSeatsForAirNotifier.agentsUpdated(null)` (the restart notice that already exists). Store the value read in `reset`, like `savedCatalogMode`.
 - Bundle (`CcAgentsSeatsForAirBundle.properties`):
   - `settings.legacyAgents=Keep the agents of chats made before catalog mode`
   - `settings.legacyAgents.comment=Lets you delete the old chat rows that show no icon in Air’s chat list. Deleting one removes only the row; the conversation stays under the account’s agent with the icon. Turn this off once the list is clean, then restart the IDE.`
@@ -123,24 +123,24 @@ O sintoma "não dá para apagar" é a consequência direta do item 1. Recolocar 
   - `settings.legacyAgents=Manter os agentes das conversas criadas antes do modo catálogo`
   - `settings.legacyAgents.comment=Permite apagar as linhas antigas, sem ícone, da lista de chats do Air. Apagar uma delas remove só a linha; a conversa continua no agente da conta que tem o ícone. Desligue quando a lista estiver limpa e reinicie a IDE.`
 
-### [x] 5. Documentação
+### [x] 5. Documentation
 
-- `README.md`, seção Catalog mode (`:143`) e a equivalente em português (`:359`): trocar "Air may not reopen them…" pela explicação das linhas antigas sem ícone, do agente legado com o mesmo nome, de como apagar essas linhas (apagar só remove a linha), da opção para desligá-lo e da necessidade de reiniciar a IDE.
-- `README.md`, Known limitations (`:170`, `:386`): mencionar que o seletor de agentes mostra um segundo "Claude Code · <conta>", sem ícone, enquanto a opção estiver ligada.
+- `README.md`, Catalog mode section (`:143`) and the equivalent in Portuguese (`:359`): replace "Air may not reopen them…" with an explanation of the old rows without icon, of the legacy agent with the same name, of how to delete these rows (deleting only removes the row), of the option to turn it off, and of the need to restart the IDE.
+- `README.md`, Known limitations (`:170`, `:386`): mention that the agent selector shows a second "Claude Code · <account>", without icon, while the option is on.
 - `CHANGELOG.md`, `[Unreleased]` → `### Fixed`: "Chats made before catalog mode could not be deleted from Air's list and showed twice, once with no icon. …"
-- `docs/adr/014-air-catalog-connector.md:45`: substituir a consequência pela decisão do agente legado (`--legacy`, list vazia, delete sem apagar transcrito, opção desligável).
-- `docs/manual-test.md`: caso novo com os passos de "Steps to Reproduce" e o resultado esperado (Delete habilitado, linha some, transcrito fica, a linha com ícone continua abrindo a conversa).
+- `docs/adr/014-air-catalog-connector.md:45`: replace the consequence with the decision on the legacy agent (`--legacy`, empty list, delete without deleting the transcript, option can be turned off).
+- `docs/manual-test.md`: new case with the steps from "Steps to Reproduce" and the expected result (Delete enabled, row disappears, transcript stays, the row with icon still opens the conversation).
 
-### [x] 6. Verificação (automática; o teste manual A22 fica com o usuário)
+### [x] 6. Verification (automatic; manual test A22 is left to the user)
 
-- Rodar os "Validation Commands".
-- Teste manual na IDE com os dados reais do usuário (a lista da captura de tela), seguindo o caso novo de `docs/manual-test.md`.
+- Run the "Validation Commands".
+- Manual test in the IDE with the user's real data (the list in the screenshot), following the new case in `docs/manual-test.md`.
 
-Nota da implementação (2026-12-16): passos 1-5 feitos como planejado. Na revisão entraram três ajustes: `apply()` não sincroniza a opção legada quando o modo catálogo mudou no mesmo apply, porque o start/stop do catálogo já regrava o `acp.json` com a opção nova (evita duas sincronizações sem ordem); o teste de delete legado ganhou um controle positivo (uma bridge normal lista o mesmo transcrito); e a frase sobre Archive saiu do README. `:shared:test :bridge:test test build` passaram com a IDE local. O caso manual é o A22 de `docs/manual-test.md`.
+Implementation note (2026-12-16): steps 1-5 done as planned. In review three adjustments were made: `apply()` does not sync the legacy option when catalog mode changed in the same apply, because the catalog start/stop already rewrites `acp.json` with the new option (avoids two syncs with no order); the legacy delete test gained a positive control (a normal bridge lists the same transcript); and the sentence about Archive was removed from the README. `:shared:test :bridge:test test build` passed with the local IDE. The manual case is A22 in `docs/manual-test.md`.
 
 ## Validation Commands
 
-macOS (no Windows, `.\gradlew.bat` e o `JAVA_HOME` do AGENTS.md):
+macOS (on Windows, use `.\gradlew.bat` and the `JAVA_HOME` from AGENTS.md):
 
 ```bash
 export JAVA_HOME="<JDK 27>"
@@ -148,35 +148,35 @@ export JAVA_HOME="<JDK 27>"
 ./gradlew build -PplatformLocalPath="/Applications/IntelliJ IDEA.app/Contents"
 ```
 
-Reproduzir antes e depois (só leitura nos dados do Air):
+Reproduce before and after (read only on Air's data):
 
 ```bash
-# Antes da correção: acp.json vazio, acpKeys vazio
+# Before the fix: acp.json empty, acpKeys empty
 cat ~/.jetbrains/acp.json
 python3 -I -c 'import json,os;print(json.load(open(os.path.expanduser("~/.cc-agents-seats-for-air/state.json"))).get("acpKeys"))'
 
-# Linhas por agente no Air (rodar antes e depois de apagar as antigas)
+# Rows per agent in Air (run before and after deleting the old ones)
 python3 -I -c 'import json,glob,collections,os;c=collections.Counter(json.load(open(f)).get("association",{}).get("namespaceId","?") for f in glob.glob(os.path.expanduser("~/Library/Caches/JetBrains/IntelliJIdea2026.3/acp/projects/*/threads/*/summary.json")));[print(n,k,bytes.fromhex(k.split(".")[-1]).decode() if k.startswith("acp.dynamic.") else "") for k,n in c.most_common()]'
 ```
 
-Depois da correção, com `bumpBuild`, build, instalação e reinício:
+After the fix, with `bumpBuild`, build, install and restart:
 
-1. `~/.jetbrains/acp.json` tem "Claude Code · Codebit" e "Claude Code · Personal" com `--legacy` no fim dos args, e `state.json` tem essas chaves em `acpKeys`.
-2. Reinicie a IDE mais uma vez se o Air tiver lido o `acp.json` antes do plugin gravá-lo (o aviso de reinício aparece).
-3. Numa linha sem ícone, **Delete…** está habilitado. Apagar remove a linha. O log `~/.cc-agents-seats-for-air/logs/bridge-<perfil>.log` mostra `session/delete legacy … transcript kept`, e o `.jsonl` continua em `profiles/<perfil>/claude/projects/<cwd>/`.
-4. O contador por agente mostra zero linhas em `acp.claude-code-*` depois de apagar todas, e a linha com ícone da mesma conversa ainda abre e responde.
-5. Desligue a opção e reinicie: as chaves saem do `acp.json` e o seletor de agentes mostra só os agentes do catálogo.
+1. `~/.jetbrains/acp.json` has "Claude Code · Codebit" and "Claude Code · Personal" with `--legacy` at the end of the args, and `state.json` has these keys in `acpKeys`.
+2. Restart the IDE once more if Air read `acp.json` before the plugin wrote it (the restart notice appears).
+3. On a row without icon, **Delete…** is enabled. Deleting removes the row. The log `~/.cc-agents-seats-for-air/logs/bridge-<perfil>.log` shows `session/delete legacy … transcript kept`, and the `.jsonl` stays in `profiles/<perfil>/claude/projects/<cwd>/`.
+4. The per-agent counter shows zero rows in `acp.claude-code-*` after deleting all of them, and the row with icon of the same conversation still opens and replies.
+5. Turn the option off and restart: the keys leave `acp.json` and the agent selector shows only the catalog agents.
 
 ## Notes
 
-- **Decisão pendente do usuário.** A pergunta sobre quanto tempo os agentes legados ficam expirou sem resposta. A spec segue a opção recomendada: uma caixa nas configurações, ligada por padrão. As alternativas eram "sempre no modo catálogo, sem opção" e "só até o próximo reinício". Trocar é simples, porque basta mudar o padrão e retirar a caixa.
-- **Contornos fora de alcance.** Apagar as linhas diretamente nos arquivos do Air (`acp/projects/*/threads`, `air/session-identities`) resolveria sem agente extra, mas são dados internos do Air, e o AGENTS.md proíbe depender deles. Enquanto a correção não sai, **Archive** já tira as linhas da vista.
-- **A validar no primeiro teste manual** (passo 3 da validação):
-  - se o Air aceita um agente do `acp.json` e um do catálogo com o mesmo nome de exibição. Se houver conflito, a saída é usar uma chave cujo slug continue igual, por exemplo `Claude Code - Personal` (hífen no lugar de " · "), porque o slug observado (`claude-code-personal`) colapsa a pontuação. Confirmar o slug antes;
-  - se um `session/list` vazio faz o Air descartar sozinho as linhas antigas. Se fizer, ótimo: a limpeza fica automática e nada mais muda.
-- **Limitações conhecidas da correção.**
-  - Conta renomeada depois da atualização: a chave legada segue o nome novo, e as linhas do nome antigo continuam órfãs. As chaves antigas já se perderam no `state.json` (`acpKeys: []`), então não há como recuperá-las sem ler os dados do Air.
-  - Conta removida (como "Codebit Extra", presente no `acp.json.bak` e sem perfil hoje): não ganha agente legado, e as linhas dela só saem com Archive.
-- **Linhas da integração nativa do Air** (namespace `claude`, 218 registros) são outro problema, já documentado em `README.md:170`, e ficam fora deste bug.
-- Nenhuma dependência nova.
-- Segue a regra global: as edições ficam com agentes Haiku, com briefing por arquivo. Os passos 1-2 (bridge) e 3-4 (plugin) podem rodar em paralelo. O passo 5 depende do texto final dos bundles.
+- **Pending decision from the user.** The question about how long the legacy agents stay timed out without an answer. The spec follows the recommended option: a checkbox in settings, on by default. The alternatives were "always in catalog mode, no option" and "only until the next restart". Changing it is simple, because you only need to change the default and remove the checkbox.
+- **Workarounds out of reach.** Deleting the rows directly in Air's files (`acp/projects/*/threads`, `air/session-identities`) would solve it without an extra agent, but they are Air's internal data, and AGENTS.md forbids depending on them. While the fix is not out, **Archive** already removes the rows from view.
+- **To validate in the first manual test** (step 3 of the validation):
+  - whether Air accepts an agent from `acp.json` and one from the catalog with the same display name. If there is a conflict, the way out is to use a key whose slug stays the same, for example `Claude Code - Personal` (hyphen in place of " · "), because the observed slug (`claude-code-personal`) collapses the punctuation. Confirm the slug first;
+  - whether an empty `session/list` makes Air discard the old rows by itself. If it does, great: the cleanup becomes automatic and nothing else changes.
+- **Known limitations of the fix.**
+  - Account renamed after the update: the legacy key follows the new name, and the rows with the old name stay orphaned. The old keys were already lost in `state.json` (`acpKeys: []`), so there is no way to recover them without reading Air's data.
+  - Account removed (like "Codebit Extra", present in `acp.json.bak` and without a profile today): does not get a legacy agent, and its rows only leave with Archive.
+- **Rows from Air's native integration** (namespace `claude`, 218 records) are another problem, already documented in `README.md:170`, and are outside this bug.
+- No new dependencies.
+- Follows the global rule: the edits go to Haiku agents, with a briefing per file. Steps 1-2 (bridge) and 3-4 (plugin) can run in parallel. Step 5 depends on the final text of the bundles.

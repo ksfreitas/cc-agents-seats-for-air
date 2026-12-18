@@ -1,123 +1,123 @@
-# Feature: Valores do settings pré-selecionados na barra e sugestão de próximo prompt no Air
+# Feature: Settings values pre-selected in the bar and next prompt suggestion in Air
 
 ## Status (2026-12-16)
 
-- [x] **Item 3** (passos 2, 3, 4 e a parte do item 3 do passo 14): implementado. `ClaudeSettingsDefaults` e o modelo extra em `ModeOptions` e `ClaudeCommand` (`isCustomModelId`). A pré-seleção fica em `SessionManager.settingsDefaults`, que nunca lança: um `configDir` inválido devolve os padrões. Documentado no README, no CHANGELOG, em `docs/api.md` e em `docs/manual-test.md` (A23). Testes do bridge e do shared passando.
-  - Mudança durante a execução: o teste do perfil com caminho inválido falhou, porque o `Path.of` lançava `InvalidPathException`. A leitura foi isolada num try/catch.
-  - O resolvedor recebe `env: (String) -> String?` em vez de um `Map`, e o `BridgeEnvironment.variable` foi criado para isso.
-- [x] **Item 4** (passos 1, 5 a 13): implementado em 2026-12-16 e lançado na 0.1.30, com mudanças em relação a este plano.
-  - **Fase 0 superada.** Nas 5 primeiras tentativas não veio sugestão. Numa conversa de 3 turnos com o `claude` 2.1.347, com `--prompt-suggestions`, `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` e a entrada aberta, veio `{"type":"prompt_suggestion","suggestion":"…","uuid","session_id","written_at"}` logo depois do `result` dos turnos 2 e 3, e nenhuma no turno 1.
-  - **Sem espera e sem linha impressa** (decisão do dono). A espera de até 5 s e o `💡 Sugestão:` dos passos 8 e 14 seguravam a fila do Air. Em vez disso, a resposta fecha no `result`, e o bridge aceita a sugestão em segundo plano por até 5 s (`Session.SUGGESTION_WINDOW_MILLIS`). Ele descarta a sugestão se outro turno começou ou se a opção foi desligada, e apaga `run/suggestions/<sessionId>.json` quando começa um turno novo.
-  - **Versão mínima.** A flag e a variável só são passadas com o `claude` 2.1.287 ou mais novo.
-  - **Plugin.** O `PromptSuggestionWatcher` lê a pasta a cada 300 ms (sem `WatchService`, que no macOS só verifica a cada alguns segundos). O `PromptSuggestionInbox` pega o arquivo por renomeação atômica, aceita só `createdAt` a até 10 s do momento atual e `sessionId` em formato UUID.
-  - **Preenchimento.** O `AirPromptInput` acha a aba por `getAgentSessionId` (Air 263.8311.230) ou por `getThreadIdentity` (263.8311.190), chama `applyPromptText` e seleciona o texto todo. Ele nunca escreve sem achar o campo e nunca substitui texto já digitado.
-  - **Code review:** `specs/codereview/codereview-prompt-suggestions.md`, com 19 tarefas, todas resolvidas.
-  - **Falta:** o teste manual A24 num Air real.
+- [x] **Item 3** (steps 2, 3, 4 and the item 3 part of step 14): implemented. `ClaudeSettingsDefaults` and the extra model in `ModeOptions` and `ClaudeCommand` (`isCustomModelId`). The pre-selection lives in `SessionManager.settingsDefaults`, which never throws: an invalid `configDir` returns the defaults. Documented in the README, the CHANGELOG, `docs/api.md` and `docs/manual-test.md` (A23). Bridge and shared tests passing.
+  - Change during execution: the profile test with an invalid path failed, because `Path.of` threw `InvalidPathException`. The read was isolated in a try/catch.
+  - The resolver receives `env: (String) -> String?` instead of a `Map`, and `BridgeEnvironment.variable` was created for that.
+- [x] **Item 4** (steps 1, 5 to 13): implemented on 2026-12-16 and released in 0.1.30, with changes from this plan.
+  - **Phase 0 overcome.** In the first 5 attempts no suggestion came. In a 3-turn conversation with `claude` 2.1.347, with `--prompt-suggestions`, `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1` and the input open, `{"type":"prompt_suggestion","suggestion":"…","uuid","session_id","written_at"}` came right after the `result` of turns 2 and 3, and none in turn 1.
+  - **No wait and no printed line** (owner's decision). The wait of up to 5 s and the `💡 Sugestão:` of steps 8 and 14 held up Air's queue. Instead, the response closes at the `result`, and the bridge accepts the suggestion in the background for up to 5 s (`Session.SUGGESTION_WINDOW_MILLIS`). It discards the suggestion if another turn has started or if the option was turned off, and deletes `run/suggestions/<sessionId>.json` when a new turn starts.
+  - **Minimum version.** The flag and the variable are only passed with `claude` 2.1.287 or newer.
+  - **Plugin.** `PromptSuggestionWatcher` reads the folder every 300 ms (without `WatchService`, which on macOS only checks every few seconds). `PromptSuggestionInbox` takes the file by atomic rename, accepts only a `createdAt` within 10 s of the current time and a `sessionId` in UUID format.
+  - **Filling.** `AirPromptInput` finds the tab by `getAgentSessionId` (Air 263.8311.230) or by `getThreadIdentity` (263.8311.190), calls `applyPromptText` and selects all the text. It never writes without finding the field and never replaces text that is already typed.
+  - **Code review:** `specs/codereview/codereview-prompt-suggestions.md`, with 19 tasks, all resolved.
+  - **Missing:** the manual test A24 in a real Air.
 
 ## Feature Description
 
-Duas melhorias no chat do Air:
+Two improvements to the Air chat:
 
-1. **Valores do settings já selecionados (item 3).** Hoje a barra do chat abre com **Account default** (modelo), **Default** (esforço) e **Ask before actions** (modo), e o bridge não sabe o que o `claude` vai usar. Com a mudança, ao abrir ou carregar um chat o bridge lê os arquivos de settings do Claude Code e as variáveis de ambiente, e deixa selecionado na barra o modelo, o esforço e o modo efetivos. O valor "Default" continua na lista para quem quiser deixar o `claude` decidir.
-2. **Sugestão de próximo prompt (item 4).** Uma opção nova nas configurações do plugin, **desligada por padrão**. Quando ligada, o bridge roda o `claude` com `--prompt-suggestions`, lê a mensagem `prompt_suggestion`, imprime a sugestão no fim da resposta com um separador, e o plugin preenche a caixa de entrada daquele chat no Air **por reflection** e seleciona todo o texto. Assim, digitar substitui a sugestão, e Enter a envia.
+1. **Settings values already selected (item 3).** Today the chat bar opens with **Account default** (model), **Default** (effort) and **Ask before actions** (mode), and the bridge does not know what `claude` is going to use. With the change, when opening or loading a chat the bridge reads the Claude Code settings files and the environment variables, and leaves the effective model, effort and mode selected in the bar. The value "Default" stays in the list for anyone who wants to let `claude` decide.
+2. **Next prompt suggestion (item 4).** A new option in the plugin settings, **off by default**. When on, the bridge runs `claude` with `--prompt-suggestions`, reads the `prompt_suggestion` message, prints the suggestion at the end of the response with a separator, and the plugin fills that chat's input box in Air **by reflection** and selects all the text. So typing replaces the suggestion, and Enter sends it.
 
 ## User Story
 
-Como usuário do Air com o Claude Code, quero ver na barra o modelo, o esforço e o modo que o meu settings realmente define, e quero que a sugestão de próximo prompt do Claude Code apareça na caixa de entrada como no terminal, para não ter que adivinhar os padrões nem redigitar a próxima pergunta.
+As an Air user with Claude Code, I want to see in the bar the model, the effort and the mode that my settings actually define, and I want the Claude Code next prompt suggestion to appear in the input box as it does in the terminal, so I do not have to guess the defaults or retype the next question.
 
 ## Problem Statement
 
-- **Item 3.** A barra mostra rótulos genéricos ("Account default", "Default") que escondem o valor real. Além disso, o bridge sempre passa `--permission-mode default` (`bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/ClaudeCommand.kt:90`), o que **anula** o `permissions.defaultMode` do settings do usuário.
-- **Item 4.** O terminal mostra uma sugestão do próximo prompt depois de cada resposta, e o Air não. O `claude` 2.1.347 tem `--prompt-suggestions`: no modo print com stream-json, ele emite uma mensagem `prompt_suggestion` depois de cada turno. Hoje o bridge não passa a flag, e o `StreamJsonMapper` descartaria a mensagem (`logIgnored`). O ACP não tem como preencher a caixa de entrada do cliente, e o AGENTS.md proíbe reflection nos módulos internos do Air.
+- **Item 3.** The bar shows generic labels ("Account default", "Default") that hide the real value. Besides that, the bridge always passes `--permission-mode default` (`bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/ClaudeCommand.kt:90`), which **overrides** the user's `permissions.defaultMode` setting.
+- **Item 4.** The terminal shows a next prompt suggestion after each response, and Air does not. `claude` 2.1.347 has `--prompt-suggestions`: in print mode with stream-json, it emits a `prompt_suggestion` message after each turn. Today the bridge does not pass the flag, and `StreamJsonMapper` would discard the message (`logIgnored`). ACP has no way to fill the client's input box, and AGENTS.md forbids reflection in Air's internal modules.
 
 ## Solution Statement
 
-**Item 3, no bridge.** Um leitor novo, `ClaudeSettingsDefaults`, resolve `model`, `effortLevel` e `permissions.defaultMode` na mesma ordem de prioridade do Claude Code:
+**Item 3, in the bridge.** A new reader, `ClaudeSettingsDefaults`, resolves `model`, `effortLevel` and `permissions.defaultMode` in the same priority order as Claude Code:
 
-1. as variáveis de ambiente `ANTHROPIC_MODEL` e `CLAUDE_CODE_EFFORT_LEVEL`, só para modelo e esforço;
-2. `~/.claude/settings.json`, mas só quando o bridge o passa com `--settings`, ou seja, quando `configDir != null` e o arquivo existe (mesma regra de `ClaudeCommand.userSettingsArgs`); passado pela linha de comando, ele vale mais que os arquivos de projeto;
+1. the environment variables `ANTHROPIC_MODEL` and `CLAUDE_CODE_EFFORT_LEVEL`, only for model and effort;
+2. `~/.claude/settings.json`, but only when the bridge passes it with `--settings`, that is, when `configDir != null` and the file exists (same rule as `ClaudeCommand.userSettingsArgs`); passed on the command line, it wins over the project files;
 3. `<cwd>/.claude/settings.local.json`;
 4. `<cwd>/.claude/settings.json`;
 5. `<configDir da conta>/settings.json`.
 
-O primeiro valor válido de cada chave vence.
+The first valid value of each key wins.
 
-`SessionManager.createSession` aplica o resultado aos campos `mode`, `model` e `effort` da `Session`, em `session/new` e em `session/load`, porque hoje o load já volta aos padrões. Com o valor selecionado, o bridge passa a enviar `--model` e `--effort` de forma explícita. O resultado é o mesmo, mas o valor fica fixo no chat. Um modelo que não está na lista fixa (por exemplo `claude-opus-5-5` ou `opus[1m]`) entra como **valor extra** da opção, com o próprio id como rótulo.
+`SessionManager.createSession` applies the result to the `mode`, `model` and `effort` fields of `Session`, in `session/new` and in `session/load`, because today the load already falls back to the defaults. With the value selected, the bridge starts sending `--model` and `--effort` explicitly. The result is the same, but the value stays fixed in the chat. A model that is not in the fixed list (for example `claude-opus-5-5` or `opus[1m]`) is added as an **extra value** of the option, with the id itself as its label.
 
-**Item 4, em quatro partes:**
+**Item 4, in four parts:**
 
-1. **Opção.** O campo `promptSuggestions` (booleano, padrão `false`) vai para o `profiles.json`, no mesmo molde do `useIdeMcp`: getter e setter no `ProfileStore`, e uma caixa de seleção na tela de configurações. O bridge já relê o `profiles.json` a cada `newSession`/`loadSession` (`SessionManager.kt:47`), então não é preciso regravar o `acp.json`. A mudança vale para os próximos processos `claude`.
+1. **Option.** The `promptSuggestions` field (boolean, default `false`) goes into `profiles.json`, on the same model as `useIdeMcp`: getter and setter in `ProfileStore`, and a checkbox in the settings screen. The bridge already rereads `profiles.json` on each `newSession`/`loadSession` (`SessionManager.kt:47`), so there is no need to rewrite `acp.json`. The change applies to the next `claude` processes.
 2. **Bridge.**
-   - Com a opção ligada, `ClaudeCommand.build` acrescenta `--prompt-suggestions`.
-   - O `StreamJsonMapper` mapeia `prompt_suggestion` para `MapperOutput.PromptSuggestion(text)`.
-   - A `Session`:
-     1. imprime `\n\n---\n💡 <rótulo do bundle> <texto>` como `agent_message_chunk` enquanto o turno ainda está aberto;
-     2. grava `~/.cc-agents-seats-for-air/run/suggestions/<sessionId>.json` (`{"sessionId","text","createdAt"}`) de forma atômica.
-   - Como a sugestão pode chegar **depois** do `result`, com a opção ligada a `Session` espera no máximo `SUGGESTION_WAIT_MILLIS` (5 s) após o `result` antes de fechar o `session/prompt`. Se a sugestão chegar depois desse prazo, ela não é impressa, mas o arquivo ainda é gravado.
-3. **Plugin, observador.** O `PromptSuggestionWatcher` (serviço de aplicação, `Disposable`) observa a pasta com `java.nio.file.WatchService` numa thread daemon, fora da EDT. Ele roda só enquanto a opção estiver ligada. Para cada arquivo: lê, apaga, descarta se tiver mais de 60 s e chama `AirPromptInput.fill(sessionId, text)` na EDT.
-4. **Plugin, reflection (`AirPromptInput`).** Usa só métodos **públicos**, sem `setAccessible`:
-   - Percorre `FileEditorManager.getInstance(project).openFiles` de cada projeto aberto e acha o arquivo cuja classe é `com.intellij.air.thread.view.AgentThreadViewVirtualFile` e cujo `getAgentSessionId().getValue()` é igual ao `sessionId` (fato: o Air cria esse id com `new AgentSessionId(clientSession.getSessionId())`, ou seja, é o id ACP).
-   - Pega os componentes dos editores dessa aba e procura na árvore Swing uma instância de `com.intellij.air.frontend.session.view.gui.screen.ThreadGuiThreadScreen` (classe pública, `JPanel`).
-   - Pelo class loader dessa instância, monta `com.intellij.air.shared.prompt.AgentPromptSubmittedText(text, AgentPromptTextMode.REPLACE)` (construtor público) e chama `applyPromptText(...)`, que é público e está na interface `AgentThreadViewContent`.
-   - Se faltar alguma classe ou método, ou se a chamada devolver `false`, cai para o `com.intellij.ui.EditorTextField` (API pública da plataforma) encontrado dentro da tela, com `setText`.
-   - Depois, seleciona tudo: `editor.selectionModel.setSelection(0, document.textLength)` e o cursor no fim.
-   - **Não sobrescreve um rascunho:** se a caixa já tiver texto, não faz nada.
+   - With the option on, `ClaudeCommand.build` adds `--prompt-suggestions`.
+   - `StreamJsonMapper` maps `prompt_suggestion` to `MapperOutput.PromptSuggestion(text)`.
+   - `Session`:
+     1. prints `\n\n---\n💡 <rótulo do bundle> <texto>` as `agent_message_chunk` while the turn is still open;
+     2. writes `~/.cc-agents-seats-for-air/run/suggestions/<sessionId>.json` (`{"sessionId","text","createdAt"}`) atomically.
+   - Since the suggestion can arrive **after** the `result`, with the option on `Session` waits at most `SUGGESTION_WAIT_MILLIS` (5 s) after the `result` before closing the `session/prompt`. If the suggestion arrives after that deadline, it is not printed, but the file is still written.
+3. **Plugin, watcher.** `PromptSuggestionWatcher` (application service, `Disposable`) watches the folder with `java.nio.file.WatchService` on a daemon thread, off the EDT. It only runs while the option is on. For each file: reads it, deletes it, discards it if it is more than 60 s old, and calls `AirPromptInput.fill(sessionId, text)` on the EDT.
+4. **Plugin, reflection (`AirPromptInput`).** Uses only **public** methods, without `setAccessible`:
+   - Walks `FileEditorManager.getInstance(project).openFiles` of each open project and finds the file whose class is `com.intellij.air.thread.view.AgentThreadViewVirtualFile` and whose `getAgentSessionId().getValue()` equals the `sessionId` (fact: Air creates this id with `new AgentSessionId(clientSession.getSessionId())`, that is, it is the ACP id).
+   - Gets the components of that tab's editors and looks in the Swing tree for an instance of `com.intellij.air.frontend.session.view.gui.screen.ThreadGuiThreadScreen` (public class, `JPanel`).
+   - Using the class loader of that instance, builds `com.intellij.air.shared.prompt.AgentPromptSubmittedText(text, AgentPromptTextMode.REPLACE)` (public constructor) and calls `applyPromptText(...)`, which is public and is in the interface `AgentThreadViewContent`.
+   - If any class or method is missing, or if the call returns `false`, it falls back to the `com.intellij.ui.EditorTextField` (public platform API) found inside the screen, using `setText`.
+   - Then, selects everything: `editor.selectionModel.setSelection(0, document.textLength)` and puts the cursor at the end.
+   - **Does not overwrite a draft:** if the box already has text, it does nothing.
 
-A reflection fica isolada num único arquivo, liberado de forma explícita no `ArchitectureRulesTest` e no AGENTS.md, e registrada no ADR-017 com o risco aceito pelo dono em 2026-12-16. Se o Air mudar, o recurso para de preencher: o plugin registra um aviso uma única vez, a sugestão continua impressa na resposta e nada quebra.
+The reflection is isolated in a single file, explicitly allowed in the `ArchitectureRulesTest` and in AGENTS.md, and recorded in ADR-017 with the risk accepted by the owner on 2026-12-16. If Air changes, the feature stops filling the input: the plugin logs a warning only once, the suggestion stays printed in the response and nothing breaks.
 
 ## Relevant Files
 
 **Bridge**
 - `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/ModeOptions.kt`:
-  - listas fixas `MODE_IDS` (:39), `MODEL_IDS` (:72) e `EFFORT_IDS` (:75);
-  - `isValid` (:110-121) e `configOptions(settings, accounts, messages)` (:142);
-  - `namedValue` (:278), que hoje exige uma chave de bundle por valor;
-  - o modelo extra precisa de uma variante sem chave de bundle.
+  - fixed lists `MODE_IDS` (:39), `MODEL_IDS` (:72) and `EFFORT_IDS` (:75);
+  - `isValid` (:110-121) and `configOptions(settings, accounts, messages)` (:142);
+  - `namedValue` (:278), which today requires one bundle key per value;
+  - the extra model needs a variant without a bundle key.
 - `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/ClaudeCommand.kt`:
-  - cópias `MODES`, `MODELS` e `EFFORTS` (:25-29) e os `require` (:73-82);
-  - argumentos fixos (:83-91) e `userSettingsArgs` (:119-122);
-  - o modelo extra precisa passar no `require`, e `--prompt-suggestions` entra aqui.
+  - copies `MODES`, `MODELS` and `EFFORTS` (:25-29) and the `require` checks (:73-82);
+  - fixed arguments (:83-91) and `userSettingsArgs` (:119-122);
+  - the extra model needs to pass the `require`, and `--prompt-suggestions` goes in here.
 - `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/Session.kt`:
-  - construtor (:142-158), campos de opção (:173-180) e `currentSettings()`;
-  - `onLine` (:825-859), que fecha o turno no `TurnEnd`, e `runTurn` (:472-497);
-  - `sendText` (:1108-1119) e o caminho do MCP config em `run/` (:1126).
+  - constructor (:142-158), option fields (:173-180) and `currentSettings()`;
+  - `onLine` (:825-859), which closes the turn at `TurnEnd`, and `runTurn` (:472-497);
+  - `sendText` (:1108-1119) and the MCP config path in `run/` (:1126).
 - `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SessionManager.kt`:
-  - `newSession` (:93-106), `loadSession` (:151-169) e `createSession` (:274-302);
-  - `setOption` (:448-475) e `configOptions` (:504-514).
+  - `newSession` (:93-106), `loadSession` (:151-169) and `createSession` (:274-302);
+  - `setOption` (:448-475) and `configOptions` (:504-514).
 - `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/ClaudeDirs.kt`: `claudeDirOf(profile, paths)`.
 - `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/StreamJsonMapper.kt`:
   - `MapperOutput` (:16-48);
-  - `mapLocked` (:199-225), com o ramo novo para `prompt_suggestion`;
+  - `mapLocked` (:199-225), with the new branch for `prompt_suggestion`;
   - `mapSystem` (:249-268).
-- `bridge/src/main/resources/i18n/bridge.properties` e `bridge_pt_BR.properties`: o rótulo da sugestão.
+- `bridge/src/main/resources/i18n/bridge.properties` and `bridge_pt_BR.properties`: the suggestion label.
 
 **Shared**
-- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/ProfileStore.kt`: o padrão do `useIdeMcp` (:118-119, :197, :217) e `ProfilesConfig`.
+- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/ProfileStore.kt`: the pattern of `useIdeMcp` (:118-119, :197, :217) and `ProfilesConfig`.
 - `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/Profile.kt`: `ProfilesConfig` (:50-56).
-- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/CcAgentsSeatsForAirPaths.kt`: `runDir` (:25), onde entra o `suggestionsDir`.
+- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/CcAgentsSeatsForAirPaths.kt`: `runDir` (:25), where `suggestionsDir` goes.
 - `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/JsonFiles.kt`:
-  - `readObject(path, quarantine = false)`, para nunca renomear um settings do usuário;
-  - `writeObject`, que grava de forma atômica.
+  - `readObject(path, quarantine = false)`, to never rename a user's settings file;
+  - `writeObject`, which writes atomically.
 
 **Plugin**
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/settings/CcAgentsSeatsForAirConfigurable.kt`: a caixa `useIdeMcp` (:198-200, :113, :598-600, :252-256), como molde da nova.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileService.kt` (:63-66) e `ProfileOperations.kt` (:99-102): `setUseIdeMcp`, como molde.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/CcAgentsSeatsForAirStartup.kt`: liga o observador, e `catalog/CatalogAppListener.kt` o desliga em `appWillBeClosed`.
-- `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` e `_pt_BR.properties`: `settings.promptSuggestions` e `settings.promptSuggestions.comment`.
-- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/ArchitectureRulesTest.kt`: proíbe `com.intellij.air.` (:89-97) e já tem uma exceção por arquivo (:100, `AirRegistryKey.kt`) que serve de molde.
-- `AGENTS.md`: o parágrafo sobre os internos do Air ganha a exceção.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/settings/CcAgentsSeatsForAirConfigurable.kt`: the `useIdeMcp` checkbox (:198-200, :113, :598-600, :252-256), as the model for the new one.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileService.kt` (:63-66) and `ProfileOperations.kt` (:99-102): `setUseIdeMcp`, as the model.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/CcAgentsSeatsForAirStartup.kt`: turns the watcher on, and `catalog/CatalogAppListener.kt` turns it off in `appWillBeClosed`.
+- `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` and `_pt_BR.properties`: `settings.promptSuggestions` and `settings.promptSuggestions.comment`.
+- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/ArchitectureRulesTest.kt`: forbids `com.intellij.air.` (:89-97) and already has a per-file exception (:100, `AirRegistryKey.kt`) that serves as the model.
+- `AGENTS.md`: the paragraph about Air's internals gets the exception.
 
-**Documentação:** `README.md` (lista dos seletores, em inglês :83-92 e em português :300-305, mais uma seção nova), `CHANGELOG.md` (`[Unreleased]`), `docs/api.md` (opções e tipos stream-json), `docs/architecture.md` (canal de sugestões), `docs/manual-test.md` e `docs/adr/` (o próximo número livre é o 017).
+**Documentation:** `README.md` (list of the selectors, in English :83-92 and in Portuguese :300-305, plus one new section), `CHANGELOG.md` (`[Unreleased]`), `docs/api.md` (stream-json options and types), `docs/architecture.md` (suggestions channel), `docs/manual-test.md` and `docs/adr/` (the next free number is 017).
 
 ### New Files
 
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/ClaudeSettingsDefaults.kt`: resolve modelo, esforço e modo a partir dos settings e do ambiente.
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SuggestionOutbox.kt`: grava `run/suggestions/<sessionId>.json`.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/ClaudeSettingsDefaults.kt`: resolves model, effort and mode from the settings and the environment.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SuggestionOutbox.kt`: writes `run/suggestions/<sessionId>.json`.
 - `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/ClaudeSettingsDefaultsTest.kt` (JUnit 5).
-- `bridge/src/test/resources/streamjson/prompt-suggestion-turn.jsonl`: fixture capturada na Fase 0.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/air/AirPromptInput.kt`: o **único** arquivo com nomes de classe `com.intellij.air.` e com reflection.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/air/PromptSuggestionWatcher.kt`: serviço de aplicação com o `WatchService`.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/air/PromptSuggestionFile.kt`: leitura e validação do arquivo, em função pura e testável.
+- `bridge/src/test/resources/streamjson/prompt-suggestion-turn.jsonl`: fixture captured in Phase 0.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/air/AirPromptInput.kt`: the **only** file with `com.intellij.air.` class names and with reflection.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/air/PromptSuggestionWatcher.kt`: application service with the `WatchService`.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/air/PromptSuggestionFile.kt`: reading and validation of the file, as a pure and testable function.
 - `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/air/PromptSuggestionFileTest.kt` (JUnit 4).
 - `docs/adr/017-prompt-suggestions-and-air-input-reflection.md`.
 
@@ -125,187 +125,187 @@ A reflection fica isolada num único arquivo, liberado de forma explícita no `A
 
 ### Phase 1: Foundation
 
-- **Fase 0 (verificação que bloqueia o item 4).** Fazer o `claude` emitir um `prompt_suggestion` no modo `-p` com stream-json, capturar a fixture e anotar o formato e a ordem em relação ao `result`.
-  - Se não sair nenhuma sugestão, o item 4 para aqui e volta ao dono; o item 3 segue sozinho.
-  - Já foram tentados em 2026-12-16, sem nenhuma sugestão:
-    - só a flag;
-    - a flag com `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`;
-    - `initialize` com `promptSuggestions: true`;
-    - a pasta da conta Personal, com `--settings`.
-  - O `~/.claude.json` tem `promptSuggestionUnusedStreak: 21`, o que sugere que o `claude` deixa de sugerir depois de muitas sugestões ignoradas.
-- Leitor `ClaudeSettingsDefaults` e seus testes.
-- `promptSuggestions` no `profiles.json` (shared) e `suggestionsDir` nos caminhos.
+- **Phase 0 (verification that blocks item 4).** Make `claude` emit a `prompt_suggestion` in `-p` mode with stream-json, capture the fixture and note the format and the order relative to `result`.
+  - If no suggestion comes out, item 4 stops here and goes back to the owner; item 3 continues on its own.
+  - Already tried on 2026-12-16, with no suggestion:
+    - only the flag;
+    - the flag with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=1`;
+    - `initialize` with `promptSuggestions: true`;
+    - the config directory of the Personal account, with `--settings`.
+  - `~/.claude.json` has `promptSuggestionUnusedStreak: 21`, which suggests that `claude` stops suggesting after many ignored suggestions.
+- Reader `ClaudeSettingsDefaults` and its tests.
+- `promptSuggestions` in `profiles.json` (shared) and `suggestionsDir` in the paths.
 
 ### Phase 2: Core Implementation
 
 - **Item 3:**
-  - valores pré-selecionados em `createSession`;
-  - modelo extra em `ModeOptions` e `ClaudeCommand`;
-  - testes no `SessionManagerTest` e no `ClaudeCommandTest`.
-- **Item 4 no bridge:**
+  - values pre-selected in `createSession`;
+  - extra model in `ModeOptions` and `ClaudeCommand`;
+  - tests in `SessionManagerTest` and `ClaudeCommandTest`.
+- **Item 4 in the bridge:**
   - flag `--prompt-suggestions`;
   - `MapperOutput.PromptSuggestion`;
-  - espera após o `result`;
-  - impressão com separador;
+  - wait after the `result`;
+  - printing with a separator;
   - `SuggestionOutbox`.
 
 ### Phase 3: Integration
 
 - **Plugin:**
-  - caixa de seleção;
+  - checkbox;
   - `PromptSuggestionWatcher`;
-  - `AirPromptInput` com seleção total;
-  - exceção no `ArchitectureRulesTest` e no AGENTS.md.
-- **Documentação:** ADR-017, README nas duas línguas, CHANGELOG, `docs/api.md`, `docs/architecture.md` e `docs/manual-test.md`.
+  - `AirPromptInput` with full selection;
+  - exception in `ArchitectureRulesTest` and in AGENTS.md.
+- **Documentation:** ADR-017, README in both languages, CHANGELOG, `docs/api.md`, `docs/architecture.md` and `docs/manual-test.md`.
 
 ## Step by Step Tasks
 
-### 1. Fase 0: capturar a sugestão (bloqueia os passos 7 a 13)
+### 1. Phase 0: capture the suggestion (blocks steps 7 to 13)
 
-- Numa pasta vazia em `/tmp`, rodar o `claude` com `-p --input-format stream-json --output-format stream-json --verbose --no-session-persistence --prompt-suggestions --model haiku`, com a entrada aberta por cerca de 40 s após o primeiro turno, em conversas de 2 ou 3 turnos com perguntas abertas.
-- Testar também com `CLAUDE_CONFIG_DIR` de uma pasta nova e vazia, que só funciona se essa pasta já tiver login. Se não tiver, pedir ao dono uma conta de teste. Isso descobre se o contador `promptSuggestionUnusedStreak` bloqueia a sugestão.
-- **Nunca** zerar ou editar o `~/.claude.json` do usuário sem autorização.
-- Resultado esperado:
-  - a fixture `prompt-suggestion-turn.jsonl`, sem dados pessoais e com o `cwd` trocado por `CWD`;
-  - o nome do campo do texto;
-  - a posição relativa ao `result`;
-  - o tempo entre o `result` e a sugestão.
-- Se não houver nenhuma sugestão em 3 tentativas, parar e reportar.
+- In an empty folder in `/tmp`, run `claude` with `-p --input-format stream-json --output-format stream-json --verbose --no-session-persistence --prompt-suggestions --model haiku`, with the input open for about 40 s after the first turn, in conversations of 2 or 3 turns with open questions.
+- Also test with `CLAUDE_CONFIG_DIR` set to a new, empty folder, which only works if that folder already has a login. If it does not, ask the owner for a test account. This finds out whether the counter `promptSuggestionUnusedStreak` blocks the suggestion.
+- **Never** reset or edit the user's `~/.claude.json` without authorization.
+- Expected result:
+  - the fixture `prompt-suggestion-turn.jsonl`, without personal data and with the `cwd` replaced by `CWD`;
+  - the name of the text field;
+  - the position relative to the `result`;
+  - the time between the `result` and the suggestion.
+- If there is no suggestion in 3 attempts, stop and report.
 
 ### 2. `ClaudeSettingsDefaults` (bridge)
 
-- `data class SettingsDefaults(val model: String?, val effort: String?, val mode: String?)` e `fun resolve(cwd: Path, configDir: Path?, userHome: Path, env: Map<String, String>): SettingsDefaults`.
-- Ordem de prioridade: a da Solution Statement. O `~/.claude/settings.json` só conta quando `configDir != null` e o arquivo existe.
-- Leitura com `JsonFiles.readObject(path, quarantine = false) { JsonObject(emptyMap()) }`. Erros de IO ou de JSON são ignorados.
-- Validação:
-  - **modelo:** se o valor em minúsculas está em `MODEL_IDS` sem o `default`, vira esse id; senão, se casa com `^[A-Za-z0-9._:\[\]-]{1,80}$`, é aceito como extra; senão, é ignorado;
-  - **esforço:** precisa estar em `EFFORT_IDS` sem o `default`;
-  - **modo:** precisa estar em `MODE_IDS`; `manual` vira `default`.
-- Testes em `ClaudeSettingsDefaultsTest`:
-  - prioridade entre todas as fontes;
-  - o `~/.claude` ignorado quando `configDir` é nulo;
-  - JSON corrompido ignorado e **não** renomeado;
-  - valores desconhecidos;
-  - `manual` vira `default`;
-  - id de modelo completo;
-  - variáveis de ambiente.
+- `data class SettingsDefaults(val model: String?, val effort: String?, val mode: String?)` and `fun resolve(cwd: Path, configDir: Path?, userHome: Path, env: Map<String, String>): SettingsDefaults`.
+- Priority order: the one in the Solution Statement. `~/.claude/settings.json` only counts when `configDir != null` and the file exists.
+- Reading with `JsonFiles.readObject(path, quarantine = false) { JsonObject(emptyMap()) }`. IO or JSON errors are ignored.
+- Validation:
+  - **model:** if the lowercase value is in `MODEL_IDS` without `default`, it becomes that id; otherwise, if it matches `^[A-Za-z0-9._:\[\]-]{1,80}$`, it is accepted as extra; otherwise, it is ignored;
+  - **effort:** must be in `EFFORT_IDS` without `default`;
+  - **mode:** must be in `MODE_IDS`; `manual` becomes `default`.
+- Tests in `ClaudeSettingsDefaultsTest`:
+  - priority across all sources;
+  - `~/.claude` ignored when `configDir` is null;
+  - corrupted JSON ignored and **not** renamed;
+  - unknown values;
+  - `manual` becomes `default`;
+  - full model id;
+  - environment variables.
 
-### 3. Modelo extra em `ModeOptions` e `ClaudeCommand`
+### 3. Extra model in `ModeOptions` and `ClaudeCommand`
 
-- `configOptions` recebe `extraModel: String?` (por meio de `SessionSettings`). Quando ele não é nulo e não está em `MODEL_IDS`, entra um valor `{value = id, name = id}` logo após o `default`.
-- `isValid(MODEL_CONFIG_ID, v)` aceita `v == extraModel` da sessão. O `SessionManager.setOption` passa o extra atual.
-- `ClaudeCommand.build`: o `require` do modelo aceita os `MODELS` ou o padrão seguro do passo 2. O `fallbackModel` continua com as regras atuais.
-- Testes no `ClaudeCommandTest`: `--model claude-opus-5-5` é aceito; `--model "a b"` é rejeitado.
+- `configOptions` receives `extraModel: String?` (through `SessionSettings`). When it is not null and is not in `MODEL_IDS`, a value `{value = id, name = id}` is added right after `default`.
+- `isValid(MODEL_CONFIG_ID, v)` accepts `v == extraModel` of the session. `SessionManager.setOption` passes the current extra.
+- `ClaudeCommand.build`: the model `require` accepts the `MODELS` or the safe pattern from step 2. `fallbackModel` keeps the current rules.
+- Tests in `ClaudeCommandTest`: `--model claude-opus-5-5` is accepted; `--model "a b"` is rejected.
 
-### 4. Pré-seleção em `createSession`
+### 4. Pre-selection in `createSession`
 
-- Em `SessionManager.createSession`, calcular `ClaudeSettingsDefaults.resolve(cwd, profile.configDir?.let(Path::of), paths.userHome, System.getenv())` e passar à `Session` como valores iniciais (novo parâmetro `initialSettings`, com padrão de "tudo default").
-- Vale para `session/new` e para `session/load` quando a sessão não está aberta. Uma sessão já aberta mantém os seus valores.
-- A troca de conta no meio do chat não recalcula os valores.
-- Testes no `SessionManagerTest`:
-  - com `~/.claude/settings.json` contendo `{"model":"opus","effortLevel":"high","permissions":{"defaultMode":"acceptEdits"}}` (o teste já grava esse arquivo, :154), `session/new` devolve `currentValue` `opus`, `high` e `acceptEdits`, e o `claude` recebe `--model opus --effort high --permission-mode acceptEdits`;
-  - `setOption("model","default")` continua funcionando;
-  - sem settings, tudo fica como hoje.
+- In `SessionManager.createSession`, compute `ClaudeSettingsDefaults.resolve(cwd, profile.configDir?.let(Path::of), paths.userHome, System.getenv())` and pass it to `Session` as the initial values (new parameter `initialSettings`, with a default of "everything default").
+- Applies to `session/new` and to `session/load` when the session is not open. A session that is already open keeps its values.
+- Switching account in the middle of the chat does not recalculate the values.
+- Tests in `SessionManagerTest`:
+  - with `~/.claude/settings.json` containing `{"model":"opus","effortLevel":"high","permissions":{"defaultMode":"acceptEdits"}}` (the test already writes this file, :154), `session/new` returns `currentValue` `opus`, `high` and `acceptEdits`, and `claude` receives `--model opus --effort high --permission-mode acceptEdits`;
+  - `setOption("model","default")` keeps working;
+  - without settings, everything stays as it is today.
 
-### 5. `promptSuggestions` no `profiles.json` (shared)
+### 5. `promptSuggestions` in `profiles.json` (shared)
 
-- `ProfileStore.setPromptSuggestions(Boolean)` e a leitura com padrão `false` (mesmo molde do `useIdeMcp`, :118-119, :197, :217). Campo novo em `ProfilesConfig`.
+- `ProfileStore.setPromptSuggestions(Boolean)` and the read with default `false` (same model as `useIdeMcp`, :118-119, :197, :217). New field in `ProfilesConfig`.
 - `CcAgentsSeatsForAirPaths.suggestionsDir = runDir.resolve("suggestions")`.
-- Teste no `ProfileStoreTest`: ida e volta, com padrão `false`.
+- Test in `ProfileStoreTest`: round trip, with default `false`.
 
-### 6. Flag no `ClaudeCommand`
+### 6. Flag in `ClaudeCommand`
 
-- Parâmetro `promptSuggestions: Boolean = false`. Quando `true`, `args += "--prompt-suggestions"` logo depois de `--include-partial-messages`.
-- A `Session` recebe o valor do `ProfilesConfig` lido em `createSession`.
-- Testes no `ClaudeCommandTest`: com e sem a flag.
+- Parameter `promptSuggestions: Boolean = false`. When `true`, `args += "--prompt-suggestions"` right after `--include-partial-messages`.
+- `Session` receives the value of `ProfilesConfig` read in `createSession`.
+- Tests in `ClaudeCommandTest`: with and without the flag.
 
 ### 7. `MapperOutput.PromptSuggestion` (bridge)
 
-- Novo `data class PromptSuggestion(val text: String) : MapperOutput`. Ramo `"prompt_suggestion"` no `when` de `mapLocked`, que lê o campo confirmado na Fase 0. Texto vazio ou só espaços não produz saída.
-- Ramo correspondente no `when (output)` de `Session.onLine` (:840), que não tem `else`.
-- Teste no `StreamJsonMapperTest` com a fixture.
+- New `data class PromptSuggestion(val text: String) : MapperOutput`. Branch `"prompt_suggestion"` in the `when` of `mapLocked`, which reads the field confirmed in Phase 0. Empty text or only spaces produces no output.
+- Matching branch in the `when (output)` of `Session.onLine` (:840), which has no `else`.
+- Test in `StreamJsonMapperTest` with the fixture.
 
-### 8. Espera após o `result` e impressão
+### 8. Wait after the `result` and printing
 
-- Com `promptSuggestions` ligado, no `TurnEnd` de um turno de prompt (não autônomo), a `Session` agenda o `complete` para daqui a `SUGGESTION_WAIT_MILLIS = 5000`, em vez de completar na hora.
-- Se chegar um `PromptSuggestion` antes do prazo:
+- With `promptSuggestions` on, at the `TurnEnd` of a prompt turn (not autonomous), `Session` schedules `complete` in `SUGGESTION_WAIT_MILLIS = 5000`, instead of completing right away.
+- If a `PromptSuggestion` arrives before the deadline:
   - `sendText(separador + rótulo + texto)`;
-  - grava o arquivo;
-  - completa na hora.
-- `session/cancel`, a saída do processo e um prompt novo completam na hora (sem esperar).
-- Sugestão fora de turno: só grava o arquivo.
-- Opção desligada: comportamento atual, sem espera.
-- Bundle do bridge: `suggestion.label` = `Suggestion:` / `Sugestão:`. O separador é `\n\n---\n💡 **<rótulo>** <texto>`.
-- Testes no `SessionManagerTest`, com runner falso:
-  - a sugestão é impressa antes da resposta do `session/prompt`;
-  - sem sugestão, a resposta sai em até cerca de 5 s;
-  - um cancelamento durante a espera devolve `cancelled` na hora;
-  - com a opção desligada, a resposta sai sem espera e nada é gravado.
+  - writes the file;
+  - completes right away.
+- `session/cancel`, the process exit and a new prompt complete right away (without waiting).
+- Suggestion outside a turn: only writes the file.
+- Option off: current behavior, without waiting.
+- Bridge bundle: `suggestion.label` = `Suggestion:` / `Sugestão:`. The separator is `\n\n---\n💡 **<rótulo>** <texto>`.
+- Tests in `SessionManagerTest`, with a fake runner:
+  - the suggestion is printed before the response of `session/prompt`;
+  - without a suggestion, the response comes out within about 5 s;
+  - a cancel during the wait returns `cancelled` right away;
+  - with the option off, the response comes out without waiting and nothing is written.
 
 ### 9. `SuggestionOutbox` (bridge)
 
 - `write(sessionId, text)`:
-  - valida o `sessionId` com `^[A-Za-z0-9-]{1,64}$`;
-  - grava `{"sessionId","text","createdAt"}` com `JsonFiles.writeObject` (atômico) em `suggestionsDir/<sessionId>.json`;
-  - cria a pasta se faltar;
-  - erros de IO só vão para o log.
-- Testes: grava, sobrescreve e rejeita um id inválido.
+  - validates the `sessionId` with `^[A-Za-z0-9-]{1,64}$`;
+  - writes `{"sessionId","text","createdAt"}` with `JsonFiles.writeObject` (atomic) to `suggestionsDir/<sessionId>.json`;
+  - creates the folder if it is missing;
+  - IO errors only go to the log.
+- Tests: writes, overwrites and rejects an invalid id.
 
-### 10. Opção na tela de configurações (plugin)
+### 10. Option in the settings screen (plugin)
 
-- Caixa de seleção `settings.promptSuggestions` com o comentário `settings.promptSuggestions.comment`, nas duas línguas. O comentário avisa que:
-  - cada sugestão é uma chamada extra ao modelo;
-  - o preenchimento usa partes internas do Air e pode parar de funcionar numa atualização;
-  - vale para os próximos chats ou depois de reiniciar o processo.
-- Salva numa thread do pool (`ProfileService.setPromptSuggestions`, no molde de `setUseIdeMcp`). Depois de salvar, liga ou desliga o `PromptSuggestionWatcher`.
+- Checkbox `settings.promptSuggestions` with the comment `settings.promptSuggestions.comment`, in both languages. The comment warns that:
+  - each suggestion is an extra call to the model;
+  - filling uses internal parts of Air and may stop working in an update;
+  - it applies to the next chats or after restarting the process.
+- Saves on a pool thread (`ProfileService.setPromptSuggestions`, modeled on `setUseIdeMcp`). After saving, turns the `PromptSuggestionWatcher` on or off.
 
-### 11. `PromptSuggestionFile` e `PromptSuggestionWatcher` (plugin)
+### 11. `PromptSuggestionFile` and `PromptSuggestionWatcher` (plugin)
 
-- **`PromptSuggestionFile.parse(json: String, now: Long): Suggestion?`** (função pura):
-  - recusa JSON inválido, `sessionId` fora do padrão e texto vazio;
-  - recusa arquivos com mais de 60 s;
-  - corta o texto em 4000 caracteres.
+- **`PromptSuggestionFile.parse(json: String, now: Long): Suggestion?`** (pure function):
+  - rejects invalid JSON, a `sessionId` outside the pattern and empty text;
+  - rejects files more than 60 s old;
+  - cuts the text at 4000 characters.
 - **Watcher:**
-  - serviço `@Service(APP)`, `Disposable`;
-  - `start()` cria a pasta, processa os arquivos que já existem e registra `ENTRY_CREATE`/`ENTRY_MODIFY` numa thread daemon;
-  - para cada arquivo: lê, apaga, faz o parse e chama `ApplicationManager.getApplication().invokeLater({ AirPromptInput.fill(...) }, ModalityState.any())`;
-  - `stop()` fecha o `WatchService`.
-- **Quem liga e desliga:** o startup liga se a opção estiver ativa; o `CatalogAppListener.appWillBeClosed` e o desligamento da opção desligam.
-- Testes em `PromptSuggestionFileTest`.
+  - service `@Service(APP)`, `Disposable`;
+  - `start()` creates the folder, processes the files that already exist and registers `ENTRY_CREATE`/`ENTRY_MODIFY` on a daemon thread;
+  - for each file: reads, deletes, parses and calls `ApplicationManager.getApplication().invokeLater({ AirPromptInput.fill(...) }, ModalityState.any())`;
+  - `stop()` closes the `WatchService`.
+- **Who turns it on and off:** startup turns it on if the option is active; `CatalogAppListener.appWillBeClosed` and turning the option off turn it off.
+- Tests in `PromptSuggestionFileTest`.
 
 ### 12. `AirPromptInput` (plugin, reflection)
 
-- **`fill(sessionId, text)`**, chamado na EDT:
-  1. Para cada `ProjectManager.getInstance().openProjects`, percorrer `FileEditorManager.getInstance(project).openFiles` e ficar com os arquivos cujo `javaClass.name == "com.intellij.air.thread.view.AgentThreadViewVirtualFile"`. Chamar `getAgentSessionId` e depois `getValue` com `getMethod` (públicos) e comparar com o `sessionId`.
-  2. Para cada `FileEditor` da aba, buscar na árvore Swing o componente cuja classe se chama `com.intellij.air.frontend.session.view.gui.screen.ThreadGuiThreadScreen`. A tela de terminal (TUI) fica de fora.
-  3. Achar o `EditorTextField` da caixa de entrada dentro da tela (`UIUtil.findComponentsOfType`). Se o texto atual não estiver vazio, parar: é um rascunho do usuário.
-  4. Com `screen.javaClass.classLoader`: `Class.forName("com.intellij.air.shared.prompt.AgentPromptTextMode", false, cl)`, pegar a constante `REPLACE`, montar `AgentPromptSubmittedText(String, AgentPromptTextMode)` e chamar `applyPromptText`.
-  5. Fallback: se houver `ReflectiveOperationException`, `LinkageError` ou retorno `false`, usar `editorTextField.text = text`.
-  6. Selecionar tudo: `editorTextField.editor?.let { it.selectionModel.setSelection(0, it.document.textLength); it.caretModel.moveToOffset(it.document.textLength) }`.
-  7. Não pedir foco.
-- **Falhas:** um `LOG.warn` por tipo de falha, uma vez por sessão da IDE (flag atômica). Nunca lançar exceção para fora.
-- **Proibido:** `setAccessible`, `trySetAccessible`, `isAccessible = true`, ler campos privados (`inputArea`, `ref`), `Unsafe`, declarar dependência do plugin Air ou o namespace `jetbrains`.
+- **`fill(sessionId, text)`**, called on the EDT:
+  1. For each `ProjectManager.getInstance().openProjects`, walk `FileEditorManager.getInstance(project).openFiles` and keep the files whose `javaClass.name == "com.intellij.air.thread.view.AgentThreadViewVirtualFile"`. Call `getAgentSessionId` and then `getValue` with `getMethod` (public) and compare with the `sessionId`.
+  2. For each `FileEditor` of the tab, look in the Swing tree for the component whose class is named `com.intellij.air.frontend.session.view.gui.screen.ThreadGuiThreadScreen`. The terminal screen (TUI) is left out.
+  3. Find the `EditorTextField` of the input box inside the screen (`UIUtil.findComponentsOfType`). If the current text is not empty, stop: it is a draft from the user.
+  4. With `screen.javaClass.classLoader`: `Class.forName("com.intellij.air.shared.prompt.AgentPromptTextMode", false, cl)`, get the constant `REPLACE`, build `AgentPromptSubmittedText(String, AgentPromptTextMode)` and call `applyPromptText`.
+  5. Fallback: if there is a `ReflectiveOperationException`, `LinkageError` or a `false` return, use `editorTextField.text = text`.
+  6. Select everything: `editorTextField.editor?.let { it.selectionModel.setSelection(0, it.document.textLength); it.caretModel.moveToOffset(it.document.textLength) }`.
+  7. Do not request focus.
+- **Failures:** one `LOG.warn` per kind of failure, once per IDE session (atomic flag). Never throw an exception out.
+- **Forbidden:** `setAccessible`, `trySetAccessible`, `isAccessible = true`, reading private fields (`inputArea`, `ref`), `Unsafe`, declaring a dependency on the Air plugin or the namespace `jetbrains`.
 
-### 13. Exceção no `ArchitectureRulesTest` e no AGENTS.md
+### 13. Exception in `ArchitectureRulesTest` and AGENTS.md
 
-- **No teste:** permitir `com.intellij.air.` só em `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/air/AirPromptInput.kt`, no molde da exceção do `AirRegistryKey.kt` (:100). Acrescentar um teste que falha se outro arquivo usar o prefixo. As outras regras continuam valendo para todos os arquivos, inclusive este.
-- **No AGENTS.md:** no parágrafo dos internos do Air, acrescentar que a única exceção é o `air/AirPromptInput.kt`, que preenche a caixa de entrada do chat por reflection, só com métodos públicos e sem `setAccessible`, atrás de uma opção desligada por padrão; decidido pelo dono em 2026-12-16, com o risco de quebrar aceito (ADR-017).
+- **In the test:** allow `com.intellij.air.` only in `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/air/AirPromptInput.kt`, modeled on the exception for `AirRegistryKey.kt` (:100). Add a test that fails if another file uses the prefix. The other rules still apply to all files, including this one.
+- **In AGENTS.md:** in the paragraph on Air's internals, add that the only exception is `air/AirPromptInput.kt`, which fills the chat input box by reflection, only with public methods and without `setAccessible`, behind an option that is off by default; decided by the owner on 2026-12-16, with the risk of breakage accepted (ADR-017).
 
-### 14. Documentação
+### 14. Documentation
 
-- **ADR-017** (`docs/adr/017-prompt-suggestions-and-air-input-reflection.md`): contexto, decisão, classes usadas, fallback, risco e como desligar.
-- **README**, em inglês e em português:
-  - seletores mostrando o valor do settings;
-  - a nova opção e o custo extra.
+- **ADR-017** (`docs/adr/017-prompt-suggestions-and-air-input-reflection.md`): context, decision, classes used, fallback, risk and how to turn it off.
+- **README**, in English and Portuguese:
+  - selectors showing the value of the settings;
+  - the new option and the extra cost.
 - **`CHANGELOG.md`** (`[Unreleased]`).
 - **`docs/api.md`:**
-  - opções pré-selecionadas e valor extra de modelo;
+  - pre-selected options and extra model value;
   - `prompt_suggestion`;
   - `run/suggestions/`.
-- **`docs/architecture.md`:** o canal bridge → plugin por arquivo.
-- **`docs/manual-test.md`:** casos novos (ver Testing Strategy).
+- **`docs/architecture.md`:** the bridge → plugin channel, by file.
+- **`docs/manual-test.md`:** new cases (see Testing Strategy).
 
-### 15. Rodar os Validation Commands
+### 15. Run the Validation Commands
 
 ## Testing Strategy
 
@@ -313,63 +313,63 @@ A reflection fica isolada num único arquivo, liberado de forma explícita no `A
 
 - **Bridge (JUnit 5):**
   - `ClaudeSettingsDefaultsTest`;
-  - `ClaudeCommandTest`: modelo extra, `--prompt-suggestions` e a regra do `--permission-mode` vinda do settings;
-  - `StreamJsonMapperTest`: a fixture `prompt-suggestion-turn.jsonl`;
-  - `SessionManagerTest`: pré-seleção em new e load, `setOption` com o modelo extra, espera, impressão, cancelamento durante a espera e opção desligada;
-  - testes do `SuggestionOutbox`.
-- **Shared (JUnit 5):** `ProfileStoreTest`, para o `promptSuggestions`.
+  - `ClaudeCommandTest`: extra model, `--prompt-suggestions` and the rule for `--permission-mode` coming from the settings;
+  - `StreamJsonMapperTest`: the fixture `prompt-suggestion-turn.jsonl`;
+  - `SessionManagerTest`: pre-selection in new and load, `setOption` with the extra model, wait, printing, cancel during the wait and option off;
+  - `SuggestionOutbox` tests.
+- **Shared (JUnit 5):** `ProfileStoreTest`, for `promptSuggestions`.
 - **Plugin (JUnit 4):**
   - `PromptSuggestionFileTest`;
-  - `ArchitectureRulesTest`, com a exceção nova;
-  - `BundleParityTest` e `BundleKeysInCodeTest`, que cobrem as chaves novas.
+  - `ArchitectureRulesTest`, with the new exception;
+  - `BundleParityTest` and `BundleKeysInCodeTest`, which cover the new keys.
 
 ### Integration Tests
 
-- `AcpAgentFlowTest`: `session/new` com settings de usuário devolve os `currentValue` pré-selecionados.
-- **Manual no Air**, em `docs/manual-test.md`:
-  1. Com `"model":"sonnet"` e `"effortLevel":"medium"` no `~/.claude/settings.json`, um chat novo mostra **Sonnet** e **Medium** na barra, e o log do bridge mostra `init model=` com Sonnet.
-  2. Com a opção de sugestões ligada, depois de uma resposta, aparece o separador com a sugestão, e a caixa de entrada daquele chat vem preenchida com o texto todo selecionado. Digitar substitui, e Enter envia.
-  3. Com dois chats abertos, a sugestão vai só para o chat certo.
-  4. Com um rascunho digitado, a sugestão não o substitui.
-  5. Com a opção desligada, nenhuma flag nova é passada e nenhum arquivo é criado em `run/suggestions/`.
+- `AcpAgentFlowTest`: `session/new` with user settings returns the pre-selected `currentValue`s.
+- **Manual in Air**, in `docs/manual-test.md`:
+  1. With `"model":"sonnet"` and `"effortLevel":"medium"` in `~/.claude/settings.json`, a new chat shows **Sonnet** and **Medium** in the bar, and the bridge log shows `init model=` with Sonnet.
+  2. With the suggestions option on, after a response, the separator with the suggestion appears, and that chat's input box is filled with the whole text selected. Typing replaces it, and Enter sends it.
+  3. With two chats open, the suggestion goes only to the right chat.
+  4. With a typed draft, the suggestion does not replace it.
+  5. With the option off, no new flag is passed and no file is created in `run/suggestions/`.
 
 ### Edge Cases
 
 - **Settings:**
-  - corrompido ou com tipo errado (`"model": 3`): ignorado, sem renomear o arquivo;
-  - modelo com espaço ou caracteres estranhos: ignorado;
-  - `defaultMode: "manual"`: vira `default`;
-  - o mesmo valor em várias fontes: vale o de maior prioridade.
-- **Chats e sessões:**
-  - um chat carregado (`session/load`) com a sessão já aberta mantém os valores atuais;
-  - a sugestão chega depois dos 5 s: não é impressa, mas preenche a caixa;
-  - uma sugestão durante um turno autônomo só grava o arquivo;
-  - um cancelamento durante a espera devolve `cancelled` sem atraso.
+  - corrupted or with the wrong type (`"model": 3`): ignored, without renaming the file;
+  - model with a space or strange characters: ignored;
+  - `defaultMode: "manual"`: becomes `default`;
+  - the same value in several sources: the highest-priority one wins.
+- **Chats and sessions:**
+  - a loaded chat (`session/load`) with the session already open keeps the current values;
+  - the suggestion arrives after 5 s: it is not printed, but it fills the box;
+  - a suggestion during an autonomous turn only writes the file;
+  - a cancel during the wait returns `cancelled` without delay.
 - **Plugin:**
-  - o chat está no tool window Agent Sessions e não numa aba de editor: não preenche (limitação documentada);
-  - o Air muda as classes: o fallback `EditorTextField` é usado; sem ele, só o aviso no log;
-  - dois projetos abertos: só o projeto cuja aba tem o `sessionId` é alterado;
-  - arquivos antigos de sessões fechadas são descartados (mais de 60 s) e apagados.
+  - the chat is in the Agent Sessions tool window and not in an editor tab: it does not fill (documented limitation);
+  - Air changes the classes: the `EditorTextField` fallback is used; without it, only the log warning;
+  - two projects open: only the project whose tab has the `sessionId` is changed;
+  - old files from closed sessions are discarded (more than 60 s) and deleted.
 
 ## Acceptance Criteria
 
 1. **Item 3:**
-   - com `~/.claude/settings.json` contendo `model`, `effortLevel` e `permissions.defaultMode` válidos, um chat novo de qualquer conta abre com esses três valores selecionados;
-   - o `claude` recebe `--model`, `--effort` e `--permission-mode` iguais a eles;
-   - sem settings, a barra e a linha de comando ficam idênticas às de hoje;
-   - um id de modelo fora da lista aparece como valor próprio na barra e é aceito no `set_config_option`.
-2. **Item 4, opção desligada (padrão):** nenhuma diferença na linha de comando, na resposta nem no disco.
-3. **Item 4, opção ligada:**
-   - a sugestão aparece no fim da resposta, depois de `---` e do rótulo da língua do bridge;
-   - a resposta do `session/prompt` nunca demora mais de 5 s além do `result`;
-   - a caixa de entrada do chat certo fica com o texto da sugestão **inteiro selecionado**, sem roubar o foco e sem apagar um rascunho.
-4. Nenhum uso de `setAccessible`, `trySetAccessible`, `isAccessible = true` ou `Unsafe`. O prefixo `com.intellij.air.` aparece só em `air/AirPromptInput.kt`, e o `ArchitectureRulesTest` garante isso.
-5. Todas as chaves novas existem nos dois bundles do módulo correspondente.
-6. O build, os testes dos três módulos e o build de release (`-Prelease`) passam.
+   - with `~/.claude/settings.json` containing valid `model`, `effortLevel` and `permissions.defaultMode`, a new chat from any account opens with those three values selected;
+   - `claude` receives `--model`, `--effort` and `--permission-mode` equal to them;
+   - without settings, the bar and the command line stay identical to today's;
+   - a model id outside the list appears as its own value in the bar and is accepted in `set_config_option`.
+2. **Item 4, option off (default):** no difference in the command line, in the response or on disk.
+3. **Item 4, option on:**
+   - the suggestion appears at the end of the response, after `---` and the bridge language's label;
+   - the response of `session/prompt` never takes more than 5 s beyond the `result`;
+   - the input box of the right chat keeps the suggestion text **fully selected**, without stealing focus and without erasing a draft.
+4. No use of `setAccessible`, `trySetAccessible`, `isAccessible = true` or `Unsafe`. The prefix `com.intellij.air.` appears only in `air/AirPromptInput.kt`, and `ArchitectureRulesTest` guarantees it.
+5. All the new keys exist in both bundles of the corresponding module.
+6. The build, the tests of the three modules and the release build (`-Prelease`) pass.
 
 ## Validation Commands
 
-Executar a partir da raiz do repositório, no macOS:
+Run from the repository root, on macOS:
 
 ```bash
 export JAVA_HOME=/Users/cassio/Library/Java/JavaVirtualMachines/openjdk-27.0.1.1/Contents/Home
@@ -381,26 +381,26 @@ grep -rn "com.intellij.air\." src/main/kotlin shared/src/main/kotlin bridge/src/
 grep -rnE "setAccessible|trySetAccessible|isAccessible\s*=\s*true" src/main/kotlin shared/src/main/kotlin bridge/src/main/kotlin   # nothing
 ```
 
-Depois, os casos manuais novos do `docs/manual-test.md` no Air, com um zip de versão nova: `./gradlew bumpBuild` numa chamada separada, depois o build.
+Then, the new manual cases of `docs/manual-test.md` in Air, with a new-version zip: `./gradlew bumpBuild` in a separate call, then the build.
 
 ## Clarification Needed
 
-1. **Tempo máximo de espera pela sugestão depois do `result`.** Padrão: 5 s, numa constante. Mais tempo atrasa o fim de cada resposta quando a opção está ligada.
-2. **Rascunho na caixa de entrada.** Padrão: não sobrescrever; a sugestão só fica impressa na resposta.
-3. **Foco.** Padrão: não puxar o foco para a caixa de entrada. A seleção total é aplicada, e digitar substitui quando a caixa já tem o foco.
-4. **Onde fica a opção.** Padrão: tela de configurações do plugin, global para todas as contas (`profiles.json`), e não como seletor por chat na barra.
-5. **Troca de conta no meio do chat.** Padrão: mantém os valores atuais, sem recalcular pelo settings da conta nova.
-6. **Fontes ignoradas.** Padrão: managed settings (`/Library/Application Support/ClaudeCode/managed-settings.json`) e o bloco `env` dentro dos settings ficam de fora da resolução.
-7. **Item 4 se a Fase 0 falhar.** Padrão: parar o item 4, entregar só o item 3 e reportar ao dono, sem tentar contornar o contador `promptSuggestionUnusedStreak` no `~/.claude.json` do usuário.
+1. **Maximum wait for the suggestion after the `result`.** Default: 5 s, in a constant. A longer wait delays the end of each response when the option is on.
+2. **Draft in the input box.** Default: do not overwrite; the suggestion is only printed in the response.
+3. **Focus.** Default: do not pull focus to the input box. The full selection is applied, and typing replaces it when the box already has focus.
+4. **Where the option lives.** Default: the plugin's settings screen, global for all accounts (`profiles.json`), and not as a per-chat selector in the bar.
+5. **Switching account in the middle of the chat.** Default: keeps the current values, without recalculating from the new account's settings.
+6. **Ignored sources.** Default: managed settings (`/Library/Application Support/ClaudeCode/managed-settings.json`) and the `env` block inside the settings are left out of the resolution.
+7. **Item 4 if Phase 0 fails.** Default: stop item 4, deliver only item 3 and report to the owner, without trying to get around the counter `promptSuggestionUnusedStreak` in the user's `~/.claude.json`.
 
 ## Notes
 
-- **Reflection.** É uma exceção explícita ao AGENTS.md, pedida pelo dono em 2026-12-16 com o risco aceito. O `ArchitectureRulesTest` só pega padrões literais, por isso o passo 13 cria a lista de arquivos permitidos.
-- **Classes verificadas com `javap`** no Air 263.8311.230, instalado em `~/Library/Application Support/JetBrains/IntelliJIdea2026.3/plugins/air-plugin`; o IDE ainda traz o 263.8311.190:
-  - `ThreadGuiThreadScreen extends JPanel implements AgentThreadViewContent`, com `public boolean applyPromptText(AgentPromptSubmittedText)`;
-  - `AgentThreadViewVirtualFile extends LightVirtualFile`, com `public AgentSessionId getAgentSessionId()`;
-  - `AgentPromptSubmittedText` está em `intellij.air.shared.prompt.jar`.
-  - Todos esses módulos são `visibility="internal"`.
-- **Marketplace.** O Plugin Verifier não vê strings de reflection, então o build de release não deve acusar nada. Mesmo assim, a descrição do plugin não deve prometer o preenchimento.
-- **`--permission-mode default`.** A ajuda do 2.1.347 não lista mais o `default` (agora é `manual`), mas a CLI ainda o aceita; testei em 2026-12-16. Fica fora deste escopo, mas vale um item próprio.
-- **Sem dependências novas.**
+- **Reflection.** It is an explicit exception to AGENTS.md, requested by the owner on 2026-12-16 with the risk accepted. `ArchitectureRulesTest` only catches literal patterns, so step 13 creates the list of allowed files.
+- **Classes checked with `javap`** in Air 263.8311.230, installed in `~/Library/Application Support/JetBrains/IntelliJIdea2026.3/plugins/air-plugin`; the IDE still ships 263.8311.190:
+  - `ThreadGuiThreadScreen extends JPanel implements AgentThreadViewContent`, with `public boolean applyPromptText(AgentPromptSubmittedText)`;
+  - `AgentThreadViewVirtualFile extends LightVirtualFile`, with `public AgentSessionId getAgentSessionId()`;
+  - `AgentPromptSubmittedText` is in `intellij.air.shared.prompt.jar`.
+  - All these modules are `visibility="internal"`.
+- **Marketplace.** The Plugin Verifier does not see reflection strings, so the release build should not report anything. Even so, the plugin description must not promise the filling.
+- **`--permission-mode default`.** The 2.1.347 help no longer lists `default` (it is now `manual`), but the CLI still accepts it; I tested on 2026-12-16. It is out of this scope, but it deserves an item of its own.
+- **No new dependencies.**

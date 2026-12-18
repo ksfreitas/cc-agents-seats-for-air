@@ -1,108 +1,108 @@
-# Bug: Trocar a conta de um chat da conta padrão deixa uma segunda linha congelada na lista do Air
+# Bug: Switching the account of a chat from the default account leaves a second frozen row in Air's list
 
 ## Bug Description
 
-Observado em 2026-12-15 no chat `40ad46c5-d26a-4d51-93fe-c52d398b3f5c` ("Vc consegue renomear as conversas dos projetos…"), projeto `~/GitHub/cc-agents-seats-for-air`, agente **Claude Code · Codebit** (perfil `default`, pasta `~/.claude`). Com uma resposta em andamento, o usuário trocou a conta do chat para **Personal** (`personal-3d5a`).
+Observed on 2026-12-15 in chat `40ad46c5-d26a-4d51-93fe-c52d398b3f5c` ("Can you rename the project conversations…"), project `~/GitHub/cc-agents-seats-for-air`, agent **Claude Code · Codebit** (profile `default`, folder `~/.claude`). With a reply in progress, the user switched the chat's account to **Personal** (`personal-3d5a`).
 
-Sintoma (captura das 13:17:51): a mesma conversa aparece duas vezes na lista do Air, com o mesmo título.
+Symptom (screenshot at 13:17:51): the same conversation appears twice in Air's list, with the same title.
 
-- Uma linha "now", com o indicador de resposta em andamento (`•••`): é o chat ACP do plugin, que continua na conta Personal.
-- Outra linha "2m", com o ícone do Claude: parada no momento da troca e não acompanha mais a conversa.
+- One row "now", with the reply-in-progress indicator (`•••`): it is the plugin's ACP chat, which stays on the Personal account.
+- Another row "2m", with the Claude icon: stopped at the moment of the switch and no longer follows the conversation.
 
-Esperado: depois da troca, a conversa aparece uma só vez na lista, sob o agente de origem, com o título e a data da cópia que está em uso (ADR-007). Nenhuma linha congelada da conversa fica para trás.
+Expected: after the switch, the conversation appears only once in the list, under the origin agent, with the title and date of the copy in use (ADR-007). No frozen row of the conversation is left behind.
 
 ## Problem Statement
 
-Ao trocar de conta, `Session.applyPendingAccount` (`bridge/.../session/Session.kt:607-665`) **copia** `<id>.jsonl` e `<id>/` para a nova conta e mantém o original na conta de origem (`TranscriptTransfer.copy`, `TranscriptTransfer.kt:34-52`). Quando a origem é a conta padrão, esse original fica em `~/.claude/projects/<cwd>/`. Essa pasta é observada pela integração nativa do Claude Code no Air, que registra cada transcrito dela como sessão própria (ADR-003, Non-Obvious Constraints). A cópia não é mais escrita depois da troca, e o Air continua mostrando uma linha dela, com a data congelada e a mesma conversa. Se o usuário abrir essa linha, ela retoma uma versão antiga em um terminal, um fork silencioso da conversa.
+When switching accounts, `Session.applyPendingAccount` (`bridge/.../session/Session.kt:607-665`) **copies** `<id>.jsonl` and `<id>/` to the new account and keeps the original in the origin account (`TranscriptTransfer.copy`, `TranscriptTransfer.kt:34-52`). When the origin is the default account, that original stays in `~/.claude/projects/<cwd>/`. This folder is watched by Claude Code's native integration in Air, which registers each transcript in it as its own session (ADR-003, Non-Obvious Constraints). The copy is no longer written after the switch, and Air keeps showing a row for it, with a frozen date and the same conversation. If the user opens that row, it resumes an old version in a terminal, a silent fork of the conversation.
 
-Essa cópia não serve para mais nada. O ADR-007 justificou mantê-la ("keeps the conversation row visible under the original agent"), mas `SessionManager.listSessions` (`SessionManager.kt:116-130`) monta a linha do agente de origem a partir de `session-accounts.json` e do transcrito da conta em uso (`TranscriptIndex.summary`, linhas 124-128). A linha continua na lista mesmo sem o arquivo de origem.
+This copy serves no purpose anymore. ADR-007 justified keeping it ("keeps the conversation row visible under the original agent"), but `SessionManager.listSessions` (`SessionManager.kt:116-130`) builds the origin agent's row from `session-accounts.json` and from the transcript of the account in use (`TranscriptIndex.summary`, lines 124-128). The row stays in the list even without the origin file.
 
 ## Solution Statement
 
-Mudança cirúrgica no bridge: quando uma troca **aplicada** copiou o transcrito (`copied > 0`) e a pasta de origem é `~/.claude`, a pasta que o Air observa, o transcrito de origem (`<id>.jsonl` e `<id>/` em cada pasta de projeto) é apagado logo depois de gravar a associação. Assim a integração nativa do Air não fica com uma linha congelada. Para as outras contas o comportamento não muda (a cópia de origem fica), porque o Air não as observa.
+A surgical change in the bridge: when an **applied** switch copied the transcript (`copied > 0`) and the origin folder is `~/.claude`, the folder that Air watches, the origin transcript (`<id>.jsonl` and `<id>/` in each project folder) is deleted right after the association is written. This way Air's native integration does not keep a frozen row. For the other accounts the behavior does not change (the origin copy stays), because Air does not watch them.
 
-A remoção reaproveita a rotina que `session/delete` já usa (`SessionManager.deleteTranscript`, linhas 223-252). Ela passa para `TranscriptTransfer.delete`, com as mesmas garantias: não lê bytes, não segue links simbólicos e ignora pastas `<id>` cujo caminho real fica fora de `projects`. Uma falha na remoção não cancela a troca, que já foi aplicada: só registra no log a classe da exceção, e a cópia congelada fica como hoje.
+The removal reuses the routine that `session/delete` already uses (`SessionManager.deleteTranscript`, lines 223-252). It moves to `TranscriptTransfer.delete`, with the same guarantees: it does not read bytes, does not follow symbolic links and ignores `<id>` folders whose real path is outside `projects`. A failure in the removal does not cancel the switch, which has already been applied: it only logs the exception class, and the frozen copy stays as it is today.
 
 ## Steps to Reproduce
 
-1. Em **Settings > AI > Air > CC Agents Seats for Air**, tenha a conta padrão (pasta `~/.claude`) e mais uma conta conectada, por exemplo **Personal**.
-2. No Air, abra um chat novo com **Claude Code · <conta padrão>** e envie um prompt longo.
-3. Com a resposta ainda em andamento, troque o seletor **Account** (Conta) para **Personal**.
-4. Quando a resposta terminar, envie outra mensagem. A troca é aplicada aqui (log `account switch session=<id> from=default to=personal-… copied=1` em `~/.cc-agents-seats-for-air/logs/bridge-default.log`).
-5. Espere um ou dois minutos e veja a lista de chats do Air: a conversa aparece duas vezes, uma atualizada ("now") e outra parada no horário da troca.
+1. In **Settings > AI > Air > CC Agents Seats for Air**, have the default account (folder `~/.claude`) and one more connected account, for example **Personal**.
+2. In Air, open a new chat with **Claude Code · <default account>** and send a long prompt.
+3. With the reply still in progress, switch the **Account** (Conta) selector to **Personal**.
+4. When the reply finishes, send another message. The switch is applied here (log `account switch session=<id> from=default to=personal-… copied=1` in `~/.cc-agents-seats-for-air/logs/bridge-default.log`).
+5. Wait a minute or two and look at Air's chat list: the conversation appears twice, one updated ("now") and another stopped at the time of the switch.
 
-Também reproduz trocando sem resposta em andamento: o que importa é sair da conta padrão. Com a resposta em andamento, a troca só é aplicada no prompt seguinte.
+It also reproduces when switching without a reply in progress: what matters is leaving the default account. With a reply in progress, the switch is only applied on the next prompt.
 
 ## Root Cause Analysis
 
-Evidências do caso de 2026-12-15 (UTC no log, BRT na captura):
+Evidence from the 2026-12-15 case (UTC in the log, BRT in the screenshot):
 
-- `bridge-default.log`: `session/prompt` às 16:14:23, `set_config_option` às 16:14:32 (troca durante o turno), `claude exited code=143` às 16:15:10 (reinício pedido, no fim do turno, como manda o ADR-003), e no prompt seguinte, às 16:15:59, `account switch session=40ad46c5… from=default to=personal-3d5a copied=1`.
+- `bridge-default.log`: `session/prompt` at 16:14:23, `set_config_option` at 16:14:32 (switch during the turn), `claude exited code=143` at 16:15:10 (restart requested, at the end of the turn, as ADR-003 requires), and on the next prompt, at 16:15:59, `account switch session=40ad46c5… from=default to=personal-3d5a copied=1`.
 - `~/.cc-agents-seats-for-air/session-accounts.json`: `origin=default`, `account=personal-3d5a`, `copies=[personal-3d5a]`.
-- As listas do próprio bridge não duplicam: o `session/list` do agente default devolveu `count=2` antes e depois da troca (os chats `eda4205c…` e `40ad46c5…`), e o do agente Personal ficou em `count=8` (a cópia está oculta, `SessionManager.kt:121`).
-- Arquivos: `~/.claude/projects/-Users-cassio-GitHub-cc-agents-seats-for-air/40ad46c5….jsonl` tem 412 KB e mtime 13:15 (congelado), enquanto a cópia em `profiles/personal-3d5a/claude/projects/…/40ad46c5….jsonl` tem 938 KB e continua crescendo. A linha "2m" da captura (13:17:51) bate com o mtime congelado, e a linha "now" bate com a cópia em uso, que é a que o plugin lista.
-- O Air não guarda essas sessões em disco (nenhum arquivo em `~/Library/Application Support/JetBrains`, nos caches ou em `~/.jetbrains` cita os ids). A linha vem do watcher da integração nativa sobre `~/.claude/projects/<cwd>/` (ADR-003).
+- The bridge's own lists do not duplicate: the `session/list` of the default agent returned `count=2` before and after the switch (the chats `eda4205c…` and `40ad46c5…`), and the one of the Personal agent stayed at `count=8` (the copy is hidden, `SessionManager.kt:121`).
+- Files: `~/.claude/projects/-Users-cassio-GitHub-cc-agents-seats-for-air/40ad46c5….jsonl` is 412 KB with mtime 13:15 (frozen), while the copy in `profiles/personal-3d5a/claude/projects/…/40ad46c5….jsonl` is 938 KB and keeps growing. The "2m" row in the screenshot (13:17:51) matches the frozen mtime, and the "now" row matches the copy in use, which is the one the plugin lists.
+- Air does not store these sessions on disk (no file in `~/Library/Application Support/JetBrains`, in the caches or in `~/.jetbrains` cites the ids). The row comes from the watcher of the native integration on `~/.claude/projects/<cwd>/` (ADR-003).
 
-Cadeia causal: a troca mantém o transcrito em `~/.claude` (`TranscriptTransfer.copy` nunca apaga a origem, coberto por `copiesTheTranscriptAndTheSubagentFolderToTheSameProjectFolderAndKeepsTheSource`), o Air segue listando o arquivo congelado como sessão nativa, e o plugin lista a conversa viva. Resultado: duas linhas com o mesmo título e datas divergentes.
+Causal chain: the switch keeps the transcript in `~/.claude` (`TranscriptTransfer.copy` never deletes the origin, covered by `copiesTheTranscriptAndTheSubagentFolderToTheSameProjectFolderAndKeepsTheSource`), Air keeps listing the frozen file as a native session, and the plugin lists the live conversation. Result: two rows with the same title and diverging dates.
 
-Observação: pelo ADR-003, enquanto o chat estava na conta padrão, o Air já podia mostrar uma linha nativa com o mesmo título e a mesma data, idêntica à do plugin. Com a troca, essa linha para no tempo e passa a ser uma versão antiga da conversa, o que torna a duplicação visível e perigosa. Esta correção remove essa linha depois da troca. A duplicação genérica de chats que **estão** na conta padrão continua fora de escopo (ADR-003, alternativa recusada).
+Note: under ADR-003, while the chat was on the default account, Air could already show a native row with the same title and the same date, identical to the plugin's. With the switch, that row stops in time and becomes an old version of the conversation, which makes the duplication visible and dangerous. This fix removes that row after the switch. The generic duplication of chats that **are** on the default account remains out of scope (ADR-003, rejected alternative).
 
 ## Relevant Files
 
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/Session.kt`: `applyPendingAccount` (607-665), onde a troca é aplicada. É aqui que entra a remoção da origem em `~/.claude`. O KDoc (596-606) descreve a troca.
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptTransfer.kt`: recebe `delete(configDir, sessionId)`, irmã de `copy`.
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SessionManager.kt`: `deleteTranscript`/`deleteTree` (216-260) passam a delegar para `TranscriptTransfer.delete`, mantendo os logs atuais. `listSessions` (116-130) não muda e prova que a linha não depende do arquivo de origem.
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/ClaudeDirs.kt`: `claudeDirOf`, usada para decidir se a origem é `~/.claude`.
-- `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SessionManagerTest.kt`: testes de troca e de exclusão que assumem que a origem fica (por volta das linhas 976, 1189 e 1369).
-- `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptTransferTest.kt`: testes da nova `delete`.
-- `README.md`: seções "Chat list, history and delete" (~85) e "Lista de chats, histórico e exclusão" (~261), e as limitações conhecidas (~131 e ~307).
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/Session.kt`: `applyPendingAccount` (607-665), where the switch is applied. This is where the removal of the origin in `~/.claude` goes. The KDoc (596-606) describes the switch.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptTransfer.kt`: receives `delete(configDir, sessionId)`, sibling of `copy`.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SessionManager.kt`: `deleteTranscript`/`deleteTree` (216-260) now delegate to `TranscriptTransfer.delete`, keeping the current logs. `listSessions` (116-130) does not change and proves that the row does not depend on the origin file.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/ClaudeDirs.kt`: `claudeDirOf`, used to decide whether the origin is `~/.claude`.
+- `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SessionManagerTest.kt`: switch and delete tests that assume the origin stays (around lines 976, 1189 and 1369).
+- `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptTransferTest.kt`: tests of the new `delete`.
+- `README.md`: sections "Chat list, history and delete" (~85) and "Lista de chats, histórico e exclusão" (~261), and the known limitations (~131 and ~307).
 
 ## Step by Step Tasks
 
-### [x] 1. Mover a remoção de transcrito para `TranscriptTransfer.delete`
+### [x] 1. Move the transcript removal to `TranscriptTransfer.delete`
 
-- Em `TranscriptTransfer.kt`, crie `fun delete(configDir: Path, sessionId: String): Deleted`, com `data class Deleted(val removed: Int, val outsideSkipped: Int)`. `require(isCanonicalUuid(sessionId))`, como em `copy`. O corpo é o de `SessionManager.deleteTranscript` + `deleteTree`: percorre `configDir/projects/*` sem seguir links, apaga `<id>.jsonl` e a árvore `<id>/` quando o caminho real fica sob `projects`, e conta as pastas ignoradas. Uma `IOException` ou `UncheckedIOException` sobe para quem chamou. O KDoc vai em inglês.
-- Em `SessionManager.deleteTranscript`, troque o corpo por uma chamada a `TranscriptTransfer.delete(claudeDirOf(profile, paths), sessionId)`, mantendo os `try/catch`, os textos de log atuais (`session/delete transcript cleanup failed: …`, `session/delete folders outside projects skipped=…`) e o retorno `removed`. Remova `deleteTree` de `SessionManager` se ela ficar sem uso.
+- In `TranscriptTransfer.kt`, create `fun delete(configDir: Path, sessionId: String): Deleted`, with `data class Deleted(val removed: Int, val outsideSkipped: Int)`. `require(isCanonicalUuid(sessionId))`, as in `copy`. The body is that of `SessionManager.deleteTranscript` + `deleteTree`: it walks `configDir/projects/*` without following links, deletes `<id>.jsonl` and the `<id>/` tree when the real path is under `projects`, and counts the skipped folders. An `IOException` or `UncheckedIOException` propagates to the caller. The KDoc is in English.
+- In `SessionManager.deleteTranscript`, replace the body with a call to `TranscriptTransfer.delete(claudeDirOf(profile, paths), sessionId)`, keeping the `try/catch`, the current log texts (`session/delete transcript cleanup failed: …`, `session/delete folders outside projects skipped=…`) and the `removed` return. Remove `deleteTree` from `SessionManager` if it is left unused.
 
-### [x] 2. Apagar a origem em `~/.claude` depois de uma troca aplicada
+### [x] 2. Delete the origin in `~/.claude` after an applied switch
 
-- Em `Session.applyPendingAccount`, depois de `if (!applied) { … return }` e antes de `client.sendAuthStatus(target.name)`, fora do `lock`:
-  - a condição é `copied > 0 && watchedByAir(claudeDirOf(scheduled.source, paths))`, com `private fun watchedByAir(dir: Path): Boolean = dir.toAbsolutePath().normalize() == paths.userHome.resolve(".claude").toAbsolutePath().normalize()`;
-  - quando ela vale, chame `TranscriptTransfer.delete(claudeDirOf(scheduled.source, paths), id)` e registre `log.info("account switch origin removed session=$id entries=${result.removed}")`. Se `outsideSkipped > 0`, registre também `account switch origin folders outside projects skipped=<n>`;
-  - capture `IOException`, `UncheckedIOException` e `SecurityException` e registre só `log.info("account switch origin cleanup failed session=$id error=${e.javaClass.simpleName}")`. A troca segue aplicada, sem `cancelSwitch`.
-- Atualize o KDoc de `applyPendingAccount`: quando a origem é `~/.claude`, que a integração nativa do Air observa, o transcrito de origem é removido depois de uma troca aplicada com cópia; nas outras contas ele fica.
-- Não mude `TranscriptTransfer.copy`, `SessionAccounts`, `listSessions`, `deleteSession` nem o momento da cópia.
+- In `Session.applyPendingAccount`, after `if (!applied) { … return }` and before `client.sendAuthStatus(target.name)`, outside the `lock`:
+  - the condition is `copied > 0 && watchedByAir(claudeDirOf(scheduled.source, paths))`, with `private fun watchedByAir(dir: Path): Boolean = dir.toAbsolutePath().normalize() == paths.userHome.resolve(".claude").toAbsolutePath().normalize()`;
+  - when it holds, call `TranscriptTransfer.delete(claudeDirOf(scheduled.source, paths), id)` and log `log.info("account switch origin removed session=$id entries=${result.removed}")`. If `outsideSkipped > 0`, also log `account switch origin folders outside projects skipped=<n>`;
+  - catch `IOException`, `UncheckedIOException` and `SecurityException` and log only `log.info("account switch origin cleanup failed session=$id error=${e.javaClass.simpleName}")`. The switch stays applied, without `cancelSwitch`.
+- Update the KDoc of `applyPendingAccount`: when the origin is `~/.claude`, which Air's native integration watches, the origin transcript is removed after an applied switch with a copy; in the other accounts it stays.
+- Do not change `TranscriptTransfer.copy`, `SessionAccounts`, `listSessions`, `deleteSession` or the moment of the copy.
 
-### [x] 3. Testes de regressão (bridge, JUnit 5)
+### [x] 3. Regression tests (bridge, JUnit 5)
 
-Em `SessionManagerTest.kt`:
+In `SessionManagerTest.kt`:
 
-- **Novo**: `switching away from the default account removes its transcript from the default claude folder and the chat is still listed once`. Conta padrão com transcrito e pasta `subagents`, troca para Work, prompt. Confere que `<id>.jsonl` e `<id>/` não existem mais em `projectFolderIn(paths.defaultClaudeDir)`, que a cópia existe em Work e que `manager.listSessions(cwd)` devolve uma única entrada, com o título da cópia de Work. Antes da correção este teste falha.
-- **Novo**: `switching between two accounts with their own folder keeps the origin transcript`. Contas Work e Home; o chat começa em Work (`manager(work.id)`), troca para Home e confere que o transcrito de Work continua lá.
-- **Novo**: `a switch to the default account keeps the transcript of the origin account`. Começa em Work e troca para `Profile.DEFAULT_ID`: o arquivo de Work fica (a origem não é `~/.claude`).
-- **Ajuste** em `switching the account without a turn copies the transcript and the next prompt resumes it there` (~976): a asserção `assertTrue(Files.exists(origin), "the origin account lost its transcript")` passa a ser `assertFalse(Files.exists(origin), "the frozen copy stayed in the default claude folder")`. Confira também que a pasta `<id>/` de origem sumiu.
-- **Ajuste** em `deleteSession removes the transcript from both accounts and the session accounts entry` (~1189): o retorno esperado vai de `4` para `2`, porque a origem já foi removida na troca. As asserções `assertFalse` continuam valendo.
-- **Ajuste** em `deleteSession from another account also deletes the origin transcript` (~1369): o retorno esperado vai de `2` para `1`. Renomeie o teste ou ajuste o comentário para dizer que a origem `~/.claude` já tinha sido removida na troca, mantendo a asserção de que ela não existe.
-- Confira que `a failed copy cancels the switch and the process starts on the account in use` (~1075) continua passando e acrescente `assertTrue(Files.exists(<origem>))`: uma troca cancelada não apaga nada.
+- **New**: `switching away from the default account removes its transcript from the default claude folder and the chat is still listed once`. Default account with a transcript and a `subagents` folder, switch to Work, prompt. Checks that `<id>.jsonl` and `<id>/` no longer exist in `projectFolderIn(paths.defaultClaudeDir)`, that the copy exists in Work and that `manager.listSessions(cwd)` returns a single entry, with the title of the Work copy. Before the fix this test fails.
+- **New**: `switching between two accounts with their own folder keeps the origin transcript`. Accounts Work and Home; the chat starts on Work (`manager(work.id)`), switches to Home and checks that the Work transcript is still there.
+- **New**: `a switch to the default account keeps the transcript of the origin account`. Starts on Work and switches to `Profile.DEFAULT_ID`: the Work file stays (the origin is not `~/.claude`).
+- **Adjustment** in `switching the account without a turn copies the transcript and the next prompt resumes it there` (~976): the assertion `assertTrue(Files.exists(origin), "the origin account lost its transcript")` becomes `assertFalse(Files.exists(origin), "the frozen copy stayed in the default claude folder")`. Also check that the origin `<id>/` folder is gone.
+- **Adjustment** in `deleteSession removes the transcript from both accounts and the session accounts entry` (~1189): the expected return goes from `4` to `2`, because the origin was already removed in the switch. The `assertFalse` assertions still hold.
+- **Adjustment** in `deleteSession from another account also deletes the origin transcript` (~1369): the expected return goes from `2` to `1`. Rename the test or adjust the comment to say that the origin `~/.claude` had already been removed in the switch, keeping the assertion that it does not exist.
+- Check that `a failed copy cancels the switch and the process starts on the account in use` (~1075) still passes and add `assertTrue(Files.exists(<origem>))`: a cancelled switch deletes nothing.
 
-Em `TranscriptTransferTest.kt`:
+In `TranscriptTransferTest.kt`:
 
 - `deleteRemovesTheTranscriptAndTheSubagentFolderInEveryProjectFolder`
 - `deleteDoesNotTouchOtherSessions`
-- `deleteDoesNotFollowSymbolicLinks` (mesmo padrão de `symbolicLinksInsideTheSessionFolderAreNotCopied`)
+- `deleteDoesNotFollowSymbolicLinks` (same pattern as `symbolicLinksInsideTheSessionFolderAreNotCopied`)
 - `deleteOfAMissingProjectsFolderRemovesNothing`
 
-### [x] 4. README (inglês e português)
+### [x] 4. README (English and Portuguese)
 
-- "Chat list, history and delete", depois do item "A conversation moved to another account…": "When a conversation moves away from the default account, its transcript is removed from `~/.claude` after the copy, so Air's built-in Claude Code integration does not keep an outdated second row of it."
-- "Lista de chats, histórico e exclusão", com o mesmo conteúdo: "Quando uma conversa sai da conta padrão, o transcrito dela é removido de `~/.claude` depois da cópia, para que a integração própria do Claude Code no Air não mantenha uma segunda linha desatualizada dela."
-- Nas limitações conhecidas (~131 e ~307), acrescente a ressalva de que isso vale enquanto o chat está na conta padrão.
+- "Chat list, history and delete", after the item "A conversation moved to another account…": "When a conversation moves away from the default account, its transcript is removed from `~/.claude` after the copy, so Air's built-in Claude Code integration does not keep an outdated second row of it."
+- "Lista de chats, histórico e exclusão", with the same content: "Quando uma conversa sai da conta padrão, o transcrito dela é removido de `~/.claude` depois da cópia, para que a integração própria do Claude Code no Air não mantenha uma segunda linha desatualizada dela."
+- In the known limitations (~131 and ~307), add the caveat that this applies while the chat is on the default account.
 
-### [x] 5. Rodar os Validation Commands
+### [x] 5. Run the Validation Commands
 
-Rode os comandos abaixo e faça a verificação manual no Air.
+Run the commands below and do the manual check in Air.
 
-> **Nota da implementação (2026-12-15).** Tarefas 1 a 4 feitas como planejado. `TranscriptTransfer.delete` reaproveitou o `deleteTree` privado que `TranscriptTransfer` já tinha, e o de `SessionManager` foi removido. `SessionManager.deleteTranscript` agora devolve 0 numa falha (antes devolvia a contagem parcial), sem efeito nos chamadores. O teste de troca entre contas e o de troca para a conta padrão fazem um primeiro prompt antes da troca, para que exista o que copiar. Reprodução: com a chamada a `removeWatchedOrigin` desligada, o teste novo falhou em `SessionManagerTest.kt:1376` (o original continuava em `~/.claude`); com a correção, `:shared:test :bridge:test build` passou com 442 testes, 0 falhas e 3 ignorados. **Pendente:** a verificação manual no Air (itens 1 a 5 abaixo). Ainda não se sabe se a integração nativa remove a linha assim que o arquivo é apagado. A comparação de `removeWatchedOrigin` usa o caminho normalizado, não o real: uma conta cuja `configDir` seja um link simbólico para `~/.claude` não é limpa (caso improvável, deixado como está).
+> **Implementation note (2026-12-15).** Tasks 1 to 4 done as planned. `TranscriptTransfer.delete` reused the private `deleteTree` that `TranscriptTransfer` already had, and the one in `SessionManager` was removed. `SessionManager.deleteTranscript` now returns 0 on a failure (before it returned the partial count), with no effect on the callers. The switch test between accounts and the one switching to the default account make a first prompt before the switch, so that there is something to copy. Reproduction: with the call to `removeWatchedOrigin` disabled, the new test failed at `SessionManagerTest.kt:1376` (the original stayed in `~/.claude`); with the fix, `:shared:test :bridge:test build` passed with 442 tests, 0 failures and 3 ignored. **Pending:** the manual check in Air (items 1 to 5 below). It is not yet known whether the native integration removes the row as soon as the file is deleted. The comparison in `removeWatchedOrigin` uses the normalized path, not the real one: an account whose `configDir` is a symbolic link to `~/.claude` is not cleaned (an unlikely case, left as is).
 
 ## Validation Commands
 
@@ -110,29 +110,29 @@ Rode os comandos abaixo e faça a verificação manual no Air.
 export JAVA_HOME="/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home"
 IDE="/Applications/IntelliJ IDEA.app/Contents"
 
-# Antes da correção: o novo teste reproduz o bug (falha porque o transcrito continua em ~/.claude).
+# Before the fix: the new test reproduces the bug (it fails because the transcript stays in ~/.claude).
 ./gradlew :bridge:test --tests '*SessionManagerTest.switching away from the default account*' -PplatformLocalPath="$IDE"
 
-# Depois da correção: os testes afetados e os novos.
+# After the fix: the affected tests and the new ones.
 ./gradlew :bridge:test --tests '*SessionManagerTest*' --tests '*TranscriptTransferTest*' --tests '*SessionAccountsTest*' -PplatformLocalPath="$IDE"
 
-# Sem regressões: todos os testes e o build completo.
+# No regressions: all tests and the full build.
 ./gradlew :shared:test :bridge:test -PplatformLocalPath="$IDE"
 ./gradlew build -PplatformLocalPath="$IDE"
 ```
 
-Verificação manual no Air (o watcher da integração nativa não pode ser simulado em teste):
+Manual check in Air (the native integration's watcher cannot be simulated in a test):
 
-1. `./gradlew bumpBuild`, depois `./gradlew buildPlugin -PplatformLocalPath="$IDE"`, atualize o plugin e reinicie o IDE.
-2. Repita os Steps to Reproduce.
-3. Confira em `bridge-default.log` as linhas `account switch … copied=1` e `account switch origin removed session=<id> entries=…`, e que `~/.claude/projects/<cwd>/<id>.jsonl` não existe mais.
-4. Na lista do Air, a conversa aparece uma só vez, sob **Claude Code · <conta padrão>**, e a data dela acompanha a conta nova. Se a linha nativa só sumir depois de reiniciar o IDE, registre isso em Notes do ADR final: o Air não remove a linha na hora quando o arquivo é apagado.
-5. Abra a conversa pela lista: o histórico aparece inteiro e a próxima mensagem continua na conta nova (`--resume <id>` com o `CLAUDE_CONFIG_DIR` dela).
+1. `./gradlew bumpBuild`, then `./gradlew buildPlugin -PplatformLocalPath="$IDE"`, update the plugin and restart the IDE.
+2. Repeat the Steps to Reproduce.
+3. Check in `bridge-default.log` the lines `account switch … copied=1` and `account switch origin removed session=<id> entries=…`, and that `~/.claude/projects/<cwd>/<id>.jsonl` no longer exists.
+4. In Air's list, the conversation appears only once, under **Claude Code · <default account>**, and its date follows the new account. If the native row only disappears after restarting the IDE, record this in the Notes of the final ADR: Air does not remove the row right away when the file is deleted.
+5. Open the conversation from the list: the history appears in full and the next message continues on the new account (`--resume <id>` with its `CLAUDE_CONFIG_DIR`).
 
 ## Notes
 
-- **Mudança de comportamento documentada no ADR-007.** "The origin account keeps a copy frozen at the moment of the switch" deixa de valer quando a origem é a conta padrão. Consequência: se a conta em uso for removida em Settings, o `session/load` cai na conta do agente (`SessionManager.accountOf`) e não encontra mais a cópia congelada, então começa uma conversa nova com o mesmo id. Isso só acontece quando a conta em uso é apagada. Registre no ADR ao rodar `/codeadvisor-dev:finalize`.
-- Voltar para a conta padrão (Personal → padrão) copia o transcrito de novo para `~/.claude`, e a integração nativa volta a listá-lo. Esse é o caso genérico do ADR-003 (chat que **está** na conta padrão) e continua fora de escopo.
-- `SessionAccounts.copies` pode citar a conta padrão depois que o arquivo dela foi removido (chat que foi para a padrão e saiu de novo). É inofensivo: `session/delete` usa `deleteIfExists`.
-- Encontrado na análise e **fora deste plano**: o comentário de `applyPendingAccount` diz que uma cópia não aplicada ("account switch skipped") é inofensiva porque "listings read the recorded associations only". Isso não é verdade. `listSessions` lista os arquivos da própria conta (`SessionManager.kt:119-123`), então essa cópia sem registro aparece como linha normal no agente da conta de destino, e `session/delete` na origem não a remove. Não foi o que aconteceu neste caso (a troca foi aplicada, `copied=1`). Vale um bug próprio.
-- Sem novas dependências e sem novos arquivos de produção.
+- **Behavior change documented in ADR-007.** "The origin account keeps a copy frozen at the moment of the switch" stops holding when the origin is the default account. Consequence: if the account in use is removed in Settings, `session/load` falls back to the agent's account (`SessionManager.accountOf`) and no longer finds the frozen copy, so a new conversation starts with the same id. This only happens when the account in use is deleted. Record it in the ADR when running `/codeadvisor-dev:finalize`.
+- Switching back to the default account (Personal → default) copies the transcript again to `~/.claude`, and the native integration lists it again. This is the generic ADR-003 case (chat that **is** on the default account) and remains out of scope.
+- `SessionAccounts.copies` may cite the default account after its file was removed (chat that went to the default and left again). It is harmless: `session/delete` uses `deleteIfExists`.
+- Found in the analysis and **outside this plan**: the comment of `applyPendingAccount` says that an unapplied copy ("account switch skipped") is harmless because "listings read the recorded associations only". That is not true. `listSessions` lists the files of the account itself (`SessionManager.kt:119-123`), so this unrecorded copy shows up as a normal row in the agent of the target account, and `session/delete` on the origin does not remove it. That is not what happened in this case (the switch was applied, `copied=1`). It deserves a bug of its own.
+- No new dependencies and no new production files.

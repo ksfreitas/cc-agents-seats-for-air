@@ -1,41 +1,41 @@
-# Tasks: Conector do Air Claude Accounts
+# Tasks: Air Claude Accounts connector
 
 **Branch**: `air-agent-connector`
 **Specs**: [spec.md](spec.md)
 **Architecture**: [architecture.md](architecture.md)
 **Status**: Completed ✅
 
-## Phase 1: Renomeação mecânica ✅ (~1h)
+## Phase 1: Mechanical rename ✅ (~1h)
 
-⚠️ CRITICAL: bloqueia as fases seguintes, porque muda os caminhos de todos os arquivos.
+⚠️ CRITICAL: blocks the following phases, because it changes the paths of all files.
 
-- [x] T001 [US8] Mover os diretórios de pacote `br/com/ksfreitas/agentseats` para `br/com/ksfreitas/airclaudeaccounts` em `src`, `shared/src` e `bridge/src` (main e test).
-- [x] T002 [US8] Trocar os textos em todos os `.kt`, `.kts`, `.xml`, `.properties` e no `gradle.properties` e `settings.gradle.kts`, na ordem da tabela da Decisão 2.
-- [x] T003 [US8] Renomear os arquivos: classes `AgentSeats*`, `ProjectSeatConfigurable` e os bundles `AgentSeatsBundle*.properties`.
+- [x] T001 [US8] Move the package directories `br/com/ksfreitas/agentseats` to `br/com/ksfreitas/airclaudeaccounts` in `src`, `shared/src` and `bridge/src` (main and test).
+- [x] T002 [US8] Replace the texts in all `.kt`, `.kts`, `.xml`, `.properties` files and in `gradle.properties` and `settings.gradle.kts`, in the order of the table in Decision 2.
+- [x] T003 [US8] Rename the files: classes `AgentSeats*`, `ProjectSeatConfigurable` and the bundles `AgentSeatsBundle*.properties`.
 
-**Checkpoint**: ✋ build e testes passam; o grep de `agentseats`/`Agent Seats` só encontra `specs/` e a migração.
+**Checkpoint**: ✋ build and tests pass; the grep for `agentseats`/`Agent Seats` only finds `specs/` and the migration.
 
-## Phase 2: Migração, configurações e documentação ✅ (~1h)
+## Phase 2: Migration, settings and documentation ✅ (~1h)
 
-- [x] T004 [P] [US8] `AirClaudeAccountsPaths.resolveHome` com os três casos e os testes (pasta nova existe; antiga movida; nenhuma).
-- [x] T005 [P] [US3] `plugin.xml`: `parentId="com.intellij.air.settings"` nos dois configuráveis, a ação `ManageAccountsAction` no menu Tools e as chaves en e pt_BR.
-- [x] T006 [P] [US8] AGENTS.md, README.md, CHANGELOG.md e `docs/manual-test.md`: nome novo, pasta nova, aviso para desinstalar o "Agent Seats" e possível novo login no macOS; regra de nomes atualizada; bloqueio do card e do ícone registrado.
+- [x] T004 [P] [US8] `AirClaudeAccountsPaths.resolveHome` with the three cases and the tests (new folder exists; old one moved; none).
+- [x] T005 [P] [US3] `plugin.xml`: `parentId="com.intellij.air.settings"` in both configurables, the `ManageAccountsAction` action in the Tools menu and the en and pt_BR keys.
+- [x] T006 [P] [US8] AGENTS.md, README.md, CHANGELOG.md and `docs/manual-test.md`: new name, new folder, warning to uninstall "Agent Seats" and a possible new login on macOS; naming rule updated; block of the card and icon recorded.
 
-**Checkpoint**: ✋ build, testes, `bumpBuild` e zip.
+**Checkpoint**: ✋ build, tests, `bumpBuild` and zip.
 
 **Notes (2026-12-13)**:
 
-- A Fase 1 foi refeita por um agente com PowerShell, porque o primeiro não podia mover pastas.
-- O build final passou com 300 testes e nenhuma falha, e gerou `air-claude-accounts-0.1.2.zip`.
-- O caminho das configurações nos documentos foi corrigido para Settings > AI > Air, porque a página do Air fica dentro do grupo "AI".
+- Phase 1 was redone by an agent with PowerShell, because the first one could not move folders.
+- The final build passed with 300 tests and no failures, and generated `air-claude-accounts-0.1.2.zip`.
+- The settings path in the documents was corrected to Settings > AI > Air, because the Air page is inside the "AI" group.
 
 ## Dependencies & Execution Order
 
-A Fase 1 vem antes de tudo. Na Fase 2, T004, T005 e T006 tocam arquivos diferentes e rodam em paralelo.
+Phase 1 comes before everything. In Phase 2, T004, T005 and T006 touch different files and run in parallel.
 
 ## Implementation Strategy
 
-Renomeação feita por um único agente, que é mecânica e toca tudo. Depois, três agentes em paralelo.
+The rename is done by a single agent, because it is mechanical and touches everything. Then, three agents in parallel.
 
 ## Progress Tracking
 

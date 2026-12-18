@@ -1,84 +1,84 @@
-# Bug: Cada chat da conta padrão aparece duas vezes na lista do Air
+# Bug: Each chat of the default account appears twice in the Air list
 
 ## Bug Description
 
-Observado em 2026-12-15 com o agente **Claude Code · Codebit** (perfil `default`, pasta `~/.claude`):
+Observed on 2026-12-15 with the agent **Claude Code · Codebit** (profile `default`, folder `~/.claude`):
 
-- Chat `8bad3210-b6a4-4abd-8fbb-033bba9ed25f` (`~/Codebit/codebit-codebot-ai`, `/ks-codereview SGM 108797`): duas linhas "now" com o mesmo título, uma com o ícone do Claude (✳) e outra com `•••`.
-- Chat `7f32541d-d231-49ba-8d43-a8470b8352c1` (`~/GitHub/cc-agents-seats-for-air`, `/codeadvisor-dev:fast:bug começou a duplicar…`): duas linhas `•••` com o mesmo título.
-- O usuário apagou a linha extra do `8bad3210` duas vezes, e ela voltou no prompt seguinte (inclusive no de `/ks-conversation-title`).
+- Chat `8bad3210-b6a4-4abd-8fbb-033bba9ed25f` (`~/Codebit/codebit-codebot-ai`, `/ks-codereview SGM 108797`): two rows "now" with the same title, one with the Claude icon (✳) and the other with `•••`.
+- Chat `7f32541d-d231-49ba-8d43-a8470b8352c1` (`~/GitHub/cc-agents-seats-for-air`, `/codeadvisor-dev:fast:bug começou a duplicar…`): two rows `•••` with the same title.
+- The user deleted the extra row of `8bad3210` twice, and it came back on the next prompt (including the one for `/ks-conversation-title`).
 
-Esperado: um chat, uma linha, em qualquer conta. Atual: na conta padrão, cada chat ganha uma segunda linha, a "linha nativa". Ela abre o Claude Code em terminal sobre o mesmo transcrito, volta a cada prompt depois de apagada e, quando é apagada, provavelmente leva o histórico do chat junto (ver Root Cause Analysis).
+Expected: one chat, one row, in any account. Current: in the default account, each chat gets a second row, the "native row". It opens Claude Code in a terminal on the same transcript, comes back after every prompt once it is deleted and, when deleted, probably takes the chat history with it (see Root Cause Analysis).
 
 ## Problem Statement
 
-A conta padrão roda o `claude` sem `CLAUDE_CONFIG_DIR`, então os transcritos vão para `~/.claude/projects/<cwd>/`. A integração nativa do Claude Code no Air vigia só essa pasta (`ClaudeStoreThreadBackend - Starting Claude threads watcher … bases={home=/Users/cassio/.claude}`) e registra como sessão própria cada transcrito que aparece ali. As contas com pasta própria (`~/.cc-agents-seats-for-air/profiles/<id>/claude`) nunca duplicam.
+The default account runs `claude` without `CLAUDE_CONFIG_DIR`, so the transcripts go to `~/.claude/projects/<cwd>/`. The native Claude Code integration in Air watches only that folder (`ClaudeStoreThreadBackend - Starting Claude threads watcher … bases={home=/Users/cassio/.claude}`) and registers as its own session each transcript that appears there. Accounts with their own folder (`~/.cc-agents-seats-for-air/profiles/<id>/claude`) never duplicate.
 
-O ADR-003 conhecia o problema e o deixou só com um aviso no README. O ADR-009 tirou a linha congelada que sobrava depois de uma troca de conta, mas não a linha de um chat que roda na conta padrão.
+ADR-003 knew about the problem and left it with only a warning in the README. ADR-009 removed the frozen row left over after an account switch, but not the row of a chat that runs in the default account.
 
 ## Solution Statement
 
-Dar à conta padrão uma pasta de configuração própria, como as outras contas já têm: `~/.cc-agents-seats-for-air/profiles/default/claude`. O `claude` da conta padrão deixa de gravar em `~/.claude/projects` e o Air deixa de criar a linha nativa. Esconder a linha com os internos do Air continua proibido pelo AGENTS.md, e o Claude Code não tem opção para gravar os transcritos em outra pasta sem `CLAUDE_CONFIG_DIR`.
+Give the default account its own config directory, as the other accounts already have: `~/.cc-agents-seats-for-air/profiles/default/claude`. The default account's `claude` stops writing to `~/.claude/projects` and Air stops creating the native row. Hiding the row with Air's internals is still forbidden by AGENTS.md, and Claude Code has no option to write transcripts to another folder without `CLAUDE_CONFIG_DIR`.
 
-Quase todo o código que trata a conta padrão de forma especial usa `configDir == null`, não o id: `ClaudeLocator.environmentFor`, `ClaudeCommand.userSettingsArgs`, `ClaudeCli` (login, logout e comando manual) e `claudeDirOf`. Preencher `configDir` faz o login, o logout, o `--settings ~/.claude/settings.json` e o ambiente seguirem a pasta nova sem mudar esses pontos. O plano altera:
+Almost all code that treats the default account in a special way uses `configDir == null`, not the id: `ClaudeLocator.environmentFor`, `ClaudeCommand.userSettingsArgs`, `ClaudeCli` (login, logout and manual command) and `claudeDirOf`. Filling `configDir` makes the login, the logout, the `--settings ~/.claude/settings.json` and the environment follow the new folder without changing those points. The plan changes:
 
-1. **Perfil.** `ProfileStore` grava `configDir = profiles/default/claude` na conta padrão: nas instalações novas e, uma vez, nas que têm `null`. Um valor editado à mão é mantido.
-2. **Pasta preparada.** `ProfileOperations.repairSharing` deixa de pular a conta padrão. Assim, na partida do IDE, `ConfigDirLinker.prepare` cria a pasta, os links `skills`, `agents`, `commands` e `plugins`, e o `CLAUDE.md` com `@~/.claude/CLAUDE.md`, como já faz com as outras contas.
-3. **Histórico de `~/.claude`.** O bridge passa a tratar `~/.claude` como pasta legada da conta padrão:
-   - **Lista:** os transcritos legados continuam na lista do agente padrão. Quando o mesmo id existe nas duas pastas, vale o da pasta nova.
-   - **Abrir:** ao abrir (`session/load`) um chat que só existe na pasta legada, o transcrito é copiado para a pasta nova com `TranscriptTransfer.copy` e retomado ali. A origem em `~/.claude` nunca é apagada nesse passo, porque pode ser uma sessão do terminal ou do Claude Desktop.
-   - **Excluir:** `session/delete` também apaga a cópia legada, como faz hoje.
-4. **Login uma vez.** No macOS o Claude Code guarda o login no Keychain pela pasta de configuração (ADR-004), e no Linux e no Windows em `.credentials.json` dentro dela. A conta padrão fica deslogada até um **Sign In…** (`claude auth login` com a pasta nova). Nenhuma credencial é lida, copiada nem ligada por link. Uma notificação na primeira partida avisa disso.
-5. **Docs.** Um ADR novo substitui a alternativa recusada no ADR-003. Também mudam README (EN e pt-BR), CHANGELOG, `docs/architecture.md`, `docs/api.md` e `docs/manual-test.md`.
+1. **Profile.** `ProfileStore` writes `configDir = profiles/default/claude` to the default account: in new installs and, once, in those that have `null`. A value edited by hand is kept.
+2. **Prepared folder.** `ProfileOperations.repairSharing` no longer skips the default account. So, at IDE startup, `ConfigDirLinker.prepare` creates the folder, the links `skills`, `agents`, `commands` and `plugins`, and the `CLAUDE.md` with `@~/.claude/CLAUDE.md`, as it already does for the other accounts.
+3. **History in `~/.claude`.** The bridge starts treating `~/.claude` as the legacy folder of the default account:
+   - **List:** the legacy transcripts stay in the list of the default agent. When the same id exists in both folders, the one from the new folder counts.
+   - **Open:** when opening (`session/load`) a chat that exists only in the legacy folder, the transcript is copied to the new folder with `TranscriptTransfer.copy` and resumed there. The source in `~/.claude` is never deleted in this step, because it may be a session from the terminal or from Claude Desktop.
+   - **Delete:** `session/delete` also deletes the legacy copy, as it does today.
+4. **Login once.** On macOS, Claude Code stores the login in the Keychain by config directory (ADR-004), and on Linux and Windows in `.credentials.json` inside it. The default account stays signed out until a **Sign In…** (`claude auth login` with the new folder). No credential is read, copied or linked. A notification on the first startup warns about this.
+5. **Docs.** A new ADR replaces the alternative rejected in ADR-003. README (EN and pt-BR), CHANGELOG, `docs/architecture.md`, `docs/api.md` and `docs/manual-test.md` also change.
 
 ## Steps to Reproduce
 
-1. No Air, abra um chat novo em **Claude Code · <conta padrão>** em qualquer projeto.
-2. Envie um prompt.
-3. Cerca de 1 a 5 s depois, a lista mostra uma segunda linha com o mesmo título, e o `idea.log` registra `session identity registered: … currentAgentIdentity=claude:<id>`.
-4. Apague essa linha e envie outro prompt: ela volta com outro `localSessionId`.
+1. In Air, open a new chat in **Claude Code · <default account>** in any project.
+2. Send a prompt.
+3. About 1 to 5 s later, the list shows a second row with the same title, and `idea.log` records `session identity registered: … currentAgentIdentity=claude:<id>`.
+4. Delete that row and send another prompt: it comes back with another `localSessionId`.
 
-Com qualquer conta não padrão, o passo 3 não acontece.
+With any non-default account, step 3 does not happen.
 
 ## Root Cause Analysis
 
-Evidências de 2026-12-15 (`bridge-*.log` em UTC, `idea.log` em BRT, UTC-3):
+Evidence from 2026-12-15 (`bridge-*.log` in UTC, `idea.log` in BRT, UTC-3):
 
-- **O bridge não duplica.** `session/new` e `session/list` mostram uma só sessão por chat. Para o `8bad3210`, o `session/list` às 19:25:57Z deu `count=1`.
-- **O Air registra a linha nativa sozinho, segundos depois do primeiro prompt na conta padrão.**
-  - `8bad3210`: prompt às 16:25:43, `claude:8bad3210…` registrado às 16:25:47.688 (`local:38ebf589…`).
-  - `7f32541d`: prompt às 16:26:47, `claude:7f32541d…` registrado às 16:26:51.525 (`local:8542ac70…`).
-- **Não precisa de troca de conta.** Os dois chats acima ganharam a linha sem troca. A troca *para* a conta padrão também cria a linha, porque copia o transcrito para `~/.claude`: `64ea39b0…` (`account switch … from=personal-3d5a to=default copied=1` às 18:26:23Z, linha registrada às 15:26:24 BRT) e `0d6da34e…` (`copied=2`). O ADR-009 já anotava esse caso.
-- **Tirar o arquivo de `~/.claude` tira a linha.** No `7f32541d`, a troca para Personal às 19:29:05.697Z removeu a origem (`account switch origin removed … entries=1`). O Air descartou a linha nativa 0,6 s depois (`Agent Sessions frontend state dropped 1 sessions … local:8542ac70…`, 16:29:06.291), e o chat não ganhou mais linha nos prompts seguintes. Isso prova que a correção funciona, e responde ao ponto A13 do `docs/manual-test.md` (ADR-009): a linha some na hora.
-- **Apagar a linha não resolve, porque ela volta.** No `8bad3210` o usuário apagou a linha às 16:26:59 (`Session delete completed: agent=claude … local:38ebf589…`) e às 16:30:28 (`local:3ea7108c…`). O prompt das 16:29:49 fez o Air registrar a segunda (`local:3ea7108c…`, 16:29:51).
-- **Apagar a linha provavelmente apaga o histórico.** A linha nativa e o chat do plugin usam o mesmo `~/.claude/projects/…/<id>.jsonl`. Depois dos deletes, o `8bad3210….jsonl` ficou com 7 linhas e 2568 bytes, só com o que veio depois das 16:30:40, embora o chat tenha rodado um `/ks-codereview` longo. A pasta `subagents/` ficou. Não há cópia anterior para confirmar o tamanho original.
-- **A linha aberta sobe um segundo `claude`.** Às 16:26:02 a linha nativa do `8bad3210` foi aberta pela lista (`Opening Thread View … agent=claude, target=terminal.claude, entryPoint=TREE_ROW`), o que subiu um segundo `claude` sobre o mesmo transcrito.
-- **Não é regressão do 0.1.17.** Há identidades `claude:` da conta padrão no `idea.3.log` desde 2026-12-14 13:21.
+- **The bridge does not duplicate.** `session/new` and `session/list` show a single session per chat. For `8bad3210`, `session/list` at 19:25:57Z gave `count=1`.
+- **Air registers the native row by itself, seconds after the first prompt in the default account.**
+  - `8bad3210`: prompt at 16:25:43, `claude:8bad3210…` registered at 16:25:47.688 (`local:38ebf589…`).
+  - `7f32541d`: prompt at 16:26:47, `claude:7f32541d…` registered at 16:26:51.525 (`local:8542ac70…`).
+- **No account switch is needed.** The two chats above got the row without a switch. The switch *to* the default account also creates the row, because it copies the transcript to `~/.claude`: `64ea39b0…` (`account switch … from=personal-3d5a to=default copied=1` at 18:26:23Z, row registered at 15:26:24 BRT) and `0d6da34e…` (`copied=2`). ADR-009 already noted this case.
+- **Removing the file from `~/.claude` removes the row.** In `7f32541d`, the switch to Personal at 19:29:05.697Z removed the source (`account switch origin removed … entries=1`). Air dropped the native row 0.6 s later (`Agent Sessions frontend state dropped 1 sessions … local:8542ac70…`, 16:29:06.291), and the chat got no more rows in the following prompts. This proves that the fix works, and answers point A13 of `docs/manual-test.md` (ADR-009): the row disappears right away.
+- **Deleting the row does not solve it, because it comes back.** In `8bad3210` the user deleted the row at 16:26:59 (`Session delete completed: agent=claude … local:38ebf589…`) and at 16:30:28 (`local:3ea7108c…`). The prompt at 16:29:49 made Air register the second one (`local:3ea7108c…`, 16:29:51).
+- **Deleting the row probably deletes the history.** The native row and the plugin's chat use the same `~/.claude/projects/…/<id>.jsonl`. After the deletes, `8bad3210….jsonl` was left with 7 lines and 2568 bytes, only with what came after 16:30:40, even though the chat had run a long `/ks-codereview`. The `subagents/` folder was left. There is no earlier copy to confirm the original size.
+- **Opening the row starts a second `claude`.** At 16:26:02 the native row of `8bad3210` was opened from the list (`Opening Thread View … agent=claude, target=terminal.claude, entryPoint=TREE_ROW`), which started a second `claude` on the same transcript.
+- **It is not a regression of 0.1.17.** There are `claude:` identities of the default account in `idea.3.log` since 2026-12-14 13:21.
 
-Cadeia causal: conta padrão sem `CLAUDE_CONFIG_DIR` → transcrito em `~/.claude/projects/<cwd>/` → o watcher do Air registra cada transcrito novo como sessão nativa → duas linhas para o mesmo chat. Apagar a linha apaga o arquivo compartilhado, e o próximo prompt recria o arquivo e a linha.
+Causal chain: default account without `CLAUDE_CONFIG_DIR` → transcript in `~/.claude/projects/<cwd>/` → Air's watcher registers each new transcript as a native session → two rows for the same chat. Deleting the row deletes the shared file, and the next prompt recreates the file and the row.
 
-Por que o ADR-003 recusou a pasta própria, e como este plano trata cada ponto:
+Why ADR-003 rejected the own folder, and how this plan handles each point:
 
-- **Perde o login.** Vira um **Sign In…** único, pelo caminho permitido (`claude auth login`), com notificação.
-- **Perde o histórico.** A pasta legada fica listada e é copiada ao abrir (passo 3 da solução).
-- **Perde as sessões de terminal.** `~/.claude` fica intacta: o terminal e o Claude Desktop continuam usando a pasta como hoje.
+- **Loses the login.** It becomes a single **Sign In…**, through the allowed path (`claude auth login`), with a notification.
+- **Loses the history.** The legacy folder stays listed and is copied on open (step 3 of the solution).
+- **Loses the terminal sessions.** `~/.claude` stays intact: the terminal and Claude Desktop keep using the folder as they do today.
 
 ## Relevant Files
 
-- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/ProfileStore.kt`: `load` (27-36, condição `complete`), `normalize` (131-137, cria a conta padrão com `null` na linha 134). Recebe a migração do `configDir` da conta padrão.
-- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/Profile.kt`: `configDir`, `isDefault`, `DEFAULT_ID`. Só KDoc muda.
-- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/CcAgentsSeatsForAirPaths.kt`: `defaultClaudeDir` (43), `profileConfigDir` (46). Não muda.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileOperations.kt`: `repairSharing` (108-118, `if (profile.isDefault) continue` na linha 112).
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/CcAgentsSeatsForAirStartup.kt`: `checkSharing` (50-58). Recebe a notificação de novo login.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/notifications/CcAgentsSeatsForAirNotifier.kt`: nova notificação.
-- `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` e `CcAgentsSeatsForAirBundle_pt_BR.properties`: textos da notificação.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/claude/ClaudeCli.kt`: login, logout e `manualLoginCommand` (66-88) já seguem `configDir`. Nada muda, só conferir.
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/ClaudeDirs.kt`: recebe `legacyClaudeDirOf(profile, paths)`.
+- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/ProfileStore.kt`: `load` (27-36, `complete` condition), `normalize` (131-137, creates the default account with `null` on line 134). Receives the migration of the default account's `configDir`.
+- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/Profile.kt`: `configDir`, `isDefault`, `DEFAULT_ID`. Only the KDoc changes.
+- `shared/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/shared/CcAgentsSeatsForAirPaths.kt`: `defaultClaudeDir` (43), `profileConfigDir` (46). Does not change.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/profiles/ProfileOperations.kt`: `repairSharing` (108-118, `if (profile.isDefault) continue` on line 112).
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/CcAgentsSeatsForAirStartup.kt`: `checkSharing` (50-58). Receives the new-login notification.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/notifications/CcAgentsSeatsForAirNotifier.kt`: new notification.
+- `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` and `CcAgentsSeatsForAirBundle_pt_BR.properties`: notification texts.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/claude/ClaudeCli.kt`: login, logout and `manualLoginCommand` (66-88) already follow `configDir`. Nothing changes, just check.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/ClaudeDirs.kt`: receives `legacyClaudeDirOf(profile, paths)`.
 - `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SessionManager.kt`: `listSessions` (116-130), `deleteSession` (184-215), `createSession` (259-290), `transcriptExists` (323-336), `replayTranscript` (342-351).
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptTransfer.kt`: `copy` (36-54) e `delete` (70-103), reaproveitados sem mudança.
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/Session.kt`: `removeWatchedOrigin` (700-719). Fica como está e continua valendo para um `configDir` que aponte para `~/.claude` à mão.
-- Testes: `shared/src/test/…/ProfileStoreTest.kt`, `src/test/…/profiles/ProfileOperationsTest.kt`, `bridge/src/test/…/session/SessionManagerTest.kt` (fixtures da conta padrão, ver tarefa 6).
-- Docs: `README.md` (≈110-111 e 132, e os trechos em português), `CHANGELOG.md`, `docs/architecture.md` (≈61), `docs/api.md` (≈26), `docs/manual-test.md`, `docs/adr/003-…`, `docs/adr/004-…`, `docs/adr/009-…`.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptTransfer.kt`: `copy` (36-54) and `delete` (70-103), reused without change.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/Session.kt`: `removeWatchedOrigin` (700-719). Stays as it is and still applies to a `configDir` that points to `~/.claude` by hand.
+- Tests: `shared/src/test/…/ProfileStoreTest.kt`, `src/test/…/profiles/ProfileOperationsTest.kt`, `bridge/src/test/…/session/SessionManagerTest.kt` (default account fixtures, see task 6).
+- Docs: `README.md` (≈110-111 and 132, and the Portuguese passages), `CHANGELOG.md`, `docs/architecture.md` (≈61), `docs/api.md` (≈26), `docs/manual-test.md`, `docs/adr/003-…`, `docs/adr/004-…`, `docs/adr/009-…`.
 
 ### New Files
 
@@ -86,125 +86,125 @@ Por que o ADR-003 recusou a pasta própria, e como este plano trata cada ponto:
 
 ## Step by Step Tasks
 
-### [x] 1. Conta padrão com `configDir` próprio (`shared`)
+### [x] 1. Default account with its own `configDir` (`shared`)
 
-- `ProfileStore.normalize`: a conta padrão criada passa a ter `configDir = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir(Profile.DEFAULT_ID))`.
-- Migração: uma entrada `default` com `configDir` ausente ou `null` recebe esse mesmo valor. Um `configDir` não nulo (editado à mão) nunca é trocado.
-- `ProfileStore.load`: a condição `complete` também exige que a conta padrão tenha `configDir` não nulo, para a migração ser gravada uma vez com `JsonFiles.update`, que já usa o lock.
-- KDoc em inglês em `Profile.configDir` e em `ProfileStore.load`: nenhuma conta usa `~/.claude` como pasta de configuração, e `null` só aparece em arquivos antigos, migrados no `load`.
+- `ProfileStore.normalize`: the default account created now has `configDir = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir(Profile.DEFAULT_ID))`.
+- Migration: a `default` entry with `configDir` missing or `null` gets that same value. A non-null `configDir` (edited by hand) is never replaced.
+- `ProfileStore.load`: the `complete` condition also requires the default account to have a non-null `configDir`, so the migration is written once with `JsonFiles.update`, which already uses the lock.
+- KDoc in English on `Profile.configDir` and `ProfileStore.load`: no account uses `~/.claude` as its config directory, and `null` only appears in old files, migrated on `load`.
 
-### [x] 2. Preparar a pasta da conta padrão (plugin)
+### [x] 2. Prepare the default account folder (plugin)
 
-- `ProfileOperations.repairSharing`: remover `if (profile.isDefault) continue` e manter `val dir = profile.configDir ?: continue`. Atualizar o KDoc ("every profile with its own folder").
-- `CcAgentsSeatsForAirStartup.checkSharing`: antes de `repairSharing`, anotar se `paths.profileConfigDir(Profile.DEFAULT_ID)` ainda não existe. Se não existia e passou a existir, mostrar uma vez a notificação `notification.defaultAccount.ownFolder`: a conta padrão agora tem pasta própria para não duplicar chats no Air, entre em **Settings > AI > Air > CC Agents Seats for Air** e clique em **Sign In…**. A notificação tem uma ação que abre essas configurações.
-- Bundle (EN e pt-BR): chaves novas nos dois arquivos.
+- `ProfileOperations.repairSharing`: remove `if (profile.isDefault) continue` and keep `val dir = profile.configDir ?: continue`. Update the KDoc ("every profile with its own folder").
+- `CcAgentsSeatsForAirStartup.checkSharing`: before `repairSharing`, note whether `paths.profileConfigDir(Profile.DEFAULT_ID)` does not exist yet. If it did not exist and now exists, show the notification `notification.defaultAccount.ownFolder` once: the default account now has its own folder so chats are not duplicated in Air, go to **Settings > AI > Air > CC Agents Seats for Air** and click **Sign In…**. The notification has an action that opens those settings.
+- Bundle (EN and pt-BR): new keys in both files.
 
-### [x] 3. Pasta legada no bridge (`ClaudeDirs.kt`)
+### [x] 3. Legacy folder in the bridge (`ClaudeDirs.kt`)
 
-- Criar `internal fun legacyClaudeDirOf(profile: Profile, paths: CcAgentsSeatsForAirPaths): Path?`. Ela devolve `paths.defaultClaudeDir` quando `profile.isDefault` e `claudeDirOf(profile, paths)` é outra pasta (comparar com `toAbsolutePath().normalize()`), e `null` nos outros casos. KDoc: a pasta legada só é lida, ou copiada a partir dela, e nunca recebe escrita.
+- Create `internal fun legacyClaudeDirOf(profile: Profile, paths: CcAgentsSeatsForAirPaths): Path?`. It returns `paths.defaultClaudeDir` when `profile.isDefault` and `claudeDirOf(profile, paths)` is another folder (compare with `toAbsolutePath().normalize()`), and `null` in the other cases. KDoc: the legacy folder is only read, or copied from, and never receives writes.
 
-### [x] 4. Lista, abertura e exclusão com a pasta legada (`SessionManager.kt`)
+### [x] 4. List, open and delete with the legacy folder (`SessionManager.kt`)
 
 - **`listSessions`:**
-  - Depois de montar `listed` com a pasta própria, quando `legacyClaudeDirOf(bridgeProfile)` não é nulo, acrescentar `TranscriptIndex(legacy).list(cwd)` para os ids que não estão em `listed` nem em `hidden`.
-  - No laço origem → conta, quando `account` é a conta padrão e `summary` da pasta própria dá `null`, usar `summary` da pasta legada. Isso cobre as associações antigas com `account=default`, por exemplo `0d6da34e`.
+  - After building `listed` with the own folder, when `legacyClaudeDirOf(bridgeProfile)` is not null, append `TranscriptIndex(legacy).list(cwd)` for the ids that are neither in `listed` nor in `hidden`.
+  - In the origin → account loop, when `account` is the default account and `summary` from the own folder gives `null`, use `summary` from the legacy folder. This covers the old associations with `account=default`, for example `0d6da34e`.
 - **`createSession`:**
-  - Antes de calcular `resumed`, quando `resumeIfPossible`, `legacyClaudeDirOf(account)` não é nulo, `!transcriptExists(account, sessionId)` e existe `<legacy>/projects/*/<id>.jsonl`, chamar `TranscriptTransfer.copy(legacy, claudeDirOf(account), sessionId)`.
-  - Registrar `session/load legacy transcript copied entries=<n>` no log.
-  - Se a cópia falhar (`IOException`, `UncheckedIOException` ou `SecurityException`), registrar só a classe da exceção e lançar `AcpError(INTERNAL_ERROR, messages.get("session.legacyCopyFailed"))`. Nunca iniciar com `--session-id` sobre um id que tem histórico: isso criaria um fork silencioso.
-  - A origem em `~/.claude` não é apagada.
-  - Mensagem nova `session.legacyCopyFailed` em `bridge.properties` e `bridge_pt_BR.properties`.
-- **`deleteSession`:** além dos `holders`, quando `legacyClaudeDirOf(bridgeProfile)` (ou o da conta padrão, se ela estiver em `holders`) não é nulo, chamar `deleteTranscript` na pasta legada, com o mesmo log e a mesma contagem parcial. Assim, excluir um chat no agente padrão continua apagando o arquivo de `~/.claude`, como hoje.
-- **Fica como está:** `transcriptExists`, `replayTranscript` (lê a pasta própria, que já tem a cópia), `Session.applyPendingAccount` e `removeWatchedOrigin`.
+  - Before computing `resumed`, when `resumeIfPossible`, `legacyClaudeDirOf(account)` is not null, `!transcriptExists(account, sessionId)` and `<legacy>/projects/*/<id>.jsonl` exists, call `TranscriptTransfer.copy(legacy, claudeDirOf(account), sessionId)`.
+  - Write `session/load legacy transcript copied entries=<n>` to the log.
+  - If the copy fails (`IOException`, `UncheckedIOException` or `SecurityException`), log only the exception class and throw `AcpError(INTERNAL_ERROR, messages.get("session.legacyCopyFailed"))`. Never start with `--session-id` on an id that has history: that would create a silent fork.
+  - The source in `~/.claude` is not deleted.
+  - New message `session.legacyCopyFailed` in `bridge.properties` and `bridge_pt_BR.properties`.
+- **`deleteSession`:** besides the `holders`, when `legacyClaudeDirOf(bridgeProfile)` (or the default account's one, if it is in `holders`) is not null, call `deleteTranscript` on the legacy folder, with the same log and the same partial count. So deleting a chat in the default agent keeps deleting the file in `~/.claude`, as it does today.
+- **Stays as it is:** `transcriptExists`, `replayTranscript` (reads the own folder, which already has the copy), `Session.applyPendingAccount` and `removeWatchedOrigin`.
 
-### [x] 5. Documentação
+### [x] 5. Documentation
 
-- **ADR-011 (novo), "The default account gets its own config folder":**
-  - Contexto, com as evidências desta análise.
-  - Decisão: tarefas 1 a 4.
-  - Alternativas: esconder a linha com os internos do Air (proibido), `--no-session-persistence` (perde o resume), mover o arquivo depois de cada turno (o Air registra em menos de 1 s).
-  - Consequências: um Sign In; `~/.claude.json` deixa de valer para a conta padrão, como já acontece nas outras contas, o que inclui servidores MCP de escopo de usuário e a confiança por projeto; chats antigos abertos no plugin divergem da cópia em `~/.claude`; o Sign Out da conta padrão deixa de deslogar o terminal.
-  - Marcar a alternativa recusada do ADR-003 e o ADR-004 (linha 19) como substituídos pelo ADR-011, com uma linha de status em cada um. O ADR-009 continua valendo para `configDir` apontado à mão para `~/.claude`.
-- **README (EN e pt-BR):**
-  - Trocar "The default account uses `~/.claude` and does not set `CLAUDE_CONFIG_DIR`…" pela regra nova.
-  - Acrescentar uma seção "Upgrading to <versão>": Sign In uma vez, o histórico de `~/.claude` continua na lista e é copiado ao abrir, e a linha nativa de chats antigos pode ser apagada sem perder o chat depois que ele for aberto no plugin.
-  - Tirar de "Known limitations" o item da linha gêmea.
+- **ADR-011 (new), "The default account gets its own config folder":**
+  - Context, with the evidence from this analysis.
+  - Decision: tasks 1 to 4.
+  - Alternatives: hide the row with Air's internals (forbidden), `--no-session-persistence` (loses the resume), move the file after each turn (Air registers it in less than 1 s).
+  - Consequences: one Sign In; `~/.claude.json` stops applying to the default account, as it already does for the other accounts, which includes user-scope MCP servers and per-project trust; old chats opened in the plugin diverge from the copy in `~/.claude`; signing out of the default account stops signing out the terminal.
+  - Mark the alternative rejected in ADR-003 and ADR-004 (line 19) as superseded by ADR-011, with a status line in each. ADR-009 still applies to a `configDir` pointed by hand to `~/.claude`.
+- **README (EN and pt-BR):**
+  - Replace "The default account uses `~/.claude` and does not set `CLAUDE_CONFIG_DIR`…" with the new rule.
+  - Add a section "Upgrading to <version>": Sign In once, the history in `~/.claude` stays in the list and is copied on open, and the native row of old chats can be deleted without losing the chat once it has been opened in the plugin.
+  - Remove the twin-row item from "Known limitations".
 - **`CHANGELOG.md`, `[Unreleased]`:**
-  - `### Fixed`: os chats da conta padrão não aparecem mais duas vezes no Air.
-  - `### Changed`: a conta padrão usa a própria pasta e pede um novo Sign In.
-- **`docs/architecture.md` (≈61) e `docs/api.md` (≈26):** atualizar a regra de pastas.
-- **`docs/manual-test.md`:** acrescentar o teste manual (Validation Commands) e marcar A13 como verificado em 2026-12-15.
+  - `### Fixed`: the default account's chats no longer appear twice in Air.
+  - `### Changed`: the default account uses its own folder and asks for a new Sign In.
+- **`docs/architecture.md` (≈61) and `docs/api.md` (≈26):** update the folder rule.
+- **`docs/manual-test.md`:** add the manual test (Validation Commands) and mark A13 as verified on 2026-12-15.
 
-### [x] 6. Testes de regressão
+### [x] 6. Regression tests
 
 **`shared` (JUnit 5), `ProfileStoreTest.kt`:**
 
 - `a new profiles file gives the default profile its own config folder`
-- `a default profile with a null configDir is migrated once to its own folder` (a segunda `load` não reescreve o arquivo: comparar o mtime ou o conteúdo)
+- `a default profile with a null configDir is migrated once to its own folder` (the second `load` does not rewrite the file: compare the mtime or the content)
 - `a hand-edited configDir of the default profile is kept`
-- Ajustar `ProfileStoreTest.kt:46` (`assertNull(default.configDir)`) e o fixture da linha ≈184, que monta a conta padrão com `"configDir":null`.
+- Adjust `ProfileStoreTest.kt:46` (`assertNull(default.configDir)`) and the fixture at line ≈184, which sets up the default account with `"configDir":null`.
 
 **Plugin (JUnit 4), `ProfileOperationsTest.kt`:**
 
-- `repairSharing prepares the default profile folder too` (links e `CLAUDE.md` em `profiles/default/claude`).
-- Ajustar os testes que esperam que a conta padrão seja pulada.
+- `repairSharing prepares the default profile folder too` (links and `CLAUDE.md` in `profiles/default/claude`).
+- Adjust the tests that expect the default account to be skipped.
 
 **`bridge` (JUnit 5), `SessionManagerTest.kt`:**
 
-- Fixtures: os testes que gravam transcritos da conta padrão em `paths.defaultClaudeDir` passam a gravar em `paths.profileConfigDir(Profile.DEFAULT_ID)` (helper `defaultDir()`). Os testes do ADR-009 (≈1498, ≈1570, ≈1645 e ≈1700) passam a montar a conta padrão com `configDir` apontado à mão para `paths.defaultClaudeDir`, para continuar cobrindo `removeWatchedOrigin`.
-- Novos:
-  - `the default account starts claude with its own config folder`: `CLAUDE_CONFIG_DIR` é `profiles/default/claude` e `--settings ~/.claude/settings.json` está presente. Antes da correção, falha.
-  - `a new chat of the default account writes nothing under the user claude folder`: o fake runner recebe a pasta da sessão; nada em `~/.claude/projects`.
+- Fixtures: the tests that write default account transcripts to `paths.defaultClaudeDir` now write to `paths.profileConfigDir(Profile.DEFAULT_ID)` (helper `defaultDir()`). The ADR-009 tests (≈1498, ≈1570, ≈1645 and ≈1700) now set up the default account with `configDir` pointed by hand to `paths.defaultClaudeDir`, to keep covering `removeWatchedOrigin`.
+- New:
+  - `the default account starts claude with its own config folder`: `CLAUDE_CONFIG_DIR` is `profiles/default/claude` and `--settings ~/.claude/settings.json` is present. Before the fix, it fails.
+  - `a new chat of the default account writes nothing under the user claude folder`: the fake runner receives the session folder; nothing in `~/.claude/projects`.
   - `listSessions of the default account shows legacy transcripts from the user claude folder`.
   - `listSessions prefers the own folder when an id exists in both`.
   - `loadSession of a legacy chat copies it to the own folder, resumes it there and keeps the origin`.
   - `loadSession fails when the legacy copy fails and does not start claude`.
   - `deleteSession of the default account also deletes the legacy copy`.
   - `listSessions of the origin falls back to the legacy transcript of an old default association`.
-- Conferir que `ClaudeCommandTest` (`settingsOmittedWhenConfigDirNullEvenIfFileExists`, `inheritedConfigDirIsRemovedWhenConfigDirNull`) e `CommandProbeTest` (≈39-56) continuam verdes: eles testam `configDir == null`, que segue válido para arquivos antigos.
+- Check that `ClaudeCommandTest` (`settingsOmittedWhenConfigDirNullEvenIfFileExists`, `inheritedConfigDirIsRemovedWhenConfigDirNull`) and `CommandProbeTest` (≈39-56) stay green: they test `configDir == null`, which still applies to old files.
 
-### [x] 7. Rodar os Validation Commands
+### [x] 7. Run the Validation Commands
 
 ### Status (2026-12-15)
 
-- [x] 1. `ProfileStore`: conta padrão nova e migrada com `configDir = profiles/default/claude`; valor editado à mão é mantido.
-- [x] 2. `repairSharing` prepara a pasta da conta padrão; notificação `notification.defaultAccountOwnFolder.*` com ação para abrir as configurações. O título ficou "Sign in to the default account" (sem "again"), porque numa instalação nova a notificação também aparece.
-- [x] 3. `legacyClaudeDirOf` em `ClaudeDirs.kt`.
-- [x] 4. `listSessions`, `createSession` → `adoptLegacyTranscript`, `deleteTranscript`/`deleteTranscriptIn` e `transcriptExistsIn` em `SessionManager.kt`; mensagem `session.legacyCopyFailed` nos dois idiomas.
-- [x] 5. ADR-011 novo; notas em ADR-003, ADR-004 e ADR-009 (A13 marcado como verificado); README (EN e pt-BR, seção "Upgrading to 0.1.18"); CHANGELOG; `architecture.md`, `api.md`, `manual-test.md` (A15).
-- [x] 6. Testes: 3 novos em `ProfileStoreTest`, 1 em `ProfileOperationsTest` e 7 em `SessionManagerTest`. 22 testes existentes do bridge foram ajustados: fixtures da conta padrão em `defaultDir()`, `CLAUDE_CONFIG_DIR` esperado = pasta própria, e os testes do ADR-009 com `defaultOnUserClaudeFolder()`. Mudança em relação ao plano: em `switching the account without a turn copies the transcript…` a origem agora é mantida, porque a pasta própria da conta padrão não é vigiada pelo Air; o teste também confere que nada foi gravado em `~/.claude`.
-- [x] 7. `:shared:test` 89, `:bridge:test` 392 e `test` do plugin 86, todos sem falhas (com `--rerun-tasks`). `bumpBuild` → 0.1.18; `buildPlugin` gerou `build/distributions/cc-agents-seats-for-air-0.1.18.zip`. O teste manual no Air (A15) fica com o usuário. A reprodução "antes da correção" não foi rodada separadamente: as 21 falhas da primeira rodada do bridge, com o código novo e os testes antigos, mostraram a mudança de comportamento.
-- O `gradlew` está sem permissão de execução no repositório; os comandos rodaram com `sh ./gradlew`.
-- Outra sessão criou `specs/stop-before-first-reply-breaks-chat.md` ao mesmo tempo; nada dela foi tocado.
+- [x] 1. `ProfileStore`: new and migrated default account with `configDir = profiles/default/claude`; hand-edited value is kept.
+- [x] 2. `repairSharing` prepares the default account folder; notification `notification.defaultAccountOwnFolder.*` with an action to open the settings. The title became "Sign in to the default account" (without "again"), because on a new install the notification also appears.
+- [x] 3. `legacyClaudeDirOf` in `ClaudeDirs.kt`.
+- [x] 4. `listSessions`, `createSession` → `adoptLegacyTranscript`, `deleteTranscript`/`deleteTranscriptIn` and `transcriptExistsIn` in `SessionManager.kt`; message `session.legacyCopyFailed` in both languages.
+- [x] 5. ADR-011 new; notes in ADR-003, ADR-004 and ADR-009 (A13 marked as verified); README (EN and pt-BR, section "Upgrading to 0.1.18"); CHANGELOG; `architecture.md`, `api.md`, `manual-test.md` (A15).
+- [x] 6. Tests: 3 new in `ProfileStoreTest`, 1 in `ProfileOperationsTest` and 7 in `SessionManagerTest`. 22 existing bridge tests were adjusted: default account fixtures in `defaultDir()`, expected `CLAUDE_CONFIG_DIR` = own folder, and the ADR-009 tests with `defaultOnUserClaudeFolder()`. Change from the plan: in `switching the account without a turn copies the transcript…` the source is now kept, because the default account's own folder is not watched by Air; the test also checks that nothing was written to `~/.claude`.
+- [x] 7. `:shared:test` 89, `:bridge:test` 392 and plugin `test` 86, all without failures (with `--rerun-tasks`). `bumpBuild` → 0.1.18; `buildPlugin` generated `build/distributions/cc-agents-seats-for-air-0.1.18.zip`. The manual test in Air (A15) is left to the user. The "before the fix" reproduction was not run separately: the 21 failures of the bridge's first run, with the new code and the old tests, showed the behavior change.
+- `gradlew` has no execute permission in the repository; the commands ran with `sh ./gradlew`.
+- Another session created `specs/stop-before-first-reply-breaks-chat.md` at the same time; nothing from it was touched.
 
 ## Validation Commands
 
 ```bash
-# Antes da correção: o teste novo "the default account starts claude with its own config folder" falha.
+# Before the fix: the new test "the default account starts claude with its own config folder" fails.
 ./gradlew :bridge:test --tests 'br.com.ksfreitas.ccagentsseatsforair.bridge.session.SessionManagerTest'
 
-# Depois: tudo verde.
+# After the fix: all green.
 ./gradlew :shared:test :bridge:test test
 
-# Zip para o teste manual (bumpBuild em chamada separada, como manda o AGENTS.md).
+# Zip for the manual test (bumpBuild in a separate call, as AGENTS.md requires).
 ./gradlew bumpBuild
 ./gradlew buildPlugin -PplatformLocalPath="/Applications/IntelliJ IDEA.app/Contents"
 ```
 
-Teste manual no Air, depois de instalar o zip e reiniciar o IDE:
+Manual test in Air, after installing the zip and restarting the IDE:
 
-1. A notificação de novo login aparece uma vez. Em Settings, a conta padrão aparece deslogada; **Sign In…** funciona.
-2. `ls ~/.cc-agents-seats-for-air/profiles/default/claude` mostra `skills`, `agents`, `commands` e `plugins` como links, e `CLAUDE.md`.
-3. Chat novo em **Claude Code · <conta padrão>**, um prompt. Esperado: uma só linha na lista. `grep "identity registered.*claude:<id>" ~/Library/Logs/JetBrains/IntelliJIdea2026.3/idea.log` não acha nada, e `ls ~/.claude/projects/<cwd>/ | grep <id>` não acha nada.
-4. Abrir um chat antigo da conta padrão (listado a partir de `~/.claude`). Esperado: o histórico aparece, o próximo prompt continua a conversa, `<id>.jsonl` passa a existir em `profiles/default/claude/projects/<cwd>/` e o arquivo em `~/.claude` continua lá.
-5. `claude` no terminal continua logado e com o histórico de `~/.claude`.
+1. The new-login notification appears once. In Settings, the default account appears signed out; **Sign In…** works.
+2. `ls ~/.cc-agents-seats-for-air/profiles/default/claude` shows `skills`, `agents`, `commands` and `plugins` as links, and `CLAUDE.md`.
+3. New chat in **Claude Code · <default account>**, one prompt. Expected: one row only in the list. `grep "identity registered.*claude:<id>" ~/Library/Logs/JetBrains/IntelliJIdea2026.3/idea.log` finds nothing, and `ls ~/.claude/projects/<cwd>/ | grep <id>` finds nothing.
+4. Open an old chat of the default account (listed from `~/.claude`). Expected: the history appears, the next prompt continues the conversation, `<id>.jsonl` now exists in `profiles/default/claude/projects/<cwd>/` and the file in `~/.claude` is still there.
+5. `claude` in the terminal stays signed in and with the history from `~/.claude`.
 
 ## Notes
 
-- **Decisões tomadas por padrão.** As perguntas ao usuário não foram respondidas, então valem estes padrões; qualquer um pode ser revisto antes do `/codeadvisor-dev:implement`:
-  - a pasta legada nunca é apagada ao abrir um chat antigo;
-  - não há opção para voltar a usar `~/.claude`.
-- **Sem dependência nova.** Nenhum uso de API interna do Air, e as regras de credenciais do AGENTS.md são respeitadas: o login novo é feito só por `claude auth login`.
-- **Carregamento sem reinício.** Se o plugin for carregado sem reiniciar o IDE, a pasta e os links só são criados na próxima partida (ou em **Repair Sharing**). Até lá, o `claude` da conta padrão cria a pasta vazia, sem skills. Isso é aceitável porque a atualização pede login de qualquer jeito.
-- **Sinal para a revisão.** Uma `Profile.isDefault` que ainda signifique "usa `~/.claude"` é um bug. Hoje o `grep` só acha `isDefault` em regras de remoção (`ProfileStore.remove`, `ProfileOperations.kt:124`, Settings) e em `repairSharing`, que muda na tarefa 2.
-- **Cuidado imediato, até a correção sair:** na conta padrão, não apague a linha nativa nem a abra. O `8bad3210` provavelmente já perdeu o histórico anterior às 16:30:40.
+- **Decisions taken by default.** The questions to the user were not answered, so these defaults apply; any of them can be reviewed before `/codeadvisor-dev:implement`:
+  - the legacy folder is never deleted when an old chat is opened;
+  - there is no option to go back to using `~/.claude`.
+- **No new dependency.** No use of Air's internal API, and the credential rules of AGENTS.md are respected: the new login is done only through `claude auth login`.
+- **Loading without restart.** If the plugin is loaded without restarting the IDE, the folder and the links are only created on the next startup (or in **Repair Sharing**). Until then, the default account's `claude` creates the empty folder, without skills. This is acceptable because the update asks for a login anyway.
+- **Signal for review.** A `Profile.isDefault` that still means "uses `~/.claude"` is a bug. Today the `grep` only finds `isDefault` in removal rules (`ProfileStore.remove`, `ProfileOperations.kt:124`, Settings) and in `repairSharing`, which changes in task 2.
+- **Immediate caution, until the fix ships:** in the default account, do not delete the native row or open it. `8bad3210` has probably already lost the history from before 16:30:40.

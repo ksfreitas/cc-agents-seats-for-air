@@ -1,86 +1,86 @@
-# Bug: Ícones errados nas conversas e nas abas depois de cadastrar um perfil
+# Bug: Wrong icons in conversations and tabs after adding a profile
 
 ## Bug Description
 
-Ao cadastrar um perfil (Settings > AI > Air > CC Agents Seats for Air > Adicionar), o Air relê o `~/.jetbrains/acp.json` na hora e o novo agente "Claude Code · <nome>" aparece sem reiniciar. Mas as conversas (linhas da lista de sessões) e as abas de thread do editor mostram o ícone genérico do Air (`AllIcons.Toolwindows.ToolWindowMessages`) em vez do ícone do Claude. O mesmo vale para os agentes que já existiam. Depois de reiniciar o IntelliJ, todos aparecem com o ícone do Claude.
+When adding a profile (Settings > AI > Air > CC Agents Seats for Air > Add Account), Air re-reads `~/.jetbrains/acp.json` right away and the new agent "Claude Code · <name>" appears without a restart. But the conversations (rows of the session list) and the editor's thread tabs show Air's generic icon (`AllIcons.Toolwindows.ToolWindowMessages`) instead of the Claude icon. The same applies to agents that already existed. After restarting IntelliJ, all of them appear with the Claude icon.
 
-- **Esperado:** com a opção "Show the Claude icon for these agents (experimental)" ligada (padrão), todo agente do plugin, inclusive o recém-cadastrado, mostra o ícone do Claude nas conversas, nas abas e no seletor, sem reiniciar.
-- **Atual:** o ícone genérico aparece até o próximo reinício.
+- **Expected:** with the option "Show the Claude icon for these agents (experimental)" on (default), every agent of the plugin, including the newly added one, shows the Claude icon in conversations, tabs and the selector, without a restart.
+- **Actual:** the generic icon appears until the next restart.
 
-Evidência (`~/Library/Logs/JetBrains/IntelliJIdea2026.3/idea.1.log` e `idea.log`, 2026-12-15):
+Evidence (`~/Library/Logs/JetBrains/IntelliJIdea2026.3/idea.1.log` and `idea.log`, 2026-12-15):
 
-| Hora | Evento |
+| Time | Event |
 |---|---|
-| 09:52:28–09:52:30 | `DynamicPlugins` carrega o plugin 0.1.14 **sem reiniciar** (`load plugin 'CC Agents Seats for Air'`, `beforePluginLoaded`). |
-| 09:53:42 | `ACP catalog generation changed: entries=45` (primeiro perfil cadastrado, relido ao vivo). |
-| 09:55:34 | `ACP catalog generation changed: entries=46` (segundo perfil). |
-| 09:52–09:56 | **Nenhuma** linha `Claude icon: applied=...` na sessão. O patch não rodou. |
-| 09:56:19 | IDE reiniciada: `ClaudeIconPatch - Claude icon: applied=true`. Os ícones ficam corretos. |
+| 09:52:28–09:52:30 | `DynamicPlugins` loads plugin 0.1.14 **without restarting** (`load plugin 'CC Agents Seats for Air'`, `beforePluginLoaded`). |
+| 09:53:42 | `ACP catalog generation changed: entries=45` (first profile added, re-read live). |
+| 09:55:34 | `ACP catalog generation changed: entries=46` (second profile). |
+| 09:52–09:56 | **No** `Claude icon: applied=...` line in the session. The patch did not run. |
+| 09:56:19 | IDE restarted: `ClaudeIconPatch - Claude icon: applied=true`. The icons are correct. |
 
 ## Problem Statement
 
-O patch do ícone (`ClaudeIconPatch.apply()`) só roda em `AppLifecycleListener.appFrameCreated` (`startup/ClaudeIconAppListener.kt:9-11`) e no Apply da tela de Settings com a opção ligada (`settings/CcAgentsSeatsForAirConfigurable.kt:162-175`). A plataforma não chama `appFrameCreated` para um plugin carregado dinamicamente (instalado, atualizado ou habilitado sem reiniciar), porque o frame já existe. Nessa sessão, o mapa privado de ícones do Air continua o original. Cada descriptor que o Air monta depois, por exemplo quando o `acp.json` muda ao cadastrar um perfil, recebe o ícone genérico, até o reinício.
+The icon patch (`ClaudeIconPatch.apply()`) runs only in `AppLifecycleListener.appFrameCreated` (`startup/ClaudeIconAppListener.kt:9-11`) and on Apply in the Settings screen with the option on (`settings/CcAgentsSeatsForAirConfigurable.kt:162-175`). The platform does not call `appFrameCreated` for a dynamically loaded plugin (installed, updated or enabled without a restart), because the frame already exists. In that session, Air's private icon map stays the original. Each descriptor that Air builds later, for example when `acp.json` changes on adding a profile, gets the generic icon, until the restart.
 
-Também não há o caminho inverso. Ao descarregar ou atualizar o plugin, o campo estático do Air continua apontando para o `ClaudeIconMap` da versão antiga, preso ao classloader descarregado.
+There is also no reverse path. When unloading or updating the plugin, Air's static field keeps pointing to the `ClaudeIconMap` of the old version, tied to the unloaded classloader.
 
 ## Solution Statement
 
-Amarrar o patch ao ciclo de vida dinâmico do plugin, sem mudar a lógica do mapa:
+Tie the patch to the plugin's dynamic lifecycle, without changing the map logic:
 
-1. **Carga dinâmica:** chamar `ClaudeIconPatch.apply()` (idempotente, guardado por `applied`) também no `ProjectActivity` do plugin (`CcAgentsSeatsForAirStartup`), antes do guard `ran`. A plataforma executa os `postStartupActivity` de um plugin carregado dinamicamente nos projetos já abertos, então o patch passa a rodar logo após instalar ou atualizar sem reinício. O `appFrameCreated` continua cobrindo a partida normal, antes de o Air montar a lista.
-2. **Descarga dinâmica:** um `DynamicPluginListener` (API pública `com.intellij.ide.plugins.DynamicPluginListener`) chama um novo `ClaudeIconPatch.restore()` em `beforePluginUnload` do próprio plugin. O `restore()` devolve ao campo estático o mapa original (`ClaudeIconMap.original`), limpa o cache de descriptors e zera `applied`, para que a nova versão aplique o patch do zero sobre o mapa original do Air.
-3. **Cache sob a trava do Air:** como o `apply()` passa a rodar com o Air já ativo, e não só no início, `clearDescriptorCache` deve limpar `catalogDescriptors` dentro de `synchronized(cacheLock)` do contributor, o mesmo lock que o Air usa em `buildAgentDescriptors` e `catalogDescriptorFor` (checado por `Thread.holdsLock(cacheLock)` no bytecode). Se o campo `cacheLock` não existir, limpa como hoje.
+1. **Dynamic load:** also call `ClaudeIconPatch.apply()` (idempotent, guarded by `applied`) in the plugin's `ProjectActivity` (`CcAgentsSeatsForAirStartup`), before the `ran` guard. The platform runs the `postStartupActivity` of a dynamically loaded plugin in the projects already open, so the patch now runs right after installing or updating without a restart. `appFrameCreated` keeps covering the normal start, before Air builds the list.
+2. **Dynamic unload:** a `DynamicPluginListener` (public API `com.intellij.ide.plugins.DynamicPluginListener`) calls a new `ClaudeIconPatch.restore()` in the plugin's own `beforePluginUnload`. `restore()` puts the original map (`ClaudeIconMap.original`) back in the static field, clears the descriptor cache and resets `applied`, so that the new version applies the patch from scratch over Air's original map.
+3. **Cache under Air's lock:** since `apply()` now runs with Air already active, and not only at startup, `clearDescriptorCache` must clear `catalogDescriptors` inside `synchronized(cacheLock)` of the contributor, the same lock Air uses in `buildAgentDescriptors` and `catalogDescriptorFor` (checked by `Thread.holdsLock(cacheLock)` in the bytecode). If the `cacheLock` field does not exist, it clears as it does today.
 
 ## Steps to Reproduce
 
-1. Rode `./gradlew buildPlugin` (gera `build/distributions/cc-agents-seats-for-air-0.1.14.zip` e `updatePlugins.xml`).
-2. Em um IntelliJ 2026.3 com o Air aberto e um projeto aberto, instale ou atualize o plugin **sem reiniciar** (Settings > Plugins > Install Plugin from Disk, ou atualização pelo repositório `updatePlugins.xml`).
-3. Confira que o patch não rodou: `grep "Claude icon" ~/Library/Logs/JetBrains/IntelliJIdea2026.3/idea.log | tail -3` não mostra nenhuma linha posterior à instalação.
-4. Em Settings > AI > Air > CC Agents Seats for Air, cadastre um perfil (ex.: "Teste") e feche sem clicar em Apply. Clicar em Apply roda `applyClaudeIcon()` e mascara o bug.
-5. No log aparece `ACP catalog generation changed: entries=N+1`. Na janela de threads do Air, o agente "Claude Code · Teste", as conversas e as abas de thread mostram o ícone genérico.
-6. Reinicie o IntelliJ: `Claude icon: applied=true` aparece no log e os ícones passam a ser do Claude.
+1. Run `./gradlew buildPlugin` (generates `build/distributions/cc-agents-seats-for-air-0.1.14.zip` and `updatePlugins.xml`).
+2. In IntelliJ 2026.3 with Air open and a project open, install or update the plugin **without restarting** (Settings > Plugins > Install Plugin from Disk, or update through the `updatePlugins.xml` repository).
+3. Check that the patch did not run: `grep "Claude icon" ~/Library/Logs/JetBrains/IntelliJIdea2026.3/idea.log | tail -3` shows no line after the installation.
+4. In Settings > AI > Air > CC Agents Seats for Air, add a profile (e.g.: "Test") and close without clicking Apply. Clicking Apply runs `applyClaudeIcon()` and masks the bug.
+5. The log shows `ACP catalog generation changed: entries=N+1`. In Air's thread window, the agent "Claude Code · Test", the conversations and the thread tabs show the generic icon.
+6. Restart IntelliJ: `Claude icon: applied=true` appears in the log and the icons become the Claude icon.
 
 ## Root Cause Analysis
 
-Fluxo do Air, conferido no bytecode de `intellij.air.backend.session.acp.jar` (Air 263.8311.230):
+Air's flow, checked in the bytecode of `intellij.air.backend.session.acp.jar` (Air 263.8311.230):
 
-- `BaseAcpCatalogAgentDescriptor.<init>` lê `AcpCatalogAgentDescriptorKt.ACP_CATALOG_ICONS` **no momento da construção**: `map.get(AgentId.box(agentId)) ?: AllIcons.Toolwindows.ToolWindowMessages` e `containsKey` → `AgentIconKind.OWN` ou `STAND_IN`. O ícone fica gravado em `presentation`, que alimenta as linhas de conversa e as abas de thread.
-- `AcpAgentCatalogContributor.catalogDescriptorFor(key)` guarda os descriptors em `catalogDescriptors: HashMap<AcpCatalogDescriptorKey, AgentDescriptor>` sob `cacheLock`. Quando o `acp.json` muda (`ACP catalog generation changed`), as chaves novas (perfil novo, ou entrada alterada) geram descriptors novos, que leem o mapa nesse instante.
-- O `ClaudeIconMap` (`icons/ClaudeIconMap.kt`) decide pelo id (`acp.dynamic.` + hex de `acp.claude-code-…`), então um perfil novo já seria coberto **se o mapa estivesse no lugar**. Não há falha de lógica no mapa.
+- `BaseAcpCatalogAgentDescriptor.<init>` reads `AcpCatalogAgentDescriptorKt.ACP_CATALOG_ICONS` **at the moment of construction**: `map.get(AgentId.box(agentId)) ?: AllIcons.Toolwindows.ToolWindowMessages` and `containsKey` → `AgentIconKind.OWN` or `STAND_IN`. The icon is stored in `presentation`, which feeds the conversation rows and the thread tabs.
+- `AcpAgentCatalogContributor.catalogDescriptorFor(key)` stores the descriptors in `catalogDescriptors: HashMap<AcpCatalogDescriptorKey, AgentDescriptor>` under `cacheLock`. When `acp.json` changes (`ACP catalog generation changed`), the new keys (a new profile, or a changed entry) create new descriptors, which read the map at that moment.
+- `ClaudeIconMap` (`icons/ClaudeIconMap.kt`) decides by the id (`acp.dynamic.` + hex of `acp.claude-code-…`), so a new profile would already be covered **if the map were in place**. There is no logic failure in the map.
 
-Por que o mapa não estava no lugar: o único gatilho de partida é `ClaudeIconAppListener.appFrameCreated` (`startup/ClaudeIconAppListener.kt:9-11`, registrado em `plugin.xml:35-37`). Em carga dinâmica esse evento não ocorre, e nenhum outro ponto chama `apply()`. `ProfileOperations.add` → `syncAgents()` só grava o `acp.json` (`profiles/ProfileOperations.kt:47-52`, `acp/AcpJsonSync.kt:52-89`). Resultado: na sessão em que o plugin foi instalado ou atualizado sem reinício, todo descriptor montado depois do cadastro sai com o ícone genérico. O reinício "conserta" porque aí `appFrameCreated` roda antes de o Air montar o catálogo. O log de 2026-12-15 reproduz exatamente essa sequência.
+Why the map was not in place: the only startup trigger is `ClaudeIconAppListener.appFrameCreated` (`startup/ClaudeIconAppListener.kt:9-11`, registered in `plugin.xml:35-37`). On dynamic loading this event does not happen, and no other point calls `apply()`. `ProfileOperations.add` → `syncAgents()` only writes `acp.json` (`profiles/ProfileOperations.kt:47-52`, `acp/AcpJsonSync.kt:52-89`). Result: in the session in which the plugin was installed or updated without a restart, every descriptor built after the profile is added comes out with the generic icon. The restart "fixes" it because then `appFrameCreated` runs before Air builds the catalog. The 2026-12-15 log reproduces exactly this sequence.
 
-Lado da descarga: `writeStatic` (`icons/ClaudeIconPatch.kt:86-93`) troca um campo `static final` do Air e nada o restaura. Depois de uma atualização dinâmica, o campo guarda o `ClaudeIconMap` da versão antiga (outro classloader). O novo `apply()` o trataria como "original" (`original !is ClaudeIconMap` compara a classe do novo loader) e o embrulharia de novo, deixando o classloader antigo preso.
+Unload side: `writeStatic` (`icons/ClaudeIconPatch.kt:86-93`) replaces a `static final` field of Air and nothing restores it. After a dynamic update, the field holds the `ClaudeIconMap` of the old version (another classloader). The new `apply()` would treat it as "original" (`original !is ClaudeIconMap` compares the class from the new loader) and wrap it again, leaving the old classloader stuck.
 
 ## Relevant Files
 
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/CcAgentsSeatsForAirStartup.kt`: o `ProjectActivity`, que roda também na carga dinâmica. Ganha a chamada ao patch antes do guard `ran` (linha 20).
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/icons/ClaudeIconPatch.kt`: ganha `restore()`, e `clearDescriptorCache` (linhas 96-103) passa a usar o `cacheLock` do Air.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/icons/ClaudeIconMap.kt`: expõe `original` (hoje `private val`, linha 11) para o `restore()`.
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/ClaudeIconAppListener.kt`: só referência. Continua como gatilho da partida normal e não muda.
-- `src/main/resources/META-INF/plugin.xml`: registra o novo listener em `<applicationListeners>` (linhas 35-37).
-- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/icons/ClaudeIconMapTest.kt`: teste de regressão de `original`.
-- `README.md` (linhas 120 e 294): diz que o patch roda "ao iniciar a IDE". Passa a citar também a instalação ou atualização sem reinício.
-- `CHANGELOG.md`: entrada em `[Unreleased]` > `### Fixed`.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/CcAgentsSeatsForAirStartup.kt`: the `ProjectActivity`, which also runs on dynamic loading. Gets the call to the patch before the `ran` guard (line 20).
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/icons/ClaudeIconPatch.kt`: gets `restore()`, and `clearDescriptorCache` (lines 96-103) now uses Air's `cacheLock`.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/icons/ClaudeIconMap.kt`: exposes `original` (today a `private val`, line 11) to `restore()`.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/ClaudeIconAppListener.kt`: only a reference. It remains the trigger of the normal start and does not change.
+- `src/main/resources/META-INF/plugin.xml`: registers the new listener in `<applicationListeners>` (lines 35-37).
+- `src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/icons/ClaudeIconMapTest.kt`: regression test of `original`.
+- `README.md` (lines 120 and 294): says that the patch runs "ao iniciar a IDE". It should also mention installation or update without a restart.
+- `CHANGELOG.md`: entry in `[Unreleased]` > `### Fixed`.
 
 ### New Files
 
-- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/ClaudeIconPluginListener.kt`: `DynamicPluginListener` que restaura o mapa do Air antes de o próprio plugin ser descarregado.
+- `src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/startup/ClaudeIconPluginListener.kt`: `DynamicPluginListener` that restores Air's map before the plugin itself is unloaded.
 
 ## Step by Step Tasks
 
-Pela regra global do usuário, as edições são feitas por agentes Haiku com briefing mecânico, e o orquestrador verifica. Convenções do `AGENTS.md`: Kotlin, comentários em inglês, nenhuma API `@ApiStatus.Internal`, nenhuma string visível nova (se surgir, nos dois bundles). Não tocar em `ClaudeIconMap.isOwnAgentId`/`decodeHex`, em `AcpJsonSync` nem em `ProfileOperations`.
+Under the user's global rule, edits are made by Haiku agents with a mechanical brief, and the orchestrator verifies. `AGENTS.md` conventions: Kotlin, comments in English, no `@ApiStatus.Internal` API, no new visible string (if one appears, in both bundles). Do not touch `ClaudeIconMap.isOwnAgentId`/`decodeHex`, `AcpJsonSync` or `ProfileOperations`.
 
-### [x] 1. Expor o mapa original em `ClaudeIconMap`
+### [x] 1. Expose the original map in `ClaudeIconMap`
 
-- `icons/ClaudeIconMap.kt:11`: de `private val original: Map<*, *>,` para `val original: Map<*, *>,`.
-- KDoc da classe: acrescentar que [original] é o mapa do Air, mantido para que `ClaudeIconPatch.restore` o devolva.
+- `icons/ClaudeIconMap.kt:11`: from `private val original: Map<*, *>,` to `val original: Map<*, *>,`.
+- Class KDoc: add that [original] is Air's map, kept so that `ClaudeIconPatch.restore` puts it back.
 
-### [x] 2. `ClaudeIconPatch`: `restore()` e limpeza sob `cacheLock`
+### [x] 2. `ClaudeIconPatch`: `restore()` and cleanup under `cacheLock`
 
-- Constante nova: `private const val DESCRIPTOR_CACHE_LOCK_FIELD = "cacheLock"`.
-- `clearDescriptorCache(contributor)`: ler o campo `cacheLock` do contributor (reflexão, `isAccessible = true`). Se existir, fazer `synchronized(lock) { cache.clear() }`. Se faltar o campo (`NoSuchFieldException`), limpar sem lock, como hoje. Manter o `catch (ReflectiveOperationException)` com o `LOG.info` atual.
-- Novo método, logo depois de `apply()`:
+- New constant: `private const val DESCRIPTOR_CACHE_LOCK_FIELD = "cacheLock"`.
+- `clearDescriptorCache(contributor)`: read the `cacheLock` field of the contributor (reflection, `isAccessible = true`). If it exists, do `synchronized(lock) { cache.clear() }`. If the field is missing (`NoSuchFieldException`), clear without a lock, as today. Keep the `catch (ReflectiveOperationException)` with the current `LOG.info`.
+- New method, right after `apply()`:
 
   ```kotlin
   /** Puts Air's original icon map back and drops the cached descriptors, so an unloaded plugin leaves Air as it was. Never throws. */
@@ -101,22 +101,22 @@ Pela regra global do usuário, as edições são feitas por agentes Haiku com br
       catch (e: LinkageError) { LOG.warn("Claude icon: could not restore Air's icon map", e) }
   }
   ```
-- Atualizar o KDoc do objeto: o patch roda na partida, na carga dinâmica e no Apply da tela, e é desfeito na descarga do plugin.
+- Update the object's KDoc: the patch runs at startup, on dynamic load and on Apply in the screen, and is undone when the plugin is unloaded.
 
-### [x] 3. Aplicar o patch na carga dinâmica (`CcAgentsSeatsForAirStartup`)
+### [x] 3. Apply the patch on dynamic load (`CcAgentsSeatsForAirStartup`)
 
-- Em `execute(project)`, **antes** de `if (!ran.compareAndSet(false, true)) return` (linha 20), inserir:
+- In `execute(project)`, **before** `if (!ran.compareAndSet(false, true)) return` (line 20), insert:
 
   ```kotlin
   // appFrameCreated never fires for a plugin loaded without a restart, so the icon patch also runs here (it is idempotent).
   if (ClaudeIconSetting.enabled) ClaudeIconPatch.apply()
   ```
-- Imports: `br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconPatch` e `br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconSetting`.
-- Ajustar o KDoc da classe para mencionar o patch.
+- Imports: `br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconPatch` and `br.com.ksfreitas.ccagentsseatsforair.icons.ClaudeIconSetting`.
+- Adjust the class KDoc to mention the patch.
 
-### [x] 4. Restaurar na descarga (`ClaudeIconPluginListener`)
+### [x] 4. Restore on unload (`ClaudeIconPluginListener`)
 
-- Novo arquivo `startup/ClaudeIconPluginListener.kt`:
+- New file `startup/ClaudeIconPluginListener.kt`:
 
   ```kotlin
   package br.com.ksfreitas.ccagentsseatsforair.startup
@@ -136,23 +136,23 @@ Pela regra global do usuário, as edições são feitas por agentes Haiku com br
       }
   }
   ```
-  Antes de criar a constante, procurar uma já existente com o id do plugin (`grep -rn '"br.com.ksfreitas.ccagentsseatsforair"' src/main`) e reutilizá-la se houver.
-- `plugin.xml`, dentro de `<applicationListeners>`, depois do listener atual:
+  Before creating the constant, look for an existing one with the plugin id (`grep -rn '"br.com.ksfreitas.ccagentsseatsforair"' src/main`) and reuse it if there is one.
+- `plugin.xml`, inside `<applicationListeners>`, after the current listener:
   `<listener class="br.com.ksfreitas.ccagentsseatsforair.startup.ClaudeIconPluginListener" topic="com.intellij.ide.plugins.DynamicPluginListener"/>`
 
-### [x] 5. Teste de regressão
+### [x] 5. Regression test
 
-- `ClaudeIconMapTest.kt`: novo teste `originalMapIsKeptForRestore`. Monta `ClaudeIconMap(original, claudeIcon) { it as? String }` e verifica `assertSame(original, map.original)`. É a garantia de que o `restore()` devolve ao Air exatamente o mapa recebido. O resto do `ClaudeIconPatch` depende de classes internas do Air e não é testável em unidade. A regressão do fluxo completo é a verificação manual da seção Validation Commands.
+- `ClaudeIconMapTest.kt`: new test `originalMapIsKeptForRestore`. It builds `ClaudeIconMap(original, claudeIcon) { it as? String }` and checks `assertSame(original, map.original)`. It guarantees that `restore()` gives Air back exactly the map it received. The rest of `ClaudeIconPatch` depends on Air's internal classes and cannot be unit tested. The regression of the full flow is the manual check in the Validation Commands section.
 
-### [x] 6. Documentação
+### [x] 6. Documentation
 
-- `README.md:120` (EN): trocar "replaces a private icon map in JetBrains Air at IDE start" por "replaces a private icon map in JetBrains Air at IDE start, and also right after the plugin is installed or updated without a restart".
-- `README.md:294` (pt-BR): trocar "substitui, ao iniciar a IDE, um mapa privado" por "substitui, ao iniciar a IDE e logo após o plugin ser instalado ou atualizado sem reiniciar, um mapa privado".
-- `CHANGELOG.md`, em `## [Unreleased]`: criar `### Fixed` (se não existir) com: "- The Claude icon now also applies when the plugin is installed, updated or enabled without restarting the IDE, so new and existing agents no longer show the generic icon in conversations and thread tabs until a restart."
+- `README.md:120` (EN): replace "replaces a private icon map in JetBrains Air at IDE start" with "replaces a private icon map in JetBrains Air at IDE start, and also right after the plugin is installed or updated without a restart".
+- `README.md:294` (pt-BR): replace "substitui, ao iniciar a IDE, um mapa privado" with "substitui, ao iniciar a IDE e logo após o plugin ser instalado ou atualizado sem reiniciar, um mapa privado".
+- `CHANGELOG.md`, under `## [Unreleased]`: create `### Fixed` (if it does not exist) with: "- The Claude icon now also applies when the plugin is installed, updated or enabled without restarting the IDE, so new and existing agents no longer show the generic icon in conversations and thread tabs until a restart."
 
-### 7. Rodar as Validation Commands
+### 7. Run the Validation Commands
 
-Rodar todos os comandos abaixo, incluir a reprodução antes e depois, e revisar o diff.
+Run all the commands below, include the reproduction before and after, and review the diff.
 
 ## Validation Commands
 
@@ -168,31 +168,31 @@ Rodar todos os comandos abaixo, incluir a reprodução antes e depois, e revisar
 grep -n "ClaudeIconPluginListener" src/main/resources/META-INF/plugin.xml
 ```
 
-Reprodução manual, antes (na branch atual, para confirmar o bug) e depois (com a correção):
+Manual reproduction, before (on the current branch, to confirm the bug) and after (with the fix):
 
-1. Com o IntelliJ aberto, com o Air e um projeto abertos, instale o `.zip` de `build/distributions/` **sem reiniciar**.
+1. With IntelliJ open, with Air and a project open, install the `.zip` from `build/distributions/` **without restarting**.
 2. `grep "Claude icon" ~/Library/Logs/JetBrains/IntelliJIdea2026.3/idea.log | tail -3`
-   - antes: nenhuma linha nova;
-   - depois: `Claude icon: applied=true` segundos após a instalação.
-3. Cadastre um perfil em Settings > AI > Air > CC Agents Seats for Air e feche **sem** Apply. Aguarde `ACP catalog generation changed: entries=N+1` no log.
-   - antes: o novo agente, as conversas e as abas mostram o ícone genérico;
-   - depois: mostram o ícone do Claude.
-4. Atualize de novo o plugin sem reiniciar (gere outra build com `pluginVersion` incrementada, ou reinstale). O log deve mostrar `Claude icon: restored` e, em seguida, `Claude icon: applied=true`, sem `could not` entre as duas linhas.
-5. Remova o perfil de teste.
+   - before: no new line;
+   - after: `Claude icon: applied=true` seconds after the installation.
+3. Add a profile in Settings > AI > Air > CC Agents Seats for Air and close **without** Apply. Wait for `ACP catalog generation changed: entries=N+1` in the log.
+   - before: the new agent, the conversations and the tabs show the generic icon;
+   - after: they show the Claude icon.
+4. Update the plugin again without restarting (build another zip with `pluginVersion` incremented, or reinstall). The log should show `Claude icon: restored` and then `Claude icon: applied=true`, with no `could not` between the two lines.
+5. Remove the test profile.
 
-Por fim, rode `/codeadvisor-dev:fix-idea-diagnostics` nos arquivos alterados.
+Finally, run `/codeadvisor-dev:fix-idea-diagnostics` on the changed files.
 
 ## Notes
 
-- **Limite do Air, fora do escopo:** `AcpAgentCatalogContributor.buildFallbackAgentDescriptors` cria descriptors de fallback (`acpCatalogFallbackDescriptor`) com `ToolWindowMessages` fixo, sem consultar `ACP_CATALOG_ICONS`. Conversas de um agente que saiu do catálogo, como um perfil renomeado ou removido, continuam com o ícone genérico. Não dá para corrigir pelo mapa.
-- **Snapshots em cache:** o `apply()` limpa só `catalogDescriptors`. O contributor também guarda `lastSnapshot`, `lastDeclaredSnapshot` e `lastBridgedSnapshot`. Logo após uma carga dinâmica, linhas já desenhadas podem manter o ícone genérico até a próxima mudança de catálogo, por exemplo o próprio cadastro de perfil. Mexer nesses campos ampliaria a dependência em internals do Air, então fica de fora.
-- **Documentação desatualizada, fora do escopo:** README (linha 61), `specs/claude-chat-multi-account/*` e a notificação `notification.agentsUpdated.content` dizem que o Air só lista agentes novos depois de reiniciar. O log de 2026-12-15 mostra o Air relendo o `acp.json` ao vivo (`entries=45`, `entries=46`). Vale um chore separado.
-- **Por que `ProjectActivity` e não `DynamicPluginListener.pluginLoaded`:** a plataforma garante a execução dos `postStartupActivity` de um plugin carregado dinamicamente nos projetos abertos. Já a entrega de `pluginLoaded` ao listener do próprio plugin recém-registrado não é garantida. Sem projeto aberto (tela de boas-vindas), o patch roda ao abrir o primeiro projeto, ou no Apply da tela de Settings.
-- **AGENTS.md:** o patch segue como a exceção registrada (reflexão em internals do Air, silencioso em caso de falha, a remover antes de publicar no Marketplace). `DynamicPluginListener` e `IdeaPluginDescriptor` são API pública da plataforma.
-- **Nenhuma dependência nova.**
+- **Air limit, out of scope:** `AcpAgentCatalogContributor.buildFallbackAgentDescriptors` creates fallback descriptors (`acpCatalogFallbackDescriptor`) with a fixed `ToolWindowMessages`, without consulting `ACP_CATALOG_ICONS`. Conversations of an agent that left the catalog, such as a renamed or removed profile, keep the generic icon. It cannot be fixed through the map.
+- **Cached snapshots:** `apply()` clears only `catalogDescriptors`. The contributor also keeps `lastSnapshot`, `lastDeclaredSnapshot` and `lastBridgedSnapshot`. Right after a dynamic load, rows already drawn may keep the generic icon until the next catalog change, for example the profile addition itself. Changing these fields would widen the dependency on Air internals, so it is left out.
+- **Outdated documentation, out of scope:** README (line 61), `specs/claude-chat-multi-account/*` and the notification `notification.agentsUpdated.content` say that Air only lists new agents after a restart. The 2026-12-15 log shows Air re-reading `acp.json` live (`entries=45`, `entries=46`). A separate chore is worthwhile.
+- **Why `ProjectActivity` and not `DynamicPluginListener.pluginLoaded`:** the platform guarantees the execution of the `postStartupActivity` of a dynamically loaded plugin in the open projects. The delivery of `pluginLoaded` to the listener of the newly registered plugin itself, however, is not guaranteed. Without an open project (welcome screen), the patch runs when the first project opens, or on Apply in the Settings screen.
+- **AGENTS.md:** the patch stays as the recorded exception (reflection on Air internals, silent on failure, to be removed before publishing on the Marketplace). `DynamicPluginListener` and `IdeaPluginDescriptor` are the platform's public API.
+- **No new dependency.**
 
 ## Implementation Status (2026-12-15)
 
-- Tarefas 1 a 6 aplicadas como planejado, sem desvios. A única adaptação foi reutilizar a constante existente `CcAgentsSeatsForAirEnvironment.PLUGIN_ID` no listener, em vez de criar uma nova.
-- Verificado: `./gradlew :test` (64 testes, 0 falhas, 2 ignorados, incluindo `originalMapIsKeptForRestore`) e `./gradlew buildPlugin`, ambos sem avisos do Kotlin. O build precisa de JDK 25; nesta máquina foi usado o JBR do IntelliJ (`JAVA_HOME` e `-Porg.gradle.java.installations.paths` apontando para `/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home`).
-- Pendente na tarefa 7: a reprodução manual no IntelliJ (instalar sem reiniciar e ver `Claude icon: applied=true` e `Claude icon: restored` no log) e o `/codeadvisor-dev:fix-idea-diagnostics`. Esse último não foi rodado porque o working tree também tem alterações de outra sessão em `bridge/`, que o comando também teria corrigido.
+- Tasks 1 to 6 applied as planned, with no deviations. The only adaptation was reusing the existing constant `CcAgentsSeatsForAirEnvironment.PLUGIN_ID` in the listener, instead of creating a new one.
+- Verified: `./gradlew :test` (64 tests, 0 failures, 2 ignored, including `originalMapIsKeptForRestore`) and `./gradlew buildPlugin`, both with no Kotlin warnings. The build needs JDK 25; on this machine the IntelliJ JBR was used (`JAVA_HOME` and `-Porg.gradle.java.installations.paths` pointing to `/Applications/IntelliJ IDEA.app/Contents/jbr/Contents/Home`).
+- Pending in task 7: the manual reproduction in IntelliJ (install without restarting and see `Claude icon: applied=true` and `Claude icon: restored` in the log) and `/codeadvisor-dev:fix-idea-diagnostics`. The latter was not run because the working tree also has changes from another session in `bridge/`, which the command would also have fixed.

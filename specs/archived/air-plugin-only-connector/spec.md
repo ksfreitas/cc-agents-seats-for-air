@@ -1,173 +1,173 @@
-# Feature Specification: Conector próprio no Air só pelo plugin, via catálogo ACP local
+# Feature Specification: Own connector in Air only through the plugin, via local ACP catalog
 
 **Feature Branch**: `air-plugin-only-connector`
-**Input**: Pedido do usuário no chat do Claude Code em 2026-12-15, com captura da tela Agents do Air: fazer o plugin aparecer como um conector igual aos do catálogo (Amp, Auggie, Cline...), sem usar API privada e sem depender de PR em repositórios de terceiros, como o registro ACP no GitHub. Na mesma data o usuário pediu para incluir a correção dos problemas que a verificação de compatibilidade do JetBrains Marketplace apontou na versão 0.1.20 (captura da tela "Compatibility verification").
+**Input**: User request in the Claude Code chat on 2026-12-15, with a screenshot of Air's Agents screen: make the plugin appear as a connector like the ones in the catalog (Amp, Auggie, Cline...), without using a private API and without depending on a PR in third-party repositories, such as the ACP registry on GitHub. On the same date the user asked to include the fix for the problems that the JetBrains Marketplace compatibility verification reported for version 0.1.20 (screenshot of the "Compatibility verification" screen).
 
 ## Context and Understanding
 
-Hoje cada conta vira uma entrada em `~/.jetbrains/acp.json` ("Claude Code · <nome>"). Os limites desse modelo estão no [ADR-005](../../docs/adr/005-air-agent-connector.md):
+Today each account becomes an entry in `~/.jetbrains/acp.json` ("Claude Code · <name>"). The limits of this model are described in [ADR-005](../../docs/adr/005-air-agent-connector.md):
 
-- **Sem card.** Agentes do `acp.json` não ganham card na tela Agents.
-- **Sem chat nativo.** O Air só dá o chat nativo a ids do registro ACP (`acp.registry.*`).
-- **Ícone genérico.** O ícone vem de um mapa privado. O `ClaudeIconPatch` troca esse mapa por reflexão e `sun.misc.Unsafe`, e essa é a única API privada do projeto. Ela quebra a cada atualização do Air e impede publicar no Marketplace.
+- **No card.** Agents from `acp.json` do not get a card on the Agents screen.
+- **No native chat.** Air only gives the native chat to IDs from the ACP registry (`acp.registry.*`).
+- **Generic icon.** The icon comes from a private map. The `ClaudeIconPatch` replaces that map through reflection and `sun.misc.Unsafe`, and this is the only private API in the project. It breaks with every Air update and prevents publishing to the Marketplace.
 
-Os conectores da tela Agents vêm do registro ACP oficial. Entrar nele pelo caminho normal exige um PR no repositório público do registro. O usuário não quer depender disso.
+The connectors on the Agents screen come from the official ACP registry. Getting into it through the normal path requires a PR to the registry's public repository. The user does not want to depend on that.
 
-**O que se descobriu no Air 263.8311.190** (inspeção dos jars em 2026-12-15, só leitura):
+**What was found in Air 263.8311.190** (inspection of the jars on 2026-12-15, read only):
 
-- **Chaves que trocam a origem do catálogo.** O Air declara duas chaves do Registry da IDE, lidas por `AcpRegistryConfigurationState` com listener e, portanto, aplicadas sem reiniciar:
-  - `air.acp.registry.path`: um arquivo JSON local, com a maior precedência;
-  - `air.acp.registry.url`: uma URL de JSON ou de ZIP assinado.
-- **Escrita pela API pública.** As chaves pertencem a um módulo interno, mas um plugin pode gravá-las pela API pública `Registry`, que é da plataforma, sem reflexão.
-- **Substitui o catálogo.** Pelas descrições e mensagens de erro, a chave troca a origem do catálogo, não mescla. Isso ainda não foi confirmado no bytecode.
-- **Tipo de distribuição `local`.** O catálogo aceita uma distribuição `local`, com `cmd` absoluto, além de `binary` e `npx`. Com ela, a bridge que o plugin já instala pode virar a entrada do catálogo, sem publicar binário em lugar nenhum.
-- **Ícone por string.** Cada entrada tem um campo `icon` em texto, hoje uma URL de SVG que o Air guarda em cache.
-- **Prefixo `acp.registry.`.** Os ids do catálogo ganham esse prefixo, e o chat nativo depende dele, segundo o ADR-005.
-- **Origem padrão.** O padrão é um ZIP assinado com OpenPGP em `resources.jetbrains.com`; também existe um JSON no CDN do ACP. O Air guarda o catálogo em `%LOCALAPPDATA%\JetBrains\acp-agents\registry.json`.
-- **Sem ponto de extensão público.** Nenhum ponto de extensão público serve para acrescentar um agente ou uma origem de catálogo; todos os de agente e catálogo são internos.
+- **Keys that switch the catalog source.** Air declares two keys in the IDE Registry, read by `AcpRegistryConfigurationState` with a listener and therefore applied without restarting:
+  - `air.acp.registry.path`: a local JSON file, with the highest precedence;
+  - `air.acp.registry.url`: the URL of a JSON or of a signed ZIP.
+- **Writing through the public API.** The keys belong to an internal module, but a plugin can write them through the public `Registry` API, which belongs to the platform, without reflection.
+- **Replaces the catalog.** Based on the descriptions and error messages, the key switches the catalog source instead of merging with it. This is not yet confirmed in the bytecode.
+- **Distribution type `local`.** The catalog accepts a `local` distribution, with an absolute `cmd`, in addition to `binary` and `npx`. With it, the bridge that the plugin already installs can become the catalog entry, without publishing a binary anywhere.
+- **Icon as a string.** Each entry has an `icon` text field, today a URL of an SVG that Air keeps in cache.
+- **Prefix `acp.registry.`.** The catalog IDs get this prefix, and the native chat depends on it, according to ADR-005.
+- **Default source.** The default is a ZIP signed with OpenPGP at `resources.jetbrains.com`; there is also a JSON on the ACP CDN. Air keeps the catalog in `%LOCALAPPDATA%\JetBrains\acp-agents\registry.json`.
+- **No public extension point.** No public extension point can add an agent or a catalog source; all the agent and catalog ones are internal.
 
-**A direção:** o plugin monta um catálogo local, com o catálogo oficial completo mais as entradas dele, e aponta `air.acp.registry.path` para esse arquivo. Os agentes passam a ser agentes de registro, com card, chat nativo e ícone próprio, sem reflexão e sem PR em terceiros.
+**The direction:** the plugin builds a local catalog, with the complete official catalog plus the plugin's entries, and points `air.acp.registry.path` to that file. The agents become registry agents, with a card, native chat and their own icon, without reflection and without a PR to third parties.
 
-**Ressalva honesta:** `air.acp.registry.path` não é API privada em código, mas também não é documentado. A JetBrains pode renomear ou remover a chave numa atualização, por isso o plano exige uma reserva.
+**Honest caveat:** `air.acp.registry.path` is not a private API in code, but it is not documented either. JetBrains may rename or remove the key in an update, so the plan requires a fallback.
 
-**Verificação do Marketplace da versão 0.1.20 (2026-12-15):**
+**Marketplace verification of version 0.1.20 (2026-12-15):**
 
-| IDE | Resultado | Achados |
+| IDE | Result | Findings |
 |---|---|---|
-| IntelliJ IDEA 2026.2.6 (262.13037.15) | Critical | 2 problemas de compatibilidade, 4 usos de API depreciada, 4 de API experimental, 1 de API interna, 1 uso interno ignorado |
-| IntelliJ IDEA 2026.3.2 EAP (263.9005.22) | Warnings | 4 usos de API depreciada, 8 de API experimental, 1 de API interna, 1 uso interno ignorado |
-| IntelliJ IDEA 2026.3.2 EAP (execução na IDE) | Success | nenhum problema |
+| IntelliJ IDEA 2026.2.6 (262.13037.15) | Critical | 2 compatibility problems, 4 uses of deprecated API, 4 of experimental API, 1 of internal API, 1 internal use ignored |
+| IntelliJ IDEA 2026.3.2 EAP (263.9005.22) | Warnings | 4 uses of deprecated API, 8 of experimental API, 1 of internal API, 1 internal use ignored |
+| IntelliJ IDEA 2026.3.2 EAP (run in the IDE) | Success | no problems |
 
-- **Os dois problemas críticos** são chamadas a métodos que não existem na 2026.2.6: `DynamicPluginListener.beforePluginsUnloaded()` e `DynamicPluginListener.pluginsUnloaded()`, nas versões sem parâmetros.
-- **As APIs experimentais** são `DynamicPluginListener.beforePluginsLoaded()` e `pluginsLoaded()`.
-- **A origem provável dos três itens** é `startup/ClaudeIconPluginListener.kt`, a única classe que implementa `DynamicPluginListener`. O código-fonte só sobrescreve `beforePluginUnload`. Mesmo assim, o `.class` compilado cita os métodos sem parâmetros: o compilador Kotlin parece gerar membros para os métodos padrão da interface. A hipótese ainda não foi confirmada com `javap`.
-- **Ligação com esta feature.** Essa classe existe só para desfazer o `ClaudeIconPatch`. Se a Clarification 6 for aceita, ela sai junto com o patch.
-- **API interna (candidata mais forte):** `PluginManagerCore.getPlugin(...)` em `CcAgentsSeatsForAirEnvironment.kt:35`. A spec arquivada `rename-to-cc-agents-seats-for-air` registra o `verifyPlugin` falhando nessa mesma chamada.
-- **APIs depreciadas (candidatas, não confirmadas):**
-  - `Application.restart()` em `CcAgentsSeatsForAirNotifier.kt`;
-  - `executeOnPooledThread` em `CcAgentsSeatsForAirConfigurable.kt` e `LoginDialog.kt`;
-  - `com.intellij.util.Consumer` e `TextPresentation` em `UsageStatusBarWidget.kt`;
-  - `createWidget(project)` em `UsageStatusBarWidgetFactory.kt`.
-- **Configuração do build:** o plugin compila contra a 2026.2.5 (`sinceBuild = 262`, sem `untilBuild`). O verificador local é `.\gradlew.bat verifyPlugin` (`pluginVerification { ides { recommended() } }`), e não faz parte do `build`.
+- **The two critical problems** are calls to methods that do not exist in 2026.2.6: `DynamicPluginListener.beforePluginsUnloaded()` and `DynamicPluginListener.pluginsUnloaded()`, in the versions without parameters.
+- **The experimental APIs** are `DynamicPluginListener.beforePluginsLoaded()` and `pluginsLoaded()`.
+- **The likely source of the three items** is `startup/ClaudeIconPluginListener.kt`, the only class that implements `DynamicPluginListener`. The source code only overrides `beforePluginUnload`. Even so, the compiled `.class` refers to the methods without parameters: the Kotlin compiler seems to generate members for the interface's default methods. The hypothesis has not yet been confirmed with `javap`.
+- **Link to this feature.** This class exists only to undo the `ClaudeIconPatch`. If Clarification 6 is accepted, it goes away together with the patch.
+- **Internal API (strongest candidate):** `PluginManagerCore.getPlugin(...)` in `CcAgentsSeatsForAirEnvironment.kt:35`. The archived spec `rename-to-cc-agents-seats-for-air` records `verifyPlugin` failing on this same call.
+- **Deprecated APIs (candidates, not confirmed):**
+  - `Application.restart()` in `CcAgentsSeatsForAirNotifier.kt`;
+  - `executeOnPooledThread` in `CcAgentsSeatsForAirConfigurable.kt` and `LoginDialog.kt`;
+  - `com.intellij.util.Consumer` and `TextPresentation` in `UsageStatusBarWidget.kt`;
+  - `createWidget(project)` in `UsageStatusBarWidgetFactory.kt`.
+- **Build configuration:** the plugin compiles against 2026.2.5 (`sinceBuild = 262`, no `untilBuild`). The local verifier is `.\gradlew.bat verifyPlugin` (`pluginVerification { ides { recommended() } }`), and it is not part of `build`.
 
-**Regras do AGENTS.md que continuam valendo:**
+**AGENTS.md rules that still apply:**
 
-- só o binário oficial `claude`, sem SDK nem `claude-agent-acp`;
-- login só por `claude auth login`;
-- nenhuma credencial lida ou registrada;
-- nenhum processo na EDT;
-- textos em inglês e português do Brasil.
+- only the official `claude` binary, without the SDK or `claude-agent-acp`;
+- sign in only with `claude auth login`;
+- no credentials read or logged;
+- no process on the EDT;
+- texts in English and Brazilian Portuguese.
 
 ## Feature Description
 
-Com o plugin instalado, as contas do usuário aparecem na tela Agents do Air como conectores de verdade:
+With the plugin installed, the user's accounts appear on Air's Agents screen as real connectors:
 
-- com card;
-- com ícone próprio;
-- com a linha "Chat" do chat nativo;
-- com o mesmo comportamento de hoje: várias contas, permissões, skills, retomada de conversa.
+- with a card;
+- with its own icon;
+- with the "Chat" row of the native chat;
+- with the same behavior as today: several accounts, permissions, skills, conversation resume.
 
-Os outros agentes do catálogo oficial continuam lá, atualizados como antes. O plugin não precisa de nada publicado fora dele: nem PR no registro, nem pacote npm, nem binário em release.
+The other agents in the official catalog stay there, updated as before. The plugin does not need anything published outside it: no PR to the registry, no npm package, no binary in a release.
 
-Se a versão do Air deixar de aceitar o catálogo local, o plugin volta sozinho para o `acp.json` e avisa a pessoa. Desinstalar ou desligar o plugin devolve o Air ao catálogo oficial.
+If the Air version stops accepting the local catalog, the plugin goes back to `acp.json` on its own and warns the person. Uninstalling or turning off the plugin returns Air to the official catalog.
 
 ## Requirements *(mandatory)*
 
 ### Proposed solution
 
-- **US-001**: Como usuário, quero ver minhas contas como conectores na tela Agents do Air, com card e ícone, como os agentes do catálogo.
-- **US-002**: Como usuário, quero abrir conversas pelo chat nativo do Air nesses conectores, com tudo o que já funciona hoje.
-- **US-003**: Como usuário, quero continuar vendo e instalando os demais agentes do catálogo oficial, sempre atualizados.
-- **US-004**: Como usuário, quero que desligar, desinstalar ou atualizar o plugin devolva o Air ao catálogo oficial, sem sobras.
-- **US-005**: Como usuário, quero que o plugin volte ao modo pelo `acp.json` e me avise se uma atualização do Air quebrar o catálogo local.
-- **US-006**: Como usuário, quero que o plugin não passe por cima de uma configuração de catálogo que eu ou minha organização já tenhamos feito.
-- **US-007**: Como mantenedor, quero tirar a única API privada do projeto (`ClaudeIconPatch`), para o plugin poder ir ao Marketplace (ver Clarification 6).
-- **US-008**: Como mantenedor, quero que a verificação de compatibilidade do Marketplace passe sem problemas críticos e sem API interna em todas as versões suportadas, para o plugin ser aceito e instalável em todas elas.
+- **US-001**: As a user, I want to see my accounts as connectors on Air's Agents screen, with a card and an icon, like the agents in the catalog.
+- **US-002**: As a user, I want to open conversations through Air's native chat in these connectors, with everything that already works today.
+- **US-003**: As a user, I want to keep seeing and installing the other agents in the official catalog, always up to date.
+- **US-004**: As a user, I want turning off, uninstalling or updating the plugin to return Air to the official catalog, with no leftovers.
+- **US-005**: As a user, I want the plugin to fall back to the `acp.json` mode and warn me if an Air update breaks the local catalog.
+- **US-006**: As a user, I want the plugin not to override a catalog configuration that I or my organization have already made.
+- **US-007**: As a maintainer, I want to remove the only private API in the project (`ClaudeIconPatch`), so the plugin can go to the Marketplace (see Clarification 6).
+- **US-008**: As a maintainer, I want the Marketplace compatibility verification to pass without critical problems and without internal API in all supported versions, so the plugin is accepted and installable in all of them.
 
 ### Functional Requirements
 
-- **FR-001**: O sistema MUST gerar um catálogo ACP local com todas as entradas do catálogo oficial mais as entradas do plugin, no formato que o Air lê (ver Clarifications 1 e 3).
-- **FR-002**: As entradas do plugin MUST rodar a bridge já instalada com o plugin, sem publicação externa. O design trocou a distribuição `local` por `binary` com `cmd` absoluto e archive servido em loopback, porque o Air não lê `local` do catálogo (ver [architecture.md](architecture.md), Decision 2).
-- **FR-003**: O sistema MUST apontar a chave `air.acp.registry.path` para o catálogo local pela API pública `Registry` da plataforma, sem reflexão.
-- **FR-004**: O sistema MUST atualizar o catálogo local quando o catálogo oficial mudar, quando as contas mudarem e quando o plugin for atualizado. O usuário não pode ficar com agentes de terceiros desatualizados por causa do plugin.
-- **FR-005**: As entradas do plugin MUST ter ícone próprio (ver Clarification 2) e nomes que não se passem por produto oficial da Anthropic.
-- **FR-006**: Abrir uma conversa por um conector do plugin MUST manter o comportamento atual:
-  - uma conta por conversa e várias contas em paralelo;
-  - pedidos de permissão;
-  - skills em `/` e `$`;
-  - retomada de conversa;
-  - anúncio da conta usada.
-- **FR-007**: Enquanto o catálogo local estiver ativo, o sistema MUST tirar do `acp.json` as entradas dele, para não duplicar agentes no seletor.
-- **FR-008**: Se a chave não existir, se o Air rejeitar o catálogo ou se os agentes do plugin não aparecerem, o sistema MUST desfazer a troca, voltar ao `acp.json` e mostrar uma única notificação.
-- **FR-009**: Ao desligar ou descarregar o plugin, o sistema MUST devolver a chave ao valor anterior, com o Air no catálogo oficial.
-- **FR-010**: Se `air.acp.registry.path` ou `air.acp.registry.url` já tiverem valor definido por outra fonte, ou se houver política de organização, o sistema MUST não tocar na configuração e MUST usar o `acp.json` (ver Clarification 4).
-- **FR-011**: O sistema MUST continuar seguindo as regras de segurança do AGENTS.md.
-- **FR-012**: Todos os textos novos MUST existir em inglês e em português do Brasil.
-- **FR-013**: O plugin MUST não ter nenhum problema de compatibilidade no Plugin Verifier em todas as versões da faixa declarada (`sinceBuild` até a mais recente), inclusive as chamadas sem parâmetros a `DynamicPluginListener` (ver Clarification 8).
-- **FR-014**: O plugin MUST não usar API interna da plataforma. Isso começa por `PluginManagerCore.getPlugin`, que deve ser trocado por um equivalente público.
-- **FR-015**: O plugin SHOULD trocar as APIs depreciadas e experimentais apontadas pelo verificador por equivalentes estáveis, sempre que houver um. Quando não houver, o motivo MUST ficar registrado.
-- **FR-016**: A verificação local (`verifyPlugin`) MUST cobrir as mesmas versões que o Marketplace verifica, no mínimo a menor versão suportada e a EAP mais recente, para os problemas aparecerem antes da publicação.
+- **FR-001**: The system MUST generate a local ACP catalog with all the entries of the official catalog plus the plugin's entries, in the format that Air reads (see Clarifications 1 and 3).
+- **FR-002**: The plugin's entries MUST run the bridge already installed with the plugin, without external publishing. The design replaced the `local` distribution with `binary` with an absolute `cmd` and an archive served on loopback, because Air does not read `local` from the catalog (see [architecture.md](architecture.md), Decision 2).
+- **FR-003**: The system MUST point the `air.acp.registry.path` key to the local catalog through the platform's public `Registry` API, without reflection.
+- **FR-004**: The system MUST update the local catalog when the official catalog changes, when the accounts change and when the plugin is updated. The user cannot be left with outdated third-party agents because of the plugin.
+- **FR-005**: The plugin's entries MUST have their own icon (see Clarification 2) and names that do not pass as an official Anthropic product.
+- **FR-006**: Opening a conversation through a plugin connector MUST keep the current behavior:
+  - one account per conversation and several accounts in parallel;
+  - permission requests;
+  - skills in `/` and `$`;
+  - conversation resume;
+  - announcement of the account used.
+- **FR-007**: While the local catalog is active, the system MUST remove its entries from `acp.json`, so agents are not duplicated in the selector.
+- **FR-008**: If the key does not exist, if Air rejects the catalog or if the plugin's agents do not appear, the system MUST undo the switch, go back to `acp.json` and show a single notification.
+- **FR-009**: When turning off or unloading the plugin, the system MUST restore the key to its previous value, with Air on the official catalog.
+- **FR-010**: If `air.acp.registry.path` or `air.acp.registry.url` already have a value set by another source, or if there is an organization policy, the system MUST not touch the configuration and MUST use `acp.json` (see Clarification 4).
+- **FR-011**: The system MUST keep following the security rules in AGENTS.md.
+- **FR-012**: All new texts MUST exist in English and in Brazilian Portuguese.
+- **FR-013**: The plugin MUST have no compatibility problems in Plugin Verifier in all versions of the declared range (`sinceBuild` up to the latest), including the calls without parameters to `DynamicPluginListener` (see Clarification 8).
+- **FR-014**: The plugin MUST not use the platform's internal API. This starts with `PluginManagerCore.getPlugin`, which must be replaced by a public equivalent.
+- **FR-015**: The plugin SHOULD replace the deprecated and experimental APIs pointed out by the verifier with stable equivalents, whenever there is one. When there is none, the reason MUST be recorded.
+- **FR-016**: The local verification (`verifyPlugin`) MUST cover the same versions that the Marketplace verifies, at least the lowest supported version and the latest EAP, so the problems show up before publishing.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Depois de instalar o zip, sem nenhuma edição manual, cada conta aparece na tela Agents com card e ícone próprio. Depois de no máximo um clique em Install por conta, o card mostra a linha "Chat" (ajuste do design: o Air exige instalar agentes de catálogo).
-- **SC-002**: A lista de agentes de terceiros na tela Agents tem as mesmas entradas e versões que o Air mostra sem o plugin.
-- **SC-003**: O roteiro de `docs/manual-test.md` e todos os testes automáticos passam como antes: chat, várias contas, permissões, skills e retomada.
-- **SC-004**: Depois de desinstalar o plugin, `air.acp.registry.path` volta ao valor anterior e o Air mostra o catálogo oficial sem reiniciar, ou no máximo com um reinício.
-- **SC-005**: Num Air sem a chave (simulado em teste), os agentes continuam disponíveis pelo `acp.json`, com uma única notificação.
-- **SC-006**: O código do plugin não tem nenhum uso de reflexão sobre classes do Air nem de `sun.misc.Unsafe` (se a Clarification 6 for aceita).
-- **SC-007**: Na próxima versão enviada ao Marketplace, a verificação não tem nenhum resultado Critical. Também não há nenhum uso de API interna em nenhuma das IDEs verificadas, e o `verifyPlugin` local dá o mesmo resultado.
-- **SC-008**: O número de usos de API depreciada e experimental cai a zero, ou cada uso restante tem o motivo registrado.
+- **SC-001**: After installing the zip, without any manual edit, each account appears on the Agents screen with a card and its own icon. After at most one click on Install per account, the card shows the "Chat" row (design adjustment: Air requires installing catalog agents).
+- **SC-002**: The list of third-party agents on the Agents screen has the same entries and versions that Air shows without the plugin.
+- **SC-003**: The script in `docs/manual-test.md` and all the automatic tests pass as before: chat, several accounts, permissions, skills and resume.
+- **SC-004**: After uninstalling the plugin, `air.acp.registry.path` goes back to its previous value and Air shows the official catalog without restarting, or at most with one restart.
+- **SC-005**: In an Air without the key (simulated in a test), the agents remain available through `acp.json`, with a single notification.
+- **SC-006**: The plugin code has no use of reflection on Air classes and no `sun.misc.Unsafe` (if Clarification 6 is accepted).
+- **SC-007**: In the next version sent to the Marketplace, the verification has no Critical result. There is also no use of internal API in any of the verified IDEs, and the local `verifyPlugin` gives the same result.
+- **SC-008**: The number of uses of deprecated and experimental API drops to zero, or each remaining use has its reason recorded.
 
-## Decisões do usuário (2026-12-15)
+## User decisions (2026-12-15)
 
-O usuário pediu o plano sem mudar nenhuma resposta, e todas as recomendações foram aceitas:
+The user asked for the plan without changing any answer, and all the recommendations were accepted:
 
-1. **Formato:** um card por conta, como hoje.
-2. **Ícone:** ícone próprio do plugin, monocromático.
-3. **Base do catálogo:** o mesmo ZIP assinado que o Air usa, com a assinatura OpenPGP conferida.
-4. **Origem já configurada:** o plugin não mexe, fica no `acp.json` e avisa.
-5. **Padrão:** ligado, com aviso na primeira vez e opção de desligar em Settings.
-6. **`ClaudeIconPatch`:** removido, junto com a exceção no AGENTS.md.
-7. **Marketplace:** preparação completa (verificação limpa, sem API privada, sem marca de terceiros no nome e no ícone). O envio fica com o usuário.
-8. **Faixa de versões:** a 2026.2 continua suportada, com o código corrigido para as duas versões.
+1. **Format:** one card per account, as today.
+2. **Icon:** the plugin's own icon, monochrome.
+3. **Catalog base:** the same signed ZIP that Air uses, with the OpenPGP signature checked.
+4. **Source already configured:** the plugin does not touch it, stays on `acp.json` and warns.
+5. **Default:** on, with a warning the first time and an option to turn it off in Settings.
+6. **`ClaudeIconPatch`:** removed, together with the exception in AGENTS.md.
+7. **Marketplace:** full preparation (clean verification, no private API, no third-party brand in the name and icon). Sending it stays with the user.
+8. **Version range:** 2026.2 stays supported, with the code fixed for both versions.
 
 ## Clarification Needed
 
-Todas respondidas em 2026-12-15; ver "Decisões do usuário".
+All answered on 2026-12-15; see "User decisions".
 
-1. **Formato dos conectores.** Hoje há um agente por conta. Recomendado (A): um card por conta, como hoje, sem mudar como a pessoa escolhe a conta. Alternativa (B): um card só, com a conta escolhida dentro do chat, o que exige mudar a bridge.
-2. **Ícone.** O catálogo exige ícone próprio. Recomendado (A): um ícone próprio do plugin, monocromático. Alternativas: (B) apontar o campo `icon` para o ícone do Claude que o Air já guarda em cache, com o mesmo problema de marca do ADR-005; (C) manter o `ClaudeIconPatch` só para o ícone.
-3. **Fonte do catálogo oficial.** A base do catálogo local precisa vir de algum lugar.
-   - (A, recomendado) Baixar o mesmo ZIP assinado que o Air usa e conferir a assinatura OpenPGP antes de usar. Fica tão seguro quanto hoje.
-   - (B) Baixar o JSON do CDN do ACP por HTTPS, sem assinatura. É mais simples, mas perde a verificação que o Air faz no ZIP.
-   - (C) Copiar o cache que o Air já baixou (`acp-agents\registry.json`). É o mais simples, mas depende de um arquivo interno do Air e pode ficar velho.
-4. **Configuração já existente.** Recomendado (A): se a pessoa ou a organização já tiverem definido outra origem de catálogo, o plugin não mexe e fica no `acp.json`, com um aviso. Alternativa (B): mesclar com a origem definida.
-5. **Ligado por padrão?** Trocar a origem do catálogo da IDE é invasivo. Recomendado (A): ligado por padrão, com notificação na primeira vez e opção de desligar em Settings, porque o modo atual já é o padrão e a pessoa não achou a opção do ícone antes. Alternativa (B): desligado até a pessoa ativar.
-6. **`ClaudeIconPatch`.** Recomendado (A): remover, junto com a exceção registrada no AGENTS.md, porque o catálogo local já dá o ícone. Alternativa (B): manter só no modo de reserva pelo `acp.json`.
-7. **Marketplace.** O plugin já está no Marketplace com o id 37394 (https://plugins.jetbrains.com/plugin/37394-cc-agents-seats-for-air; versões em `/edit/versions`), e a versão 0.1.20 já passou pela verificação. Recomendado (A): a feature inclui a preparação completa: verificação limpa (US-008), sem API privada (US-007) e sem marca de terceiros no nome e no ícone. O envio em si fica com o usuário. Alternativa (B): só a verificação limpa, sem tratar nome e ícone.
-8. **Faixa de versões.** O plugin declara suporte a partir da 2026.2 (`sinceBuild = 262`), e é na 2026.2.6 que estão os problemas críticos. Ainda não se confirmou se o Air existe e funciona na 2026.2. As versões vistas até aqui são todas 263.
-   - (A, recomendado) Manter a 2026.2 e corrigir o código para rodar nas duas. Com a Clarification 6 aceita, a classe que causa os problemas sai.
-   - (B) Subir `sinceBuild` para a primeira versão 263 com Air, o que reduz o que precisa ser testado.
+1. **Connector format.** Today there is one agent per account. Recommended (A): one card per account, as today, without changing how the person chooses the account. Alternative (B): a single card, with the account chosen inside the chat, which requires changing the bridge.
+2. **Icon.** The catalog requires its own icon. Recommended (A): the plugin's own icon, monochrome. Alternatives: (B) point the `icon` field to the Claude icon that Air already keeps in cache, with the same brand problem as ADR-005; (C) keep the `ClaudeIconPatch` only for the icon.
+3. **Source of the official catalog.** The base of the local catalog needs to come from somewhere.
+   - (A, recommended) Download the same signed ZIP that Air uses and check the OpenPGP signature before using it. It stays as secure as today.
+   - (B) Download the JSON from the ACP CDN over HTTPS, without a signature. It is simpler, but loses the verification that Air does on the ZIP.
+   - (C) Copy the cache that Air already downloaded (`acp-agents\registry.json`). It is the simplest, but depends on an internal Air file and may go out of date.
+4. **Existing configuration.** Recommended (A): if the person or the organization has already set another catalog source, the plugin does not touch it and stays on `acp.json`, with a warning. Alternative (B): merge with the source already set.
+5. **On by default?** Switching the IDE's catalog source is intrusive. Recommended (A): on by default, with a notification the first time and an option to turn it off in Settings, because the current mode is already the default and the person did not find the icon option before. Alternative (B): off until the person turns it on.
+6. **`ClaudeIconPatch`.** Recommended (A): remove it, together with the exception recorded in AGENTS.md, because the local catalog already provides the icon. Alternative (B): keep it only in the fallback mode through `acp.json`.
+7. **Marketplace.** The plugin is already on the Marketplace with id 37394 (https://plugins.jetbrains.com/plugin/37394-cc-agents-seats-for-air; versions at `/edit/versions`), and version 0.1.20 has already passed verification. Recommended (A): the feature includes full preparation: clean verification (US-008), no private API (US-007) and no third-party brand in the name and icon. The sending itself stays with the user. Alternative (B): only the clean verification, without handling the name and icon.
+8. **Version range.** The plugin declares support from 2026.2 (`sinceBuild = 262`), and the critical problems are in 2026.2.6. It has not yet been confirmed whether Air exists and works on 2026.2. The versions seen so far are all 263.
+   - (A, recommended) Keep 2026.2 and fix the code to run on both. With Clarification 6 accepted, the class that causes the problems goes away.
+   - (B) Raise `sinceBuild` to the first 263 version with Air, which reduces what needs to be tested.
 
 ## Notes
 
-- **Primeiro passo do `/codeadvisor-dev:design`: confirmar no Air, com um catálogo de teste à mão, os pontos abaixo.** Se algum falhar, a direção muda.
-  1. `air.acp.registry.path` substitui o catálogo e é aplicado sem reiniciar.
-  2. A distribuição `local` com `cmd` absoluto e `args` funciona.
-  3. O campo `icon` aceita um arquivo local ou uma URL `file:`.
-  4. O agente ganha card e linha "Chat" fora da lista Featured.
-  5. O Air exige `authMethods` no `initialize` para agentes do catálogo. A bridge hoje não declara nenhum; o tipo `terminal` com `claude auth login` encaixaria.
-- **Ids dos conectores.** Os ids ganham o prefixo `acp.registry.`. Conversas antigas ficaram ligadas aos ids do `acp.json`, então o design precisa decidir como elas continuam acessíveis.
-- **Organização.** O Air tem política de organização (JCP) que também define o catálogo. A precedência entre ela e `air.acp.registry.path` não foi confirmada.
-- **Instalação pelo Air.** O Air registra instalados em `%APPDATA%\JetBrains\acp-agents\installed.json`. Não se sabe se uma entrada `local` precisa aparecer ali ou se o Air a trata como já instalada.
-- **Verificação do Marketplace.** O design deve:
-  - confirmar com `javap` de onde vêm as chamadas a `beforePluginsUnloaded()` e `pluginsUnloaded()`;
-  - rodar `verifyPlugin` para obter a lista exata das 4 APIs depreciadas e da API interna, porque a captura não as mostra;
-  - conferir se `DynamicBundle` conta como API interna.
+- **First step of `/codeadvisor-dev:design`: confirm in Air, with a test catalog at hand, the points below.** If any of them fails, the direction changes.
+  1. `air.acp.registry.path` replaces the catalog and is applied without restarting.
+  2. The `local` distribution with an absolute `cmd` and `args` works.
+  3. The `icon` field accepts a local file or a `file:` URL.
+  4. The agent gets a card and a "Chat" row outside the Featured list.
+  5. Air requires `authMethods` in `initialize` for catalog agents. The bridge today declares none; the `terminal` type with `claude auth login` would fit.
+- **Connector IDs.** The IDs get the `acp.registry.` prefix. Old conversations stayed linked to the `acp.json` IDs, so the design needs to decide how they remain accessible.
+- **Organization.** Air has an organization policy (JCP) that also sets the catalog. The precedence between it and `air.acp.registry.path` has not been confirmed.
+- **Installation through Air.** Air records installed agents in `%APPDATA%\JetBrains\acp-agents\installed.json`. It is not known whether a `local` entry needs to appear there or whether Air treats it as already installed.
+- **Marketplace verification.** The design must:
+  - confirm with `javap` where the calls to `beforePluginsUnloaded()` and `pluginsUnloaded()` come from;
+  - run `verifyPlugin` to get the exact list of the 4 deprecated APIs and the internal API, because the screenshot does not show them;
+  - check whether `DynamicBundle` counts as internal API.
 
-  A versão 0.1.21 está só com o número trocado em `gradle.properties`, ainda sem commit.
-- **Risco de manutenção.** A chave não é documentada. O código que mexe nela deve ficar isolado e ser fácil de desligar.
-- Specs relacionadas: [air-agent-connector (arquivada)](../archived/air-agent-connector/spec.md), [claude-chat-multi-account (arquivada)](../archived/claude-chat-multi-account/).
+  Version 0.1.21 only has the number changed in `gradle.properties`, still without a commit.
+- **Maintenance risk.** The key is not documented. The code that touches it must stay isolated and easy to turn off.
+- Related specs: [air-agent-connector (archived)](../archived/air-agent-connector/spec.md), [claude-chat-multi-account (archived)](../archived/claude-chat-multi-account/).

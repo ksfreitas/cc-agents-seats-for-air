@@ -1,19 +1,19 @@
-# Bug: Stop logo no primeiro prompt deixa o chat sempre com erro
+# Bug: Stop right at the first prompt leaves the chat always in error
 
 ## Bug Description
 
-Observado em 2026-12-15 com o agente **Claude Code · Codebit** (perfil `default`, pasta `~/.claude`), chat novo `9b641e9f-dc1e-49f9-a868-49d352285e55`:
+Observed on 2026-12-15 with the **Claude Code · Codebit** agent (profile `default`, folder `~/.claude`), new chat `9b641e9f-dc1e-49f9-a868-49d352285e55`:
 
-1. Prompt "Inicie um processo e espere 20s"; o Stop veio 2 s depois ("You stopped after 2s").
-2. Prompt seguinte, "Oi": `Claude Code ended the turn with an error (error_during_execution).`
-3. Todo prompt seguinte do mesmo chat termina com o mesmo erro.
+1. Prompt "Start a process and wait 20s"; the Stop came 2 s later ("You stopped after 2s").
+2. Next prompt, "Hi": `Claude Code ended the turn with an error (error_during_execution).`
+3. Every following prompt in the same chat ends with the same error.
 
 Log `~/.cc-agents-seats-for-air/logs/bridge-default.log` (UTC):
 
 ```
 19:36:35.391 session/prompt sessionId=9b641e9f…
 19:36:35.468 claude started pid=92177
-19:36:37.416 session/cancel sessionId=9b641e9f…      ← antes de qualquer linha do claude (nem init)
+19:36:37.416 session/cancel sessionId=9b641e9f…      ← before any line from claude (not even init)
 19:36:37.783 claude exited code=143
 19:36:39.579 session/prompt sessionId=9b641e9f…
 19:36:39.649 claude started pid=92224
@@ -21,31 +21,31 @@ Log `~/.cc-agents-seats-for-air/logs/bridge-default.log` (UTC):
 19:37:29.665 session/prompt … claude started pid=92369 … claude exited code=1
 ```
 
-Não existe `9b641e9f….jsonl` em nenhuma pasta `~/.claude/projects/*/`.
+There is no `9b641e9f….jsonl` in any `~/.claude/projects/*/` folder.
 
-Esperado: depois do Stop, o próximo prompt funciona. Se o `claude` não chegou a gravar a conversa, ele começa uma conversa nova com o mesmo id; se gravou, continua de onde parou. Atual: o chat fica inutilizável até o IDE reiniciar.
+Expected: after the Stop, the next prompt works. If `claude` did not get to record the conversation, it starts a new conversation with the same id; if it did record it, it continues where it stopped. Actual: the chat stays unusable until the IDE restarts.
 
 ## Problem Statement
 
-Na próxima partida, o bridge escolhe `--resume <id>` sempre que já lançou um `claude` para a sessão, mesmo quando esse processo morreu antes de gravar o transcrito. O `claude` recusa retomar um id sem conversa gravada, e o bridge repete a mesma escolha a cada prompt.
+On the next start, the bridge chooses `--resume <id>` whenever it has already launched a `claude` for the session, even when that process died before recording the transcript. `claude` refuses to resume an id with no recorded conversation, and the bridge repeats the same choice on every prompt.
 
 ## Solution Statement
 
-A escolha entre `--resume` e `--session-id` passa a seguir o próprio critério do `claude`: `--resume` só quando o transcrito da sessão, na pasta da conta em uso, tem ao menos uma linha de conversa (`"type":"user"` ou `"type":"assistant"`). Caso contrário vai `--session-id`.
+The choice between `--resume` and `--session-id` now follows `claude`'s own rule: `--resume` only when the session's transcript, in the folder of the account in use, has at least one conversation line (`"type":"user"` or `"type":"assistant"`). Otherwise it uses `--session-id`.
 
-- `TranscriptIndex` ganha `hasConversation(sessionId)`, que procura `<claudeDir>/projects/*/<id>.jsonl`. Procura em todas as pastas de projeto, como `SessionManager.transcriptExists`, para não depender de `encodeCwd` bater com o nome que o `claude` deu à pasta.
-- `Session.ensureProcess` calcula `resume = claudeStarted && TranscriptIndex(claudeDirOf(account, paths)).hasConversation(id)`.
-- `claudeStarted` continua como está (marcado na partida, zerado na troca de conta sem cópia). Ele só deixa de bastar sozinho.
+- `TranscriptIndex` gains `hasConversation(sessionId)`, which looks for `<claudeDir>/projects/*/<id>.jsonl`. It searches all project folders, as `SessionManager.transcriptExists` does, so that it does not depend on `encodeCwd` matching the name `claude` gave the folder.
+- `Session.ensureProcess` computes `resume = claudeStarted && TranscriptIndex(claudeDirOf(account, paths)).hasConversation(id)`.
+- `claudeStarted` stays as it is (set at the start, reset on an account switch without a copy). It just no longer suffices on its own.
 
-Não serve marcar `claudeStarted` só no evento `init`: o teste abaixo mostrou que o `claude` emite `init` cerca de 0,2 s depois de partir, antes de gravar qualquer coisa.
+Setting `claudeStarted` only on the `init` event is not enough: the test below showed that `claude` emits `init` about 0.2 s after starting, before recording anything.
 
 ## Steps to Reproduce
 
-1. No Air, abra um chat novo com qualquer agente **Claude Code · …**.
-2. Envie um prompt longo, como "Inicie um processo e espere 20s", e aperte Stop em até ~2 s, antes da primeira resposta aparecer.
-3. Envie "Oi". Aparece `Claude Code ended the turn with an error (error_during_execution).`, e assim em todo prompt seguinte.
+1. In Air, open a new chat with any **Claude Code · …** agent.
+2. Send a long prompt, such as "Start a process and wait 20s", and press Stop within about 2 s, before the first reply appears.
+3. Send "Hi". `Claude Code ended the turn with an error (error_during_execution).` appears, and the same happens on every following prompt.
 
-Reprodução direta no CLI (feita em 2026-12-15, `claude` 2.1.347):
+Direct reproduction in the CLI (done on 2026-12-15, `claude` 2.1.347):
 
 ```bash
 cd "$(mktemp -d)"
@@ -59,38 +59,38 @@ echo '{"type":"user","message":{"role":"user","content":"hi"}}' \
 
 ## Root Cause Analysis
 
-- `bridge/.../session/Session.kt:187`: `private var claudeStarted = resumed` é o único dado que escolhe a flag.
-- `Session.kt:587-594`: `ensureProcess` passa `claudeStarted` como `resume` para `ClaudeCommand.build`, e `ClaudeCommand.kt:89` faz `if (resume) "--resume" else "--session-id"`.
-- `Session.kt:612-615`: `claudeStarted = true` logo depois de `started.start(...)`, antes de o processo escrever qualquer coisa. Fica `true` para sempre; só a troca de conta sem cópia o zera (`Session.kt:676`).
-- `Session.cancel()` (`Session.kt:254-262`) e `onExit` (`Session.kt:920-938`) não mexem nele.
+- `bridge/.../session/Session.kt:187`: `private var claudeStarted = resumed` is the only data that chooses the flag.
+- `Session.kt:587-594`: `ensureProcess` passes `claudeStarted` as `resume` to `ClaudeCommand.build`, and `ClaudeCommand.kt:89` does `if (resume) "--resume" else "--session-id"`.
+- `Session.kt:612-615`: `claudeStarted = true` right after `started.start(...)`, before the process writes anything. It stays `true` forever; only an account switch without a copy resets it (`Session.kt:676`).
+- `Session.cancel()` (`Session.kt:254-262`) and `onExit` (`Session.kt:920-938`) do not touch it.
 
-Sequência: o 1º prompt lança `claude --session-id X` e marca `claudeStarted = true`. O Stop mata o processo com SIGTERM (`ClaudeProcess.kt:119`, exit 143) antes de ele gravar `X.jsonl`. O 2º prompt lança `claude --resume X`, que responde `result/error_during_execution` com `resume_target_not_found` e sai com 1. `StreamJsonMapper.mapResult` (`StreamJsonMapper.kt:582-587`) mostra `turn.error` com o subtipo, que é exatamente a mensagem da captura. Como `claudeStarted` continua `true`, todo prompt seguinte repete o erro.
+Sequence: the 1st prompt launches `claude --session-id X` and sets `claudeStarted = true`. The Stop kills the process with SIGTERM (`ClaudeProcess.kt:119`, exit 143) before it writes `X.jsonl`. The 2nd prompt launches `claude --resume X`, which replies `result/error_during_execution` with `resume_target_not_found` and exits with 1. `StreamJsonMapper.mapResult` (`StreamJsonMapper.kt:582-587`) shows `turn.error` with the subtype, which is exactly the message from the capture. Since `claudeStarted` stays `true`, every following prompt repeats the error.
 
-Comportamento do `claude` verificado em 2026-12-15 (pasta temporária, depois apagada):
+`claude` behavior verified on 2026-12-15 (temporary folder, deleted afterwards):
 
-| Situação | Resultado |
+| Situation | Result |
 |---|---|
-| `--resume` de id sem `.jsonl` | `resume_target_not_found`, exit 1 |
-| `--resume` de `.jsonl` só com linha `{"type":"summary"}` | `resume_target_not_found` |
-| `--session-id` com `.jsonl` já existente | parte normalmente (exit 0) |
-| `--session-id`, morto logo após o `init` (≈0,2 s) | nenhum `.jsonl` gravado |
+| `--resume` with id without `.jsonl` | `resume_target_not_found`, exit 1 |
+| `--resume` of `.jsonl` with only a `{"type":"summary"}` line | `resume_target_not_found` |
+| `--session-id` with an existing `.jsonl` | starts normally (exit 0) |
+| `--session-id`, killed right after `init` (≈0.2 s) | no `.jsonl` recorded |
 
-Por isso a única fonte confiável é o disco, com uma linha de conversa. Nem a partida do processo nem o `init` servem.
+That is why the only reliable source is the disk, with a conversation line. Neither the process start nor `init` is usable for this.
 
-O teste `SessionManagerTest.cancel ends the turn as cancelled and the next prompt resumes` (`SessionManagerTest.kt:259`) consagrou o comportamento errado: ele espera `--resume` depois de um cancel sem transcrito no disco. Só passa porque o `FakeRunner` nunca grava transcritos.
+The test `SessionManagerTest.cancel ends the turn as cancelled and the next prompt resumes` (`SessionManagerTest.kt:259`) enshrined the wrong behavior: it expects `--resume` after a cancel with no transcript on disk. It only passes because `FakeRunner` never writes transcripts.
 
 ## Relevant Files
 
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptIndex.kt`: recebe `hasConversation(sessionId)`. Já lê transcritos (títulos) e tem `parse`, `stringField`, `isCanonicalUuid` e `TRANSCRIPT_SUFFIX`.
-- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/Session.kt`: `ensureProcess` (linhas ~587-615) passa a usar o disco na escolha da flag. `TranscriptIndex` e `claudeDirOf` já estão importados ou no mesmo pacote.
-- `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptIndexTest.kt`: testes de `hasConversation`.
-- `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SessionManagerTest.kt`: o `FakeRunner` passa a poder gravar o prompt como o `claude` faz, entra o teste de regressão e são ajustados os testes que esperam `--resume`.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptIndex.kt`: receives `hasConversation(sessionId)`. It already reads transcripts (titles) and has `parse`, `stringField`, `isCanonicalUuid` and `TRANSCRIPT_SUFFIX`.
+- `bridge/src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/Session.kt`: `ensureProcess` (lines ~587-615) now uses the disk to choose the flag. `TranscriptIndex` and `claudeDirOf` are already imported or in the same package.
+- `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/claude/TranscriptIndexTest.kt`: tests of `hasConversation`.
+- `bridge/src/test/kotlin/br/com/ksfreitas/ccagentsseatsforair/bridge/session/SessionManagerTest.kt`: `FakeRunner` can now record the prompt as `claude` does, the regression test is added, and the tests that expect `--resume` are adjusted.
 
 ## Step by Step Tasks
 
 ### 1. `TranscriptIndex.hasConversation`
 
-Em `TranscriptIndex.kt`, logo depois de `customTitle`, adicionar:
+In `TranscriptIndex.kt`, right after `customTitle`, add:
 
 ```kotlin
 /**
@@ -101,14 +101,14 @@ Em `TranscriptIndex.kt`, logo depois de `customTitle`, adicionar:
 fun hasConversation(sessionId: String): Boolean
 ```
 
-- Retorna `false` se `!isCanonicalUuid(sessionId)` ou se `claudeDir/projects` não for diretório.
-- Lista as subpastas de `projects` (`Files.list(...).use { }`). Para cada `<pasta>/<id>.jsonl` regular, lê as linhas com `Files.newBufferedReader(file).useLines { lines -> lines.any { ... } }` e para na primeira linha em que `parse(line)?.stringField("type")` seja `"user"` ou `"assistant"`. Linhas que não são JSON são ignoradas.
-- Captura `IOException` e `UncheckedIOException` → `false`, no mesmo estilo de `customTitle`.
-- Nunca registra no log nem devolve o conteúdo das linhas.
+- Returns `false` if `!isCanonicalUuid(sessionId)` or if `claudeDir/projects` is not a directory.
+- Lists the subfolders of `projects` (`Files.list(...).use { }`). For each regular `<pasta>/<id>.jsonl`, reads the lines with `Files.newBufferedReader(file).useLines { lines -> lines.any { ... } }` and stops at the first line where `parse(line)?.stringField("type")` is `"user"` or `"assistant"`. Lines that are not JSON are ignored.
+- Catches `IOException` and `UncheckedIOException` → `false`, in the same style as `customTitle`.
+- Never logs or returns the content of the lines.
 
-### 2. `Session.ensureProcess` consulta o disco
+### 2. `Session.ensureProcess` checks the disk
 
-Em `Session.kt`, no `synchronized(lock)` que monta o `Triple(settings, resume, account)` (~linha 587), renomear o segundo campo para `started` (ele continua lendo `claudeStarted`). Logo depois, fora do lock, porque é IO:
+In `Session.kt`, in the `synchronized(lock)` that builds the `Triple(settings, resume, account)` (~line 587), rename the second field to `started` (it still reads `claudeStarted`). Right after, outside the lock, because it is I/O:
 
 ```kotlin
 // claude resumes only a transcript that holds a conversation. A process stopped before it recorded the first
@@ -116,29 +116,29 @@ Em `Session.kt`, no `synchronized(lock)` que monta o `Triple(settings, resume, a
 val resume = started && TranscriptIndex(claudeDirOf(account, paths)).hasConversation(id)
 ```
 
-Passar esse `resume` a `ClaudeCommand.build`. Não mexer em `claudeStarted = true` (linha ~615), em `applyPendingAccount` nem em `cancel()`/`onExit`.
+Pass this `resume` to `ClaudeCommand.build`. Do not change `claudeStarted = true` (line ~615), `applyPendingAccount`, or `cancel()`/`onExit`.
 
-### 3. `FakeRunner` grava o prompt quando o roteiro pede
+### 3. `FakeRunner` records the prompt when the script asks for it
 
-Em `SessionManagerTest.kt`:
+In `SessionManagerTest.kt`:
 
-- `TurnScript` ganha `val records: Boolean = false`, documentado no KDoc: "when true, the fake claude appends a user line to the session transcript as soon as it receives the prompt, as the real claude does".
-- `FakeFactory` ganha `@Volatile var defaultClaudeDir: Path? = null`, preenchido com `paths.defaultClaudeDir` onde `paths` é criado (setup ou `manager()`).
-- `FakeFactory.create(launch)` passa `launch` ao `FakeRunner` (`FakeRunner(this, launch)`).
-- Em `FakeRunner.writeLine`, quando `turn?.records == true` e antes de `factory.writeSignal.release()`, acrescentar `USER_PROMPT_LINE + "\n"` em `<configDir>/projects/<TranscriptIndex.encodeCwd(launch.workDir)>/<id>.jsonl`. `configDir` é `launch.env[ClaudeLocator.CONFIG_DIR_ENV]` ou, sem ele, `factory.defaultClaudeDir`. `id` é `launch.command.valueAfter("--session-id") ?: launch.command.valueAfter("--resume")`. Usar `Files.createDirectories` e `Files.writeString(..., CREATE, APPEND)`.
+- `TurnScript` gains `val records: Boolean = false`, documented in the KDoc: "when true, the fake claude appends a user line to the session transcript as soon as it receives the prompt, as the real claude does".
+- `FakeFactory` gains `@Volatile var defaultClaudeDir: Path? = null`, set to `paths.defaultClaudeDir` where `paths` is created (setup or `manager()`).
+- `FakeFactory.create(launch)` passes `launch` to `FakeRunner` (`FakeRunner(this, launch)`).
+- In `FakeRunner.writeLine`, when `turn?.records == true` and before `factory.writeSignal.release()`, append `USER_PROMPT_LINE + "\n"` to `<configDir>/projects/<TranscriptIndex.encodeCwd(launch.workDir)>/<id>.jsonl`. `configDir` is `launch.env[ClaudeLocator.CONFIG_DIR_ENV]` or, without it, `factory.defaultClaudeDir`. `id` is `launch.command.valueAfter("--session-id") ?: launch.command.valueAfter("--resume")`. Use `Files.createDirectories` and `Files.writeString(..., CREATE, APPEND)`.
 - Helper `private fun recorded(script: TurnScript) = script.copy(records = true)`.
 
-### 4. Ajustar os testes que esperam `--resume`
+### 4. Adjust the tests that expect `--resume`
 
-Todo teste em que o 1º processo recebeu um turno e o seguinte deve usar `--resume` passa a usar `recorded(...)` no turno que o `claude` real teria gravado. Linhas atuais com `valueAfter("--resume")`: 271, 328, 363, 410, 953, 1007, 1101, 1146, 1208, 1246, 1279, 1347 e 1682. As que já escrevem o transcrito à mão (como 1101) podem não precisar de mudança: rodar e ajustar só as que falharem.
+Every test in which the first process received a turn and the next one must use `--resume` now uses `recorded(...)` on the turn that the real `claude` would have recorded. Current lines with `valueAfter("--resume")`: 271, 328, 363, 410, 953, 1007, 1101, 1146, 1208, 1246, 1279, 1347 and 1682. Those that already write the transcript by hand (such as 1101) may not need a change: run them and adjust only the ones that fail.
 
-- `cancel ends the turn as cancelled and the next prompt resumes` (259): usar `recorded(TurnScript(listOf(MESSAGE_START, textDelta("partial"))))`. O nome continua certo: o `claude` gravou o prompt antes do cancel.
-- `loadSession with a saved transcript starts claude with resume` (514): o arquivo vazio (`""`) passa a gerar `--session-id`, que é o certo, porque o `claude` real também recusa retomar um arquivo vazio. Gravar `USER_PROMPT_LINE` no transcrito em vez de `""`.
-- Não enfraquecer nenhuma asserção. Se um teste de troca de conta mudar de comportamento por causa do transcrito gravado, use `records = false` (o padrão) e anote o motivo.
+- `cancel ends the turn as cancelled and the next prompt resumes` (259): use `recorded(TurnScript(listOf(MESSAGE_START, textDelta("partial"))))`. The name is still right: `claude` recorded the prompt before the cancel.
+- `loadSession with a saved transcript starts claude with resume` (514): the empty file (`""`) now generates `--session-id`, which is the correct one, because the real `claude` also refuses to resume an empty file. Write `USER_PROMPT_LINE` to the transcript instead of `""`.
+- Do not weaken any assertion. If an account switch test changes behavior because of the recorded transcript, use `records = false` (the default) and note the reason.
 
-### 5. Teste de regressão
+### 5. Regression test
 
-Em `SessionManagerTest.kt`, perto do teste da linha 259:
+In `SessionManagerTest.kt`, near the test at line 259:
 
 ```kotlin
 @Test
@@ -160,38 +160,38 @@ fun `cancel before claude records the prompt starts the next prompt with the ses
 }
 ```
 
-Em `TranscriptIndexTest.kt`, testes de `hasConversation`:
+In `TranscriptIndexTest.kt`, tests of `hasConversation`:
 
-- id sem arquivo → `false`;
-- id não canônico (`"not-a-uuid"`) → `false`;
-- arquivo vazio → `false`;
-- arquivo só com `{"type":"summary","summary":"x"}` e uma linha não-JSON → `false`;
-- arquivo com uma linha `"type":"user"` → `true`;
-- arquivo com uma linha `"type":"assistant"` numa pasta de projeto diferente da do `cwd` → `true`.
+- id with no file → `false`;
+- non-canonical id (`"not-a-uuid"`) → `false`;
+- empty file → `false`;
+- file with only `{"type":"summary","summary":"x"}` and one non-JSON line → `false`;
+- file with one `"type":"user"` line → `true`;
+- file with one `"type":"assistant"` line in a project folder different from the `cwd` one → `true`.
 
-### 6. Validação
+### 6. Validation
 
-Rodar os comandos de Validation Commands e reproduzir o bug no Air, antes e depois.
+Run the Validation Commands and reproduce the bug in Air, before and after.
 
 ## Validation Commands
 
 ```bash
-export JAVA_HOME="<JDK 27>"   # ver AGENTS.md
+export JAVA_HOME="<JDK 27>"   # see AGENTS.md
 ./gradlew :bridge:test --tests '*SessionManagerTest*' --tests '*TranscriptIndexTest*'
 ./gradlew :bridge:test :shared:test
 ./gradlew build -PplatformLocalPath="/Applications/IntelliJ IDEA.app/Contents"
 ```
 
-- Antes da correção, o novo teste `cancel before claude records the prompt…` falha: `launches[1]` traz `--resume`.
-- Depois da correção, toda a suíte passa.
-- No Air (`./gradlew bumpBuild` numa chamada separada, depois `buildPlugin`, instalar e reiniciar), repetir os Steps to Reproduce. O "Oi" depois do Stop precisa responder normalmente. No `bridge-*.log`, o `claude started` do 2º prompt não pode ser seguido de `claude exited code=1`.
-- Também no Air: enviar um prompt, esperar o texto começar a aparecer, apertar Stop e mandar outro prompt. Ele precisa continuar a conversa (`--resume`), porque o transcrito já tem a linha `user`.
+- Before the fix, the new test `cancel before claude records the prompt…` fails: `launches[1]` carries `--resume`.
+- After the fix, the whole suite passes.
+- In Air (`./gradlew bumpBuild` in a separate call, then `buildPlugin`, install and restart), repeat the Steps to Reproduce. The "Hi" after the Stop must reply normally. In `bridge-*.log`, the `claude started` of the 2nd prompt must not be followed by `claude exited code=1`.
+- Also in Air: send a prompt, wait for the text to start appearing, press Stop and send another prompt. It must continue the conversation (`--resume`), because the transcript already has the `user` line.
 
 ## Notes
 
-- **Chats já quebrados:** nesta sessão do bridge, eles voltam a funcionar no próximo prompt depois da correção. Hoje, reiniciar o IDE já os recupera, porque `session/load` usa `transcriptExists`, que devolve `false` sem arquivo.
-- **Mesma raiz em `session/load`:** `SessionManager.transcriptExists` aceita um `.jsonl` sem conversa e devolve `resumed = true`. A verificação do passo 2 já cobre a partida do processo. `resumed` continua controlando o replay e o título, o que está fora deste plano.
-- **Diagnóstico melhor (fora do escopo):** o `result` de erro do `claude` traz `errors` e `startup_failure_reason`, mas o bridge mostra só o subtipo (`turn.error`) e registra só a contagem de linhas do stderr. Exibir `errors` (com `BridgeLog.redact`) e registrar `startup_failure_reason` teria tornado este bug visível na hora. Vale um plano próprio.
-- **Custo:** `hasConversation` roda só quando um processo parte, não a cada turno, e para na primeira linha de conversa, que num transcrito real fica nas primeiras linhas.
-- **Termos de uso:** só se lê o tipo das linhas do transcrito, como `TranscriptIndex` já faz para os títulos. Nenhuma credencial é tocada e nenhum conteúdo vai para o log.
-- Nenhuma dependência nova.
+- **Chats already broken:** in this bridge session, they work again on the next prompt after the fix. Today, restarting the IDE already recovers them, because `session/load` uses `transcriptExists`, which returns `false` when there is no file.
+- **Same root in `session/load`:** `SessionManager.transcriptExists` accepts a `.jsonl` without a conversation and returns `resumed = true`. The check in step 2 already covers the process start. `resumed` still controls the replay and the title, which is out of scope for this plan.
+- **Better diagnostics (out of scope):** the error `result` of `claude` carries `errors` and `startup_failure_reason`, but the bridge shows only the subtype (`turn.error`) and logs only the stderr line count. Showing `errors` (with `BridgeLog.redact`) and logging `startup_failure_reason` would have made this bug visible right away. It deserves a plan of its own.
+- **Cost:** `hasConversation` runs only when a process starts, not on every turn, and it stops at the first conversation line, which in a real transcript sits in the first lines.
+- **Terms of use:** only the type of the transcript lines is read, as `TranscriptIndex` already does for the titles. No credential is touched and no content goes to the log.
+- No new dependency.

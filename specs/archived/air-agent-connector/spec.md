@@ -1,151 +1,151 @@
-# Feature Specification: Conector do Agent Seats no Air, com ícone do Claude
+# Feature Specification: Agent Seats connector in Air, with the Claude icon
 
 **Feature Branch**: `air-agent-connector`
-**Input**: Pedido do usuário no chat do Claude Code em 2026-12-13, com capturas da tela Agents do Air: transformar o Agent Seats num conector próprio, com o ícone do Claude e com as configurações dentro dele.
+**Input**: User request in the Claude Code chat on 2026-12-13, with screenshots of Air's Agents screen: turn Agent Seats into its own connector, with the Claude icon and with the settings inside it.
 
 ## Context and Understanding
 
-Hoje o Agent Seats (feature `claude-chat-multi-account`) registra os agentes gravando entradas em `~/.jetbrains/acp.json`, uma por conta mais o "Automático". Pelas capturas de 2026-12-13, o resultado no Air é:
+Today Agent Seats (feature `claude-chat-multi-account`) registers the agents by writing entries to `~/.jetbrains/acp.json`, one per account plus the "Automatic". From the 2026-12-13 screenshots, the result in Air is:
 
-- **Seletor de sessão:** os agentes aparecem como "Claude Code · Automatic" e "Claude Code · Personal", com o ícone genérico que o Air dá a agentes ACP personalizados, não com o ícone do Claude.
-- **Tela Agents (Manage Agents):** nenhum card do Agent Seats. Os cards ficam em três seções:
-  - Featured: Junie, Claude, Codex e GitHub Copilot, cada um com chave liga/desliga e linhas "Chat" e "Terminal".
-  - Installed: agentes do registro ACP já instalados.
-  - Available: catálogo do registro ACP.
-- **Configurações:** ficam longe do agente. A lista de contas, o login e o caminho do `claude` estão em Settings > Tools, e a conta do projeto fica nas configurações do projeto.
+- **Session selector:** the agents appear as "Claude Code · Automatic" and "Claude Code · Personal", with the generic icon that Air gives to custom ACP agents, not with the Claude icon.
+- **Agents screen (Manage Agents):** there is no Agent Seats card. The cards are in three sections:
+  - Featured: Junie, Claude, Codex and GitHub Copilot, each with an on/off switch and "Chat" and "Terminal" rows.
+  - Installed: agents from the ACP registry that are already installed.
+  - Available: catalog of the ACP registry.
+- **Settings:** they are far from the agent. The account list, the login and the path of `claude` are in Settings > Tools, and the project account is in the project settings.
 
-O usuário quer que o Agent Seats apareça como um conector, igual aos cards da tela Agents:
+The user wants Agent Seats to appear as a connector, like the cards on the Agents screen:
 
-1. um card próprio com o ícone do Claude;
-2. o ícone do Claude também no seletor de sessão;
-3. as configurações do plugin acessíveis de dentro desse card.
+1. its own card with the Claude icon;
+2. the Claude icon also in the session selector;
+3. the plugin settings accessible from inside that card.
 
-O usuário já tinha pedido isso três vezes antes desta spec.
+The user had already asked for this three times before this spec.
 
-**O que já se sabe do Air** (pesquisa local nos jars do IntelliJ IDEA 2026.2, Air 263.8311.190, em 2026-12-13):
+**What is already known about Air** (local research in the IntelliJ IDEA 2026.2 jars, Air 263.8311.190, on 2026-12-13):
 
-- Os agentes nativos (claude, codex, junie, github-copilot, opencode, pi) se registram pelo ponto de extensão `com.intellij.air.agent`, declarado em `air-plugin.jar!/META-INF/plugin.xml`. A declaração de cada agente traz um nome e um ícone (Swing `Icon`) do tipo próprio (`OWN`) ou substituto (`STAND_IN`).
-- Esse ponto de extensão e as classes dele são API interna (`@ApiStatus.Internal`) de uma versão EAP. Podem mudar a cada atualização do Air.
-- A lista Featured é fixa no código do Air. Nenhum plugin entra nela.
-- A tela Agents aceita um único provedor de gerenciamento, o de ACP. Um segundo provedor deixa a tela sem nenhum, então esse caminho está fechado.
-- Existe o ponto de extensão `com.intellij.air.settingsContributor`, com descrição e configurações por agente. Pode ser o caminho para as configurações dentro do card, mas não foi testado.
-- O `acp.json` não tem chave de ícone. Agentes vindos dele sempre recebem o ícone substituto.
-- Ainda não foi verificado:
-  - se um agente registrado por esse ponto de extensão ganha card na tela Agents, e em qual seção;
-  - se ele pode reaproveitar o chat ACP nativo do Air.
+- The native agents (claude, codex, junie, github-copilot, opencode, pi) register through the extension point `com.intellij.air.agent`, declared in `air-plugin.jar!/META-INF/plugin.xml`. The declaration of each agent has a name and an icon (Swing `Icon`) of its own type (`OWN`) or stand-in (`STAND_IN`).
+- This extension point and its classes are an internal API (`@ApiStatus.Internal`) of an EAP version. They may change on every Air update.
+- The Featured list is fixed in Air's code. No plugin gets into it.
+- The Agents screen accepts a single management provider, the ACP one. A second provider leaves the screen with none, so this path is closed.
+- The extension point `com.intellij.air.settingsContributor` exists, with a description and settings per agent. It may be the way to reach the settings inside the card, but it was not tested.
+- `acp.json` has no icon key. Agents coming from it always get the stand-in icon.
+- Not yet verified:
+  - whether an agent registered through this extension point gets a card on the Agents screen, and in which section;
+  - whether it can reuse Air's native ACP chat.
 
-**Regras do projeto que continuam valendo** (AGENTS.md):
+**Project rules that still apply** (AGENTS.md):
 
-- só o binário oficial `claude`, sem modificações;
-- nada de Claude Agent SDK nem `claude-agent-acp`;
-- login só por `claude auth login`;
-- nenhuma credencial lida, copiada ou registrada em log;
-- nenhuma chamada de processo na EDT.
+- only the official `claude` binary, unmodified;
+- no Claude Agent SDK and no `claude-agent-acp`;
+- login only through `claude auth login`;
+- no credential read, copied or logged;
+- no process call on the EDT.
 
-A regra do AGENTS.md que proíbe "Claude" em ícones públicos colide com este pedido. O usuário decidiu usar o ícone do Claude; ver a Clarification 6.
+The AGENTS.md rule that forbids "Claude" in public icons conflicts with this request. The user decided to use the Claude icon; see Clarification 6.
 
 ## Feature Description
 
-O Agent Seats passa a ser um agente de primeira classe no Air:
+Agent Seats becomes a first-class agent in Air:
 
-- **Card:** aparece na tela Agents com o ícone do Claude, o nome do conector, uma chave liga/desliga e uma linha por conta, mais a linha "Automático".
-- **Seletor de sessão:** cada conta aparece com o ícone do Claude.
-- **Configurações no card:**
-  - cadastrar, renomear e remover contas;
-  - entrar e sair de cada conta pelo fluxo oficial (`claude auth login`);
-  - ver o estado do login de cada conta;
-  - apontar o `claude` usado;
-  - escolher a conta do projeto atual.
-- **Chat:** tudo o que já funciona continua igual (chat nativo, várias contas em paralelo, modo Automático, permissões, skills em `/` e `$`).
+- **Card:** appears on the Agents screen with the Claude icon, the connector name, an on/off switch and one row per account, plus the "Automatic" row.
+- **Session selector:** each account appears with the Claude icon.
+- **Settings in the card:**
+  - add, rename and remove accounts;
+  - sign in and out of each account through the official flow (`claude auth login`);
+  - see the login status of each account;
+  - set the `claude` binary in use;
+  - choose the account of the current project.
+- **Chat:** everything that already works stays the same (native chat, several accounts in parallel, Automatic mode, permissions, skills in `/` and `$`).
 
-Se a versão instalada do Air não tiver mais a API interna usada, o plugin volta sozinho para o modo atual pelo `acp.json` e avisa a pessoa. Ela não fica sem os agentes.
+If the installed version of Air no longer has the internal API in use, the plugin automatically falls back to the current mode through `acp.json` and warns the person. The person is not left without the agents.
 
 ## Requirements *(mandatory)*
 
 ### Proposed solution
 
-- **US-001**: Como usuário, quero ver um card do Agent Seats na tela Agents do Air, com o ícone do Claude, para reconhecer e gerenciar o conector como os outros agentes.
-- **US-002**: Como usuário, quero que cada agente de conta e o Automático apareçam com o ícone do Claude no seletor de sessão.
-- **US-003**: Como usuário, quero gerenciar as contas (cadastrar, renomear, remover, entrar, sair, ver o estado do login) de dentro do card, sem abrir Settings.
-- **US-004**: Como usuário, quero escolher no card a conta do projeto atual, usada pelo modo Automático.
-- **US-005**: Como usuário, quero ligar e desligar o conector pela chave do card. Desligado, os agentes dele somem do seletor.
-- **US-006**: Como usuário, quero continuar usando o plugin caso uma atualização do Air quebre a API interna: o plugin volta ao modo pelo `acp.json` e me avisa.
-- **US-007**: Como usuário, quero toda a interface nova em inglês e em português do Brasil, conforme o idioma da IDE.
+- **US-001**: As a user, I want to see an Agent Seats card on Air's Agents screen, with the Claude icon, to recognize and manage the connector like the other agents.
+- **US-002**: As a user, I want each account agent and the Automatic one to appear with the Claude icon in the session selector.
+- **US-003**: As a user, I want to manage the accounts (add, rename, remove, sign in, sign out, see the login status) from inside the card, without opening Settings.
+- **US-004**: As a user, I want to choose in the card the current project's account, used by the Automatic mode.
+- **US-005**: As a user, I want to turn the connector on and off with the card's switch. When off, its agents disappear from the selector.
+- **US-006**: As a user, I want to keep using the plugin if an Air update breaks the internal API: the plugin goes back to the `acp.json` mode and tells me.
+- **US-007**: As a user, I want all the new interface in English and in Brazilian Portuguese, according to the IDE language.
 
 ### Functional Requirements
 
-- **FR-001**: O sistema MUST registrar o conector no Air de modo que ele tenha card próprio na tela Agents, numa seção que não seja Featured (ver Clarification 1).
-- **FR-002**: O card MUST mostrar o ícone do Claude, o nome do conector, a chave liga/desliga e uma linha por conta, mais a linha "Automático" (ver Clarifications 2 e 3).
-- **FR-003**: Os agentes do conector MUST aparecer no seletor de sessão com o ícone do Claude.
-- **FR-004**: O ícone do Claude MUST ser obtido em tempo de execução do próprio Air, sem embutir o arquivo do logo no plugin. Se o Air não o oferecer, o sistema MUST usar um ícone próprio do Agent Seats (ver Clarification 6).
-- **FR-005**: O card MUST dar acesso a todas as configurações do plugin: lista de contas com cadastrar, renomear e remover; entrar e sair por `claude auth login`; estado do login; caminho do `claude`; conta do projeto atual (ver Clarification 4).
-- **FR-006**: Abrir uma conversa por um agente do conector MUST usar o chat nativo do Air e manter tudo o que já funciona:
-  - uma conta por agente e várias contas em paralelo;
-  - modo Automático;
-  - pedidos de permissão;
-  - skills em `/` e `$`;
-  - anúncio da conta usada.
-- **FR-007**: Quando o registro nativo funcionar, o sistema MUST evitar agentes duplicados no seletor (ver Clarification 7).
-- **FR-008**: Se a API interna do Air não existir ou falhar ao carregar, o sistema MUST voltar a registrar os agentes pelo `acp.json` e mostrar uma notificação explicando o motivo.
-- **FR-009**: O sistema MUST continuar seguindo as regras de segurança do AGENTS.md:
-  - binário oficial sem modificações;
-  - sem SDK nem `claude-agent-acp`;
-  - login só pelo fluxo oficial;
-  - nenhuma credencial lida ou registrada;
-  - nenhum processo na EDT.
-- **FR-010**: Todos os textos novos MUST existir em inglês e em português do Brasil.
+- **FR-001**: The system MUST register the connector in Air so that it has its own card on the Agents screen, in a section other than Featured (see Clarification 1).
+- **FR-002**: The card MUST show the Claude icon, the connector name, the on/off switch and one row per account, plus the "Automatic" row (see Clarifications 2 and 3).
+- **FR-003**: The connector's agents MUST appear in the session selector with the Claude icon.
+- **FR-004**: The Claude icon MUST be obtained at runtime from Air itself, without embedding the logo file in the plugin. If Air does not offer it, the system MUST use an own Agent Seats icon (see Clarification 6).
+- **FR-005**: The card MUST give access to all the plugin settings: account list with add, rename and remove; sign in and out through `claude auth login`; login status; path of `claude`; current project's account (see Clarification 4).
+- **FR-006**: Opening a conversation through a connector agent MUST use Air's native chat and keep everything that already works:
+  - one account per agent and several accounts in parallel;
+  - Automatic mode;
+  - permission requests;
+  - skills in `/` and `$`;
+  - announcement of the account in use.
+- **FR-007**: When the native registration works, the system MUST avoid duplicate agents in the selector (see Clarification 7).
+- **FR-008**: If Air's internal API does not exist or fails to load, the system MUST register the agents again through `acp.json` and show a notification explaining the reason.
+- **FR-009**: The system MUST keep following the security rules of AGENTS.md:
+  - official binary, unmodified;
+  - no SDK and no `claude-agent-acp`;
+  - login only through the official flow;
+  - no credential read or logged;
+  - no process on the EDT.
+- **FR-010**: All new texts MUST exist in English and in Brazilian Portuguese.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Depois de instalar o zip e reiniciar o Air, o card do Agent Seats aparece na tela Agents com o ícone do Claude, sem nenhuma edição manual.
-- **SC-002**: No seletor de sessão, 100% dos agentes do Agent Seats aparecem com o ícone do Claude, e nenhum aparece em dobro.
-- **SC-003**: Cadastrar uma conta nova e iniciar o login dela leva no máximo 4 cliques a partir da tela Agents, sem abrir Settings.
-- **SC-004**: O roteiro manual de `docs/manual-test.md` e todos os testes automáticos passam iguais aos de antes da mudança: chat, várias contas, Automático, permissões e skills.
-- **SC-005**: Num Air sem a API interna (simulado em teste), os agentes continuam disponíveis pelo `acp.json` e a pessoa recebe uma única notificação.
-- **SC-006**: Nenhum texto novo da interface fica sem tradução em inglês e em português do Brasil.
+- **SC-001**: After installing the zip and restarting Air, the Agent Seats card appears on the Agents screen with the Claude icon, without any manual edit.
+- **SC-002**: In the session selector, 100% of the Agent Seats agents appear with the Claude icon, and none appears twice.
+- **SC-003**: Adding a new account and starting its login takes at most 4 clicks from the Agents screen, without opening Settings.
+- **SC-004**: The manual script in `docs/manual-test.md` and all the automated tests pass the same as before the change: chat, several accounts, Automatic, permissions and skills.
+- **SC-005**: In an Air without the internal API (simulated in a test), the agents remain available through `acp.json` and the person receives a single notification.
+- **SC-006**: No new interface text is left without a translation in English and in Brazilian Portuguese.
 
-## Decisões do usuário (2026-12-13)
+## User decisions (2026-12-13)
 
-- **Seção do card:** a seção que o Air der a agentes de plugin (Clarification 1, opção A).
-- **Nome do card:** "Claude Code - Air Claude Accounts" (Clarification 2).
-- **Formato:** um card com uma linha por conta mais "Automático" (Clarification 3, opção A).
-- **Configurações:** todas acessíveis pelo card, com a página em Settings como atalho e reserva (Clarification 4, opção A).
-- **Reserva:** volta automática ao `acp.json` (Clarification 5, opção A).
-- **Ícone:** o ícone do Claude lido do Air em tempo de execução, com ícone próprio como reserva; exceção registrada no AGENTS.md; sem Marketplace sem autorização por escrito da Anthropic (Clarification 6, opção A).
-- **Duplicatas:** sem entradas no `acp.json` enquanto o registro nativo funcionar (Clarification 7, opção A).
-- **Nome do projeto:** o plugin passa a se chamar só "Air Claude Accounts", em todo lugar visível, no identificador, nos pacotes e na pasta de dados (US-008).
-  - O usuário escreveu "Air Cloud Accounts" e, na mesma mensagem, "Air Claude Accounts". Vale o segundo, que é o nome do repositório (`air-claude-accounts`).
-  - "Agent Seats" sai de tudo.
-- **Autonomia:** o usuário pediu para seguir com design, plano e implementação até o fim, tomando as decisões sem esperar respostas.
+- **Card section:** the section that Air gives to plugin agents (Clarification 1, option A).
+- **Card name:** "Claude Code - Air Claude Accounts" (Clarification 2).
+- **Format:** one card with one row per account plus "Automatic" (Clarification 3, option A).
+- **Settings:** all accessible from the card, with the page in Settings as a shortcut and fallback (Clarification 4, option A).
+- **Fallback:** automatic return to `acp.json` (Clarification 5, option A).
+- **Icon:** the Claude icon read from Air at runtime, with an own icon as fallback; exception recorded in AGENTS.md; no Marketplace without written authorization from Anthropic (Clarification 6, option A).
+- **Duplicates:** no entries in `acp.json` while the native registration works (Clarification 7, option A).
+- **Project name:** the plugin is now called only "Air Claude Accounts", everywhere visible, in the identifier, the packages and the data folder (US-008).
+  - The user wrote "Air Cloud Accounts" and, in the same message, "Air Claude Accounts". The second one applies, which is the repository name (`air-claude-accounts`).
+  - "Agent Seats" is removed from everything.
+- **Autonomy:** the user asked to go on with design, plan and implementation to the end, making the decisions without waiting for answers.
 
-### Requisitos acrescentados pela renomeação
+### Requirements added by the rename
 
-- **US-008**: Como usuário, quero que o plugin se chame só "Air Claude Accounts" em todo lugar, inclusive na pasta de dados.
-- **FR-011**: O nome "Agent Seats" MUST sair de todos os textos visíveis, do nome do plugin, do identificador do plugin, dos pacotes, do nome do jar do bridge e da pasta de dados.
-- **FR-012**: A pasta de dados MUST passar a ser `~/.air-claude-accounts`. Na primeira execução, se `~/.agentseats` existir e a pasta nova não, o sistema MUST mover a pasta antiga para a nova sem ler nem alterar arquivos de credenciais, mantendo os logins das contas.
-- **FR-013**: As entradas do `acp.json` gravadas pela versão antiga (bridge `agentseats-bridge.jar`) MUST ser reconhecidas e removidas ou substituídas, sem deixar duplicatas.
+- **US-008**: As a user, I want the plugin to be called only "Air Claude Accounts" everywhere, including in the data folder.
+- **FR-011**: The name "Agent Seats" MUST be removed from all visible texts, the plugin name, the plugin identifier, the packages, the bridge jar name and the data folder.
+- **FR-012**: The data folder MUST become `~/.air-claude-accounts`. On the first run, if `~/.agentseats` exists and the new folder does not, the system MUST move the old folder to the new one without reading or changing credential files, keeping the accounts' logins.
+- **FR-013**: The `acp.json` entries written by the old version (bridge `agentseats-bridge.jar`) MUST be recognized and removed or replaced, without leaving duplicates.
 
 ## Clarification Needed
 
-Todas respondidas em 2026-12-13; ver "Decisões do usuário".
+All answered on 2026-12-13; see "User decisions".
 
-1. **Seção do card.** Featured é fixa no código do Air. O card deve ir para a seção que o Air der a agentes registrados por plugin (provavelmente Installed)? Recomendado: aceitar essa seção.
-2. **Nome do card.** "Claude Code (Agent Seats)", "Agent Seats" ou outro? Recomendado: "Claude Code · Agent Seats", que segue o padrão dos agentes atuais.
-3. **Formato do card.** Recomendado: um card só, com uma linha por conta mais "Automático". A alternativa é um card por conta.
-4. **Configurações.** Recomendado: o card abre todas as configurações e a página em Settings continua existindo como atalho, porque serve de reserva se a API interna mudar. A alternativa é tirar a página de Settings.
-5. **Reserva pelo `acp.json`.** Recomendado: voltar sozinho ao modo atual quando a API interna faltar, como descrito em FR-008.
-6. **Ícone do Claude.** O usuário pediu o ícone do Claude e isso contraria a regra de ícones do AGENTS.md. Recomendado:
-   - usar o ícone do Claude que o próprio Air já traz, lido em tempo de execução, e um ícone próprio quando ele não existir;
-   - atualizar o AGENTS.md para registrar a exceção;
-   - não publicar no Marketplace com esse ícone sem autorização por escrito da Anthropic.
-7. **Agentes do `acp.json` quando o registro nativo funciona.** Recomendado: remover as entradas do Agent Seats do `acp.json` para não duplicar o seletor, e recriá-las só no modo de reserva.
+1. **Card section.** Featured is fixed in Air's code. Should the card go to the section that Air gives to agents registered by a plugin (probably Installed)? Recommended: accept that section.
+2. **Card name.** "Claude Code (Agent Seats)", "Agent Seats" or another? Recommended: "Claude Code · Agent Seats", which follows the pattern of the current agents.
+3. **Card format.** Recommended: a single card, with one row per account plus "Automatic". The alternative is one card per account.
+4. **Settings.** Recommended: the card opens all the settings, and the page in Settings keeps existing as a shortcut, because it serves as a fallback if the internal API changes. The alternative is to remove the Settings page.
+5. **Fallback through `acp.json`.** Recommended: automatically return to the current mode when the internal API is missing, as described in FR-008.
+6. **Claude icon.** The user asked for the Claude icon, and this goes against the icon rule of AGENTS.md. Recommended:
+   - use the Claude icon that Air itself already ships, read at runtime, and an own icon when it does not exist;
+   - update AGENTS.md to record the exception;
+   - do not publish on the Marketplace with this icon without written authorization from Anthropic.
+7. **Agents in `acp.json` when the native registration works.** Recommended: remove the Agent Seats entries from `acp.json` so as not to duplicate the selector, and recreate them only in the fallback mode.
 
 ## Notes
 
-- **Risco técnico principal:** ainda não se sabe se o ponto de extensão `com.intellij.air.agent` deixa um plugin reaproveitar o chat ACP nativo do Air ou se exige montar a sessão do zero. A pesquisa foi interrompida a pedido do usuário. O `/codeadvisor-dev:design` deve fechar esse ponto primeiro. Se não der para reaproveitar o chat, o escopo cresce bastante.
-- **Seção do card:** também precisa ser confirmado no design se um agente registrado por plugin ganha card e em qual seção. Os nativos ganham card porque estão na lista fixa.
-- **API interna:** muda sem aviso. O design precisa isolar o uso dela num módulo pequeno, carregado de forma opcional, para que uma quebra não derrube o plugin.
-- **Marketplace:** costuma recusar plugins que usam API interna. Até haver API pública, a distribuição tende a ser pelo zip.
-- **Configurações no card:** `com.intellij.air.settingsContributor` é o candidato. Se ele não servir, o card pode ganhar um item no menu "⋮" que abre um diálogo do plugin.
+- **Main technical risk:** it is not yet known whether the extension point `com.intellij.air.agent` lets a plugin reuse Air's native ACP chat or whether it requires assembling the session from scratch. The research was interrupted at the user's request. `/codeadvisor-dev:design` must close this point first. If the chat cannot be reused, the scope grows considerably.
+- **Card section:** the design must also confirm whether an agent registered by a plugin gets a card and in which section. The native ones get a card because they are on the fixed list.
+- **Internal API:** it changes without notice. The design must isolate its use in a small module, loaded optionally, so that a break does not bring down the plugin.
+- **Marketplace:** it usually refuses plugins that use an internal API. Until there is a public API, distribution tends to be through the zip.
+- **Settings in the card:** `com.intellij.air.settingsContributor` is the candidate. If it does not work, the card may get an item in the "⋮" menu that opens a plugin dialog.

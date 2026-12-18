@@ -1,19 +1,19 @@
-# Tasks: Claude Code no chat do Air com várias contas (Agent Seats)
+# Tasks: Claude Code in the Air chat with multiple accounts (Agent Seats)
 
-**Branch**: `claude-chat-multi-account` **Specs**: [spec.md](spec.md) **Architecture**: [architecture.md](architecture.md) **Contracts**: [contracts.md](contracts.md) **Status**: ⏰ Código completo; faltam as verificações manuais T021, T037 e T045
+**Branch**: `claude-chat-multi-account` **Specs**: [spec.md](spec.md) **Architecture**: [architecture.md](architecture.md) **Contracts**: [contracts.md](contracts.md) **Status**: ⏰ Code complete; the manual checks T021, T037 and T045 are still pending
 
-Convenções para toda tarefa: Kotlin, comentários em inglês, nenhum texto de interface fora dos bundles (`messages/AgentSeatsBundle*.properties` no plugin, `i18n/bridge*.properties` na bridge), JSON só com a API de árvore do `kotlinx-serialization-json` (contracts.md). Pacote base `br.com.ksfreitas.agentseats`. Testes de `shared` e `bridge` em JUnit 5; testes do plugin em JUnit 4 com `BasePlatformTestCase`. Os testes vêm antes da implementação que verificam e devem falhar primeiro; eles cobrem os critérios SC-003 a SC-006 e a lógica pura descrita no architecture.md.
+Conventions for every task: Kotlin, comments in English, no interface text outside the bundles (`messages/AgentSeatsBundle*.properties` in the plugin, `i18n/bridge*.properties` in the bridge), JSON only with the tree API of `kotlinx-serialization-json` (contracts.md). Base package `br.com.ksfreitas.agentseats`. Tests of `shared` and `bridge` in JUnit 5; plugin tests in JUnit 4 with `BasePlatformTestCase`. The tests come before the implementation they verify and must fail first; they cover criteria SC-003 to SC-006 and the pure logic described in architecture.md.
 
 ## Phase 1: Setup ✅ (~2h)
 
-- [x] T001 Criar o wrapper do Gradle 9.x (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.properties`, `gradle/wrapper/gradle-wrapper.jar`), `.gitignore` (build/, .gradle/, .idea/, *.iml, out/, .intellijPlatform/) e `.gitattributes` (`gradlew` com LF, `*.bat` com CRLF).
-- [x] T002 Criar `settings.gradle.kts` (projeto raiz `agent-seats`, `include("shared", "bridge")`, repositório de plugins com `gradlePluginPortal()` e `mavenCentral()`) e `gradle.properties` (`pluginGroup`, `pluginName = Agent Seats`, `pluginVersion = 0.1.0`, `platformVersion = 2026.2.5`, `sinceBuild = 262`, `kotlin.stdlib.default.dependency = false`, `org.gradle.configuration-cache = true`).
-- [x] T003 Criar `shared/build.gradle.kts` e `bridge/build.gradle.kts`: Kotlin JVM, `jvmToolchain(25)`, `jvmTarget` 21; `shared` com `kotlinx-serialization-json` como `compileOnly` e `testImplementation`; `bridge` com `implementation(project(":shared"))`, `implementation` de `kotlinx-serialization-json` e do stdlib, JUnit 5; tarefa `bridgeJar` (jar único com dependências, `Main-Class: br.com.ksfreitas.agentseats.bridge.MainKt`, nome `agentseats-bridge.jar`).
-- [x] T004 Criar `build.gradle.kts` raiz (plugin): plugins Kotlin JVM e `org.jetbrains.intellij.platform` 2.20.x; `intellijPlatform { defaultRepositories() }`; dependência `local(platformLocalPath)` quando a propriedade `platformLocalPath` ou a variável `AGENTSEATS_IDE_PATH` existir, senão `intellijIdea(platformVersion)`; `testFramework(TestFrameworkType.Platform)`; `implementation(project(":shared"))`; `compileOnly` de `kotlinx-serialization-json`; `junit:junit:4.13.2` em testes; `pluginConfiguration { ideaVersion { sinceBuild = "262" } }`; `prepareSandbox` copiando a saída de `:bridge:bridgeJar` para `<pluginName>/bridge/`.
-- [x] T005 [P] Criar `src/main/resources/META-INF/plugin.xml` mínimo (id `br.com.ksfreitas.agentseats`, name `Agent Seats`, vendor `KSFREITAS`, `<depends>com.intellij.modules.platform</depends>`, `resource-bundle` `messages.AgentSeatsBundle`, descrição em inglês com o aviso de que não é oficial nem endossado pela Anthropic ou pela JetBrains) e `src/main/resources/META-INF/pluginIcon.svg` (ícone neutro, sem marcas de terceiros).
-- [x] T006 [P] Criar `src/main/resources/messages/AgentSeatsBundle.properties` e `AgentSeatsBundle_pt_BR.properties` vazios com cabeçalho, e `src/main/kotlin/br/com/ksfreitas/agentseats/AgentSeatsBundle.kt` (objeto com `DynamicBundle` por composição, `message(@PropertyKey key, vararg params)`).
-- [x] T007 [P] Criar `AGENTS.md` com as convenções do projeto (idioma dos comentários, bundles, JSON de árvore, proibição de ler credenciais, sem APIs `@Internal`, comandos de build e teste) e `README.md` inicial (objetivo, requisitos, build local com `JAVA_HOME` no JBR e `-PplatformLocalPath`).
-- [x] T008 Rodar `gradlew build` com `JAVA_HOME` no JBR da IDE e `-PplatformLocalPath` apontando para a IDE instalada; corrigir até passar (sem testes ainda).
+- [x] T001 Create the Gradle 9.x wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.properties`, `gradle/wrapper/gradle-wrapper.jar`), `.gitignore` (build/, .gradle/, .idea/, *.iml, out/, .intellijPlatform/) and `.gitattributes` (`gradlew` with LF, `*.bat` with CRLF).
+- [x] T002 Create `settings.gradle.kts` (root project `agent-seats`, `include("shared", "bridge")`, plugin repository with `gradlePluginPortal()` and `mavenCentral()`) and `gradle.properties` (`pluginGroup`, `pluginName = Agent Seats`, `pluginVersion = 0.1.0`, `platformVersion = 2026.2.5`, `sinceBuild = 262`, `kotlin.stdlib.default.dependency = false`, `org.gradle.configuration-cache = true`).
+- [x] T003 Create `shared/build.gradle.kts` and `bridge/build.gradle.kts`: Kotlin JVM, `jvmToolchain(25)`, `jvmTarget` 21; `shared` with `kotlinx-serialization-json` as `compileOnly` and `testImplementation`; `bridge` with `implementation(project(":shared"))`, `implementation` of `kotlinx-serialization-json` and of the stdlib, JUnit 5; task `bridgeJar` (single jar with dependencies, `Main-Class: br.com.ksfreitas.agentseats.bridge.MainKt`, name `agentseats-bridge.jar`).
+- [x] T004 Create the root `build.gradle.kts` (plugin): plugins Kotlin JVM and `org.jetbrains.intellij.platform` 2.20.x; `intellijPlatform { defaultRepositories() }`; dependency `local(platformLocalPath)` when the `platformLocalPath` property or the `AGENTSEATS_IDE_PATH` variable exists, otherwise `intellijIdea(platformVersion)`; `testFramework(TestFrameworkType.Platform)`; `implementation(project(":shared"))`; `compileOnly` of `kotlinx-serialization-json`; `junit:junit:4.13.2` in tests; `pluginConfiguration { ideaVersion { sinceBuild = "262" } }`; `prepareSandbox` copying the output of `:bridge:bridgeJar` to `<pluginName>/bridge/`.
+- [x] T005 [P] Create a minimal `src/main/resources/META-INF/plugin.xml` (id `br.com.ksfreitas.agentseats`, name `Agent Seats`, vendor `KSFREITAS`, `<depends>com.intellij.modules.platform</depends>`, `resource-bundle` `messages.AgentSeatsBundle`, English description with the notice that it is not official and not endorsed by Anthropic or JetBrains) and `src/main/resources/META-INF/pluginIcon.svg` (neutral icon, no third-party marks).
+- [x] T006 [P] Create `src/main/resources/messages/AgentSeatsBundle.properties` and `AgentSeatsBundle_pt_BR.properties`, empty except for a header, and `src/main/kotlin/br/com/ksfreitas/agentseats/AgentSeatsBundle.kt` (object with `DynamicBundle` by composition, `message(@PropertyKey key, vararg params)`).
+- [x] T007 [P] Create `AGENTS.md` with the project conventions (comment language, bundles, tree JSON, ban on reading credentials, no `@Internal` APIs, build and test commands) and an initial `README.md` (purpose, requirements, local build with `JAVA_HOME` in the JBR and `-PplatformLocalPath`).
+- [x] T008 Run `gradlew build` with `JAVA_HOME` set to the IDE's JBR and `-PplatformLocalPath` pointing to the installed IDE; fix until it passes (no tests yet).
 
 **Notes**:
 
@@ -21,96 +21,96 @@ Convenções para toda tarefa: Kotlin, comentários em inglês, nenhum texto de 
 
 ⚠️ CRITICAL: blocks everything below
 
-### Shared (arquivos e utilitários)
-- [x] T009 [P] Testes `shared/src/test/kotlin/.../shared/JsonFilesTest.kt`: leitura de arquivo ausente devolve padrão; JSON inválido é renomeado para `.corrupt-*`; escrita atômica preserva campos desconhecidos; `update` sob trava.
-- [x] T010 Implementar `shared/src/main/kotlin/br/com/ksfreitas/agentseats/shared/AgentSeatsPaths.kt` (home, profiles, logs, run, `profiles.json`, `projects.json`, `state.json`, `~/.jetbrains/acp.json`, `~/.claude`; todos aceitam home alternativo para testes) e `JsonFiles.kt` (contracts.md › Escrita e concorrência, auxiliares `JsonObject.string()/bool()/obj()/arr()`) até T009 passar.
-- [x] T011 [P] Testes `ProfileStoreTest.kt` e `ProjectProfileStoreTest.kt`: criação do `default`; validação de nome (vazio, >40, `·`, duplicado sem diferenciar maiúsculas); geração de id; renomear; remover (proibido para `default`); normalização de caminho (Windows em minúsculas, `/`, sem barra final); resolução fixo → último → padrão; perfil removido ignorado.
-- [x] T012 Implementar `Profile.kt`, `ProfileStore.kt` e `ProjectProfileStore.kt` conforme contracts.md até T011 passar.
-- [x] T013 [P] Testes `ClaudeLocatorTest.kt` e `AuthStatusTest.kt`: parser de `"2.1.346 (Claude Code)"`, comparação com o mínimo 2.1.318; parser do JSON de `auth status` para `CONNECTED`, `DISCONNECTED`, `EXPIRED` (ISO e epoch ms) e `UNKNOWN`.
-- [x] T014 Implementar `ClaudeLocator.kt` (ordem do contracts.md, `version()` executando `--version` com tempo máximo de 10 s) e `AuthStatus.kt` (`check(claudePath, configDir)` executa `auth status` com o env do perfil, tempo máximo de 15 s, nunca lê arquivos de credencial) até T013 passar.
+### Shared (files and utilities)
+- [x] T009 [P] Tests `shared/src/test/kotlin/.../shared/JsonFilesTest.kt`: reading a missing file returns the default; invalid JSON is renamed to `.corrupt-*`; atomic write preserves unknown fields; `update` under a lock.
+- [x] T010 Implement `shared/src/main/kotlin/br/com/ksfreitas/agentseats/shared/AgentSeatsPaths.kt` (home, profiles, logs, run, `profiles.json`, `projects.json`, `state.json`, `~/.jetbrains/acp.json`, `~/.claude`; all accept an alternative home for tests) and `JsonFiles.kt` (contracts.md › Writing and concurrency, helpers `JsonObject.string()/bool()/obj()/arr()`) until T009 passes.
+- [x] T011 [P] Tests `ProfileStoreTest.kt` and `ProjectProfileStoreTest.kt`: creation of `default`; name validation (empty, >40, `·`, duplicate ignoring case); id generation; rename; remove (forbidden for `default`); path normalization (Windows in lowercase, `/`, no trailing slash); resolution pinned → last → default; removed profile ignored.
+- [x] T012 Implement `Profile.kt`, `ProfileStore.kt` and `ProjectProfileStore.kt` as in contracts.md until T011 passes.
+- [x] T013 [P] Tests `ClaudeLocatorTest.kt` and `AuthStatusTest.kt`: parser for `"2.1.346 (Claude Code)"`, comparison with the minimum 2.1.318; parser of the `auth status` JSON for `CONNECTED`, `DISCONNECTED`, `EXPIRED` (ISO and epoch ms) and `UNKNOWN`.
+- [x] T014 Implement `ClaudeLocator.kt` (order in contracts.md, `version()` running `--version` with a maximum time of 10 s) and `AuthStatus.kt` (`check(claudePath, configDir)` runs `auth status` with the profile's env, maximum time of 15 s, never reads credential files) until T013 passes.
 
-### Bridge (esqueleto ACP)
-- [x] T015 [P] Testes `bridge/src/test/kotlin/.../bridge/acp/AcpConnectionTest.kt` com streams em memória: uma mensagem por linha; despacho de request e notificação; `-32700` para JSON inválido; `-32601` para método desconhecido; requisição de saída recebe a resposta pelo `id`; escrita concorrente não mistura linhas.
-- [x] T016 Implementar `bridge/.../acp/AcpConnection.kt` (thread de leitura, `ExecutorService` para handlers, `sendRequest(): CompletableFuture<JsonElement>`, `sendNotification()`, escrita sincronizada no stdout) até T015 passar.
-- [x] T017 Implementar `bridge/.../Main.kt` (argumentos `--profile`, `--locale`, `--home`; log em arquivo com rotação de 5 MB; stdout reservado ao ACP) e `bridge/.../acp/AcpAgent.kt` só com `initialize` (contracts.md, registrando no log os `params` recebidos) e um `session/new` provisório que responde `-32603` ("not implemented").
-- [x] T018 [P] Testes `src/test/kotlin/.../acp/AcpJsonSyncTest.kt` (plugin, pode ser JUnit 4 puro): arquivo ausente; preserva chaves e campos de terceiros; remove só chaves listadas em `state.acpKeys`; cria backup; `changed=false` quando nada muda; nomes com `·`.
-- [x] T019 Implementar `src/main/kotlin/br/com/ksfreitas/agentseats/acp/AcpJsonSync.kt` (entrada por perfil e Automático, `command` = java do `java.home`, jar em `<pluginPath>/bridge/agentseats-bridge.jar` via `PluginManagerCore.getPlugin(PluginId)`, `--locale` de `DynamicBundle.getLocale().toLanguageTag()`) até T018 passar.
-- [x] T020 Implementar `src/main/kotlin/br/com/ksfreitas/agentseats/startup/AgentSeatsStartup.kt` (`ProjectActivity` registrada como `postStartupActivity`; sincroniza uma vez por sessão da IDE) e `notifications/AgentSeatsNotifier.kt` (`notificationGroup` `Agent Seats` no plugin.xml; aviso "agentes atualizados, reinicie a IDE" com ação de reiniciar quando `changed=true`).
-- [ ] T021 Verificação manual (orquestrador + usuário): `gradlew runIde` ou instalar o zip na IDE, conferir o `acp.json`, abrir o chat do Air com "Claude Code · <padrão>", e ler no log da bridge a versão ACP e as capacidades enviadas pelo Air. Se o Air exigir v2, parar e revisar o design antes da Phase 3.
+### Bridge (ACP skeleton)
+- [x] T015 [P] Tests `bridge/src/test/kotlin/.../bridge/acp/AcpConnectionTest.kt` with in-memory streams: one message per line; dispatch of request and notification; `-32700` for invalid JSON; `-32601` for unknown method; outgoing request receives the response by `id`; concurrent writes do not mix lines.
+- [x] T016 Implement `bridge/.../acp/AcpConnection.kt` (read thread, `ExecutorService` for handlers, `sendRequest(): CompletableFuture<JsonElement>`, `sendNotification()`, synchronized write to stdout) until T015 passes.
+- [x] T017 Implement `bridge/.../Main.kt` (arguments `--profile`, `--locale`, `--home`; log to a file with 5 MB rotation; stdout reserved for ACP) and `bridge/.../acp/AcpAgent.kt` with only `initialize` (contracts.md, logging the received `params`) and a temporary `session/new` that answers `-32603` ("not implemented").
+- [x] T018 [P] Tests `src/test/kotlin/.../acp/AcpJsonSyncTest.kt` (plugin, can be plain JUnit 4): missing file; keeps third-party keys and fields; removes only keys listed in `state.acpKeys`; creates a backup; `changed=false` when nothing changes; names with `·`.
+- [x] T019 Implement `src/main/kotlin/br/com/ksfreitas/agentseats/acp/AcpJsonSync.kt` (entry per profile and Automatic, `command` = java from `java.home`, jar at `<pluginPath>/bridge/agentseats-bridge.jar` via `PluginManagerCore.getPlugin(PluginId)`, `--locale` from `DynamicBundle.getLocale().toLanguageTag()`) until T018 passes.
+- [x] T020 Implement `src/main/kotlin/br/com/ksfreitas/agentseats/startup/AgentSeatsStartup.kt` (`ProjectActivity` registered as `postStartupActivity`; syncs once per IDE session) and `notifications/AgentSeatsNotifier.kt` (`notificationGroup` `Agent Seats` in plugin.xml; notice "agents updated, restart the IDE" with a restart action when `changed=true`).
+- [ ] T021 Manual check (orchestrator + user): `gradlew runIde` or install the zip in the IDE, check the `acp.json`, open the Air chat with "Claude Code · <default>", and read in the bridge log the ACP version and the capabilities sent by Air. If Air requires v2, stop and review the design before Phase 3.
 
-**Checkpoint**: ✋ Foundation ready — o Air inicia a bridge e o `initialize` está registrado.
-
-**Notes**:
-
-## Phase 3: Chat com a assinatura (US-001, US-004 parcial) (P1) ⏰ 🎯 MVP (~10h)
-
-**Goal**: conversar com o Claude Code no chat do Air pela conta padrão, com texto, raciocínio, ferramentas, diffs, permissões, modos e cancelamento.
-**Independent Test**: com a conta padrão conectada, enviar um pedido que leia e edite um arquivo; ver texto em streaming, o tool_call de edição com diff, o pedido de permissão e a resposta final; cancelar um turno longo e continuar a conversa no seguinte.
-
-### Tasks
-- [x] T022 [P] [US1] Testes `bridge/.../claude/ToolCallMapperTest.kt` cobrindo cada linha da tabela "Ferramentas do Claude → tool_call" do contracts.md (incluindo `Write` com arquivo existente e inexistente, `MultiEdit` com dois diffs, `TodoWrite` gerando `plan`, `mcp__srv__tool`, caminho relativo ao `cwd` no título).
-- [x] T023 [US1] Implementar `bridge/.../claude/ToolCallMapper.kt` até T022 passar.
-- [x] T024 [P] [US1] Testes `bridge/.../claude/StreamJsonMapperTest.kt` com linhas stream-json fixas em `bridge/src/test/resources/streamjson/*.jsonl`: deltas de texto e raciocínio; mensagem `assistant` não transmitida emite o texto completo; `tool_use` emitido uma vez; `tool_result` com erro vira `failed`; truncamento em 4000; mapeamento de `stopReason`; linha inválida ignorada.
-- [x] T025 [US1] Implementar `bridge/.../claude/StreamJsonMapper.kt` (classe com estado por turno; `map(line): List<JsonObject>` de updates e `stopReason` quando houver `result`) até T024 passar.
-- [x] T026 [P] [US1] Testes `bridge/.../claude/ClaudeCommandTest.kt`: argv com `--session-id` e com `--resume`; `--settings` só com `configDir` e arquivo existente; env com `CLAUDE_CONFIG_DIR` ou sem ele (removendo o herdado); nada de `ANTHROPIC_API_KEY` adicionado; conversão de prompt ACP para a linha `{"type":"user",...}` (texto, `resource_link` file e http, `resource`).
-- [x] T027 [US1] Implementar `bridge/.../claude/ClaudeCommand.kt` (inclui `promptToUserLine`) até T026 passar.
-- [x] T028 [US1] Implementar `bridge/.../claude/ClaudeProcess.kt`: interface `ClaudeRunner { start(); writeLine(); lines: callback; stop(); isAlive }` e implementação com `ProcessBuilder` (stdout por linha em thread própria, stderr guardando as últimas 20 linhas, `stop()` com `destroy()` e `destroyForcibly()` após 3 s).
-- [x] T029 [P] [US1] Testes `bridge/.../permission/McpPermissionServerTest.kt` com `java.net.http.HttpClient`: 401 sem token; 405 em GET; `initialize` com negociação de versão; 202 para notificação; `tools/list`; `tools/call` aguardando o decisor e devolvendo o texto `{"behavior":...}`; leitura defensiva de `arguments` (`tool_name`/`toolName`, `input`/`tool_input`).
-- [x] T030 [US1] Implementar `bridge/.../permission/McpPermissionServer.kt` (`HttpServer` em `127.0.0.1:0`, token aleatório, decisor injetado `(ApprovalRequest) -> ApprovalDecision`, escrita do arquivo `--mcp-config` em `run/` com permissão só do dono quando o sistema suportar, incluindo os `mcpServers` do Air convertidos) até T029 passar.
-- [x] T031 [P] [US1] Testes `bridge/.../permission/PermissionBrokerTest.kt` com uma `AcpConnection` falsa: associação por `tool_use_id`, por nome sem id e sem nenhum tool_call; opções enviadas; `allow_always` lembrado na sessão; `cancelled`, `reject_once` e resposta desconhecida negam; cancelamento da sessão nega pendentes.
-- [x] T032 [US1] Implementar `bridge/.../permission/PermissionBroker.kt` até T031 passar.
-- [x] T033 [P] [US1] Criar `bridge/src/main/resources/i18n/bridge.properties` e `bridge_pt_BR.properties` (modos e descrições, opções de permissão, `perm.denied`, `turn.error`, `process.exited`, `profile.notConnected`, `profile.unknown`, `claude.notFound`, `claude.tooOld`, `tool.exitPlan`, `auto.usingProfile`) e `bridge/.../i18n/BridgeMessages.kt` (`ResourceBundle` com `Locale.forLanguageTag`, UTF-8, inglês como reserva).
-- [x] T034 [US1] Implementar `bridge/.../session/Session.kt` e `SessionManager.kt` conforme "State Transitions" do contracts.md (estado do turno, modo, processo, `pendingModeChange`, limpeza de `run/` no fim).
-- [x] T035 [US1] Completar `AcpAgent.kt`: `session/new` (validação de `cwd`, resolução do perfil, `last` em `projects.json`, modos), `session/prompt` (verificação de `claude` e versão, `auth status` com cache de 60 s, início ou reinício do processo, escrita da linha, encaminhamento dos updates, `stopReason`), `session/cancel`, `session/set_mode`; encerramento de tudo quando o stdin do ACP fechar.
-- [x] T036 [P] [US1] Teste de integração `bridge/.../acp/AcpAgentFlowTest.kt` com um `ClaudeRunner` falso que reproduz um `.jsonl` gravado: `initialize` → `session/new` → `session/prompt` gera os updates esperados e `end_turn`; cancelamento gera `cancelled` e o próximo prompt usa `--resume`; perfil desconectado gera a mensagem i18n.
-- [ ] T037 [US1] Verificação manual no Air (orquestrador + usuário) do Independent Test acima; capturar no log a forma real da entrada da ferramenta `approve` e salvar uma amostra anonimizada em `bridge/src/test/resources/streamjson/` e `.../permission/`.
-
-**Checkpoint**: ✋ Complete and independently testable — MVP utilizável com a conta padrão.
+**Checkpoint**: ✋ Foundation ready — Air starts the bridge and `initialize` is registered.
 
 **Notes**:
 
-## Phase 4: Contas, login e abas por conta (US-002, US-003, US-004, US-005) (P1) ⏰ (~8h)
+## Phase 3: Chat with the subscription (US-001, US-004 partial) (P1) ⏰ 🎯 MVP (~10h)
 
-**Goal**: cadastrar contas, entrar e sair pelo fluxo oficial, e ter um agente por conta no Air, com sessões simultâneas.
-**Independent Test**: criar o perfil "KSFREITAS", entrar nele, reiniciar se pedido, abrir uma aba em "Claude Code · Pessoal" e outra em "Claude Code · KSFREITAS" e conferir com `/status` que cada uma usa a sua conta (SC-001, SC-006).
+**Goal**: talk to Claude Code in the Air chat through the default account, with text, reasoning, tools, diffs, permissions, modes and cancellation.
+**Independent Test**: with the default account connected, send a request that reads and edits a file; see streaming text, the edit tool_call with diff, the permission request and the final answer; cancel a long turn and continue the conversation in the next one.
 
 ### Tasks
-- [x] T038 [P] [US2] Testes `src/test/kotlin/.../profiles/ConfigDirLinkerTest.kt` (JUnit 4 puro, pastas temporárias): cria `claude/` do perfil; `CLAUDE.md` com `@~/.claude/CLAUDE.md` sem sobrescrever um existente; links para `skills`, `agents`, `commands`, `plugins` só quando a origem existe; falha de link vira aviso (lista de itens não compartilhados) sem exceção; idempotente.
-- [x] T039 [US2] Implementar `src/main/kotlin/br/com/ksfreitas/agentseats/profiles/ConfigDirLinker.kt` (junction com `cmd /c mklink /J` no Windows, `Files.createSymbolicLink` no macOS e Linux) até T038 passar.
-- [x] T040 [US2] Implementar `profiles/ProfileService.kt` (serviço de aplicação; cria o `default` com o nome do bundle na primeira execução; `add`, `rename`, `remove(deleteData)` que executa `claude auth logout` antes de apagar a pasta; após cada mudança chama `AcpJsonSync` e notifica) e registrá-lo no plugin.xml.
-- [x] T041 [P] [US5] Implementar `src/main/kotlin/br/com/ksfreitas/agentseats/claude/ClaudeCli.kt` sobre `shared` (`locate`, `version`, `status(profile)`, `startLogin(profile): OSProcessHandler`, `logout(profile)`), tudo fora da EDT e com `GeneralCommandLine` e o env do perfil.
-- [x] T042 [US5] Implementar `settings/LoginDialog.kt` (`DialogWrapper`: saída do processo, URLs clicáveis com `BrowserUtil.browse`, campo que envia texto ao stdin, botão de copiar o comando, encerra o processo ao cancelar, tempo máximo de 10 min, consulta `status` ao terminar).
-- [x] T043 [US2] Implementar `settings/AgentSeatsConfigurable.kt` (`applicationConfigurable` em `tools`, Kotlin UI DSL v2): tabela de perfis com nome, estado e método; botões adicionar, renomear, remover (com caixa "apagar também os dados desta conta"), entrar, sair, atualizar estado; perfil padrão do Automático; campo do caminho do `claude` com detecção e aviso de versão; opção "Dar ao agente as ferramentas MCP da IDE". Todas as chamadas de processo fora da EDT.
-- [x] T044 [US2] Adicionar ao `AgentSeatsBundle*.properties` (inglês e português) todas as chaves usadas em T040–T043 e no T020, e registrar o `applicationConfigurable` no plugin.xml.
-- [ ] T045 [US3] Verificação manual (orquestrador + usuário) do Independent Test: duas abas simultâneas com contas diferentes, logout de uma sem afetar a outra.
+- [x] T022 [P] [US1] Tests `bridge/.../claude/ToolCallMapperTest.kt` covering each row of the table "Claude tools → tool_call" in contracts.md (including `Write` with existing and non-existing file, `MultiEdit` with two diffs, `TodoWrite` generating `plan`, `mcp__srv__tool`, path relative to `cwd` in the title).
+- [x] T023 [US1] Implement `bridge/.../claude/ToolCallMapper.kt` until T022 passes.
+- [x] T024 [P] [US1] Tests `bridge/.../claude/StreamJsonMapperTest.kt` with fixed stream-json lines in `bridge/src/test/resources/streamjson/*.jsonl`: text and reasoning deltas; an `assistant` message not streamed emits the full text; `tool_use` emitted once; `tool_result` with error becomes `failed`; truncation at 4000; `stopReason` mapping; invalid line ignored.
+- [x] T025 [US1] Implement `bridge/.../claude/StreamJsonMapper.kt` (class with state per turn; `map(line): List<JsonObject>` of updates and `stopReason` when there is a `result`) until T024 passes.
+- [x] T026 [P] [US1] Tests `bridge/.../claude/ClaudeCommandTest.kt`: argv with `--session-id` and with `--resume`; `--settings` only with `configDir` and an existing file; env with `CLAUDE_CONFIG_DIR` or without it (removing the inherited one); no `ANTHROPIC_API_KEY` added; conversion of ACP prompt to the line `{"type":"user",...}` (text, `resource_link` file and http, `resource`).
+- [x] T027 [US1] Implement `bridge/.../claude/ClaudeCommand.kt` (includes `promptToUserLine`) until T026 passes.
+- [x] T028 [US1] Implement `bridge/.../claude/ClaudeProcess.kt`: interface `ClaudeRunner { start(); writeLine(); lines: callback; stop(); isAlive }` and implementation with `ProcessBuilder` (stdout line by line in its own thread, stderr keeping the last 20 lines, `stop()` with `destroy()` and `destroyForcibly()` after 3 s).
+- [x] T029 [P] [US1] Tests `bridge/.../permission/McpPermissionServerTest.kt` with `java.net.http.HttpClient`: 401 without token; 405 on GET; `initialize` with version negotiation; 202 for notification; `tools/list`; `tools/call` waiting for the decider and returning the text `{"behavior":...}`; defensive reading of `arguments` (`tool_name`/`toolName`, `input`/`tool_input`).
+- [x] T030 [US1] Implement `bridge/.../permission/McpPermissionServer.kt` (`HttpServer` on `127.0.0.1:0`, random token, injected decider `(ApprovalRequest) -> ApprovalDecision`, writing the `--mcp-config` file in `run/` with owner-only permission when the system supports it, including Air's converted `mcpServers`) until T029 passes.
+- [x] T031 [P] [US1] Tests `bridge/.../permission/PermissionBrokerTest.kt` with a fake `AcpConnection`: association by `tool_use_id`, by name without id, and without any tool_call; options sent; `allow_always` remembered in the session; `cancelled`, `reject_once` and unknown response deny; session cancellation denies pending ones.
+- [x] T032 [US1] Implement `bridge/.../permission/PermissionBroker.kt` until T031 passes.
+- [x] T033 [P] [US1] Create `bridge/src/main/resources/i18n/bridge.properties` and `bridge_pt_BR.properties` (modes and descriptions, permission options, `perm.denied`, `turn.error`, `process.exited`, `profile.notConnected`, `profile.unknown`, `claude.notFound`, `claude.tooOld`, `tool.exitPlan`, `auto.usingProfile`) and `bridge/.../i18n/BridgeMessages.kt` (`ResourceBundle` with `Locale.forLanguageTag`, UTF-8, English as fallback).
+- [x] T034 [US1] Implement `bridge/.../session/Session.kt` and `SessionManager.kt` as in "State Transitions" of contracts.md (turn state, mode, process, `pendingModeChange`, cleanup of `run/` at the end).
+- [x] T035 [US1] Complete `AcpAgent.kt`: `session/new` (validation of `cwd`, profile resolution, `last` in `projects.json`, modes), `session/prompt` (check of `claude` and version, `auth status` with a 60 s cache, start or restart of the process, writing the line, forwarding of updates, `stopReason`), `session/cancel`, `session/set_mode`; shut down everything when the ACP stdin closes.
+- [x] T036 [P] [US1] Integration test `bridge/.../acp/AcpAgentFlowTest.kt` with a fake `ClaudeRunner` that replays a recorded `.jsonl`: `initialize` → `session/new` → `session/prompt` produces the expected updates and `end_turn`; cancellation produces `cancelled` and the next prompt uses `--resume`; a disconnected profile produces the i18n message.
+- [ ] T037 [US1] Manual check in Air (orchestrator + user) of the Independent Test above; capture in the log the real form of the input of the tool `approve` and save an anonymized sample in `bridge/src/test/resources/streamjson/` and `.../permission/`.
+
+**Checkpoint**: ✋ Complete and independently testable — usable MVP with the default account.
+
+**Notes**:
+
+## Phase 4: Accounts, login and tabs per account (US-002, US-003, US-004, US-005) (P1) ⏰ (~8h)
+
+**Goal**: register accounts, sign in and out through the official flow, and have one agent per account in Air, with simultaneous sessions.
+**Independent Test**: create the profile "KSFREITAS", sign in to it, restart if asked, open a tab in "Claude Code · Personal" and another in "Claude Code · KSFREITAS", and check with `/status` that each one uses its own account (SC-001, SC-006).
+
+### Tasks
+- [x] T038 [P] [US2] Tests `src/test/kotlin/.../profiles/ConfigDirLinkerTest.kt` (plain JUnit 4, temporary folders): creates the profile's `claude/`; `CLAUDE.md` with `@~/.claude/CLAUDE.md` without overwriting an existing one; links to `skills`, `agents`, `commands`, `plugins` only when the source exists; a link failure becomes a warning (list of items not shared) without an exception; idempotent.
+- [x] T039 [US2] Implement `src/main/kotlin/br/com/ksfreitas/agentseats/profiles/ConfigDirLinker.kt` (junction with `cmd /c mklink /J` on Windows, `Files.createSymbolicLink` on macOS and Linux) until T038 passes.
+- [x] T040 [US2] Implement `profiles/ProfileService.kt` (application service; creates `default` with the bundle's name on the first run; `add`, `rename`, `remove(deleteData)` which runs `claude auth logout` before deleting the folder; after each change calls `AcpJsonSync` and notifies) and register it in plugin.xml.
+- [x] T041 [P] [US5] Implement `src/main/kotlin/br/com/ksfreitas/agentseats/claude/ClaudeCli.kt` on top of `shared` (`locate`, `version`, `status(profile)`, `startLogin(profile): OSProcessHandler`, `logout(profile)`), all off the EDT and with `GeneralCommandLine` and the profile's env.
+- [x] T042 [US5] Implement `settings/LoginDialog.kt` (`DialogWrapper`: process output, clickable URLs with `BrowserUtil.browse`, field that sends text to stdin, button to copy the command, ends the process on cancel, maximum time of 10 min, queries `status` when it finishes).
+- [x] T043 [US2] Implement `settings/AgentSeatsConfigurable.kt` (`applicationConfigurable` in `tools`, Kotlin UI DSL v2): table of profiles with name, state and method; buttons to add, rename, remove (with a checkbox "also delete this account's data"), sign in, sign out, refresh state; default profile of Automatic; field for the `claude` path with detection and version warning; option "Give the agent the IDE's MCP tools". All process calls off the EDT.
+- [x] T044 [US2] Add to `AgentSeatsBundle*.properties` (English and Portuguese) all the keys used in T040–T043 and in T020, and register the `applicationConfigurable` in plugin.xml.
+- [ ] T045 [US3] Manual check (orchestrator + user) of the Independent Test: two simultaneous tabs with different accounts, logout of one without affecting the other.
 
 **Checkpoint**: ✋ Complete and independently testable.
 
 **Notes**:
 
-## Phase 5: Conta por projeto (US-006) (P2) ✅ (~3h)
+## Phase 5: Account per project (US-006) (P2) ✅ (~3h)
 
-**Goal**: o agente "Claude Code · Automático" usa a conta fixada para o projeto ou a última usada nele.
-**Independent Test**: fixar "KSFREITAS" no projeto A; abrir o Automático no projeto A (usa KSFREITAS) e no projeto B (usa o último usado em B ou o padrão); a primeira resposta do Automático informa a conta escolhida.
+**Goal**: the "Claude Code · Automatic" agent uses the account pinned for the project or the last one used in it.
+**Independent Test**: pin "KSFREITAS" to project A; open the Automatic agent in project A (uses KSFREITAS) and in project B (uses the last one used in B or the default); the first answer from the Automatic agent states the chosen account.
 
 ### Tasks
-- [x] T046 [P] [US6] Testes no `AcpAgentFlowTest.kt` (ou arquivo novo `AutoProfileTest.kt`) para a resolução do Automático e a mensagem i18n `auto.usingProfile` no primeiro turno.
-- [x] T047 [US6] Completar o Automático em `AcpAgent.kt`/`SessionManager.kt` (resolução no `session/new`, aviso no primeiro turno) até T046 passar.
-- [x] T048 [US6] Implementar `settings/ProjectSeatConfigurable.kt` (`projectConfigurable` em `tools`: "Conta deste projeto" com "Última usada" e a lista de perfis, gravando `pinned` em `projects.json` com o caminho do projeto), registrar no plugin.xml e adicionar as chaves nos dois bundles.
+- [x] T046 [P] [US6] Tests in `AcpAgentFlowTest.kt` (or new file `AutoProfileTest.kt`) for the resolution of the Automatic and the i18n message `auto.usingProfile` in the first turn.
+- [x] T047 [US6] Complete the Automatic in `AcpAgent.kt`/`SessionManager.kt` (resolution in `session/new`, notice in the first turn) until T046 passes.
+- [x] T048 [US6] Implement `settings/ProjectSeatConfigurable.kt` (`projectConfigurable` in `tools`: "Account for this project" with "Last used" and the list of profiles, saving `pinned` in `projects.json` with the project path), register it in plugin.xml and add the keys to both bundles.
 
 **Checkpoint**: ✋ Complete and independently testable.
 
 **Notes**:
 
-## Phase 6: Idiomas (US-007) (P2) ✅ (~1h)
+## Phase 6: Languages (US-007) (P2) ✅ (~1h)
 
-**Goal**: toda a interface em inglês e português, seguindo o idioma da IDE.
-**Independent Test**: os testes de paridade passam; com a IDE em português (pacote de idioma) e em inglês os textos mudam, inclusive os do chat vindos da bridge.
+**Goal**: the whole interface in English and Portuguese, following the IDE language.
+**Independent Test**: the parity tests pass; with the IDE in Portuguese (language pack) and in English the texts change, including the chat texts coming from the bridge.
 
 ### Tasks
-- [x] T049 [P] [US7] Teste `src/test/kotlin/.../BundleParityTest.kt`: mesmas chaves e mesmos placeholders `{n}` em `AgentSeatsBundle.properties` e `_pt_BR`; nenhum valor vazio.
-- [x] T050 [P] [US7] Teste `bridge/.../i18n/BridgeMessagesTest.kt`: paridade de chaves e placeholders dos bundles da bridge; `pt-BR` e `pt` resolvem português; outros idiomas resolvem inglês.
-- [x] T051 [US7] Corrigir o que T049 e T050 apontarem e revisar a qualidade do português (acentos, termos da IDE).
+- [x] T049 [P] [US7] Test `src/test/kotlin/.../BundleParityTest.kt`: same keys and same `{n}` placeholders in `AgentSeatsBundle.properties` and `_pt_BR`; no empty value.
+- [x] T050 [P] [US7] Test `bridge/.../i18n/BridgeMessagesTest.kt`: parity of keys and placeholders in the bridge bundles; `pt-BR` and `pt` resolve to Portuguese; other languages resolve to English.
+- [x] T051 [US7] Fix what T049 and T050 point out and review the quality of the Portuguese (accents, IDE terms).
 
 **Checkpoint**: ✋ Complete and independently testable.
 
@@ -118,12 +118,12 @@ Convenções para toda tarefa: Kotlin, comentários em inglês, nenhum texto de 
 
 ## Final Phase: Polish ✅ (~3h)
 
-- [x] T052 [P] Completar `README.md` (o que é; instalação; como funciona; contas e compartilhamento; privacidade: o plugin não lê credenciais; aviso de não ser oficial nem endossado pela Anthropic ou pela JetBrains e de que cada pessoa usa a própria conta sob os termos da Anthropic; build e testes), em inglês com seção em português.
-- [x] T053 [P] Criar `LICENSE` (Apache-2.0) e `CHANGELOG.md` (0.1.0).
-- [x] T054 [P] Completar a descrição do plugin no plugin.xml (inglês, com o aviso) e as notas de mudança via `changeNotes`.
-- [x] T055 Configurar `pluginVerification { ides { recommended() } }` no `build.gradle.kts` (execução fica para o CI ou antes da publicação, pois baixa IDEs).
-- [x] T056 Criar `docs/manual-test.md` com o roteiro de ponta a ponta para SC-001 a SC-008 (Windows, macOS, Linux) e o checklist de publicação (nome, aviso, confirmação da Anthropic).
-- [x] T057 Rodar `gradlew build test`, o `/codeadvisor-dev:fix-idea-diagnostics` nos arquivos alterados e uma busca por qualquer leitura de `.credentials.json`, `oauth` ou tokens no código (SC-003); corrigir o que aparecer.
+- [x] T052 [P] Complete `README.md` (what it is; installation; how it works; accounts and sharing; privacy: the plugin does not read credentials; notice that it is not official nor endorsed by Anthropic or JetBrains and that each person uses their own account under Anthropic's terms; build and tests), in English with a section in Portuguese.
+- [x] T053 [P] Create `LICENSE` (Apache-2.0) and `CHANGELOG.md` (0.1.0).
+- [x] T054 [P] Complete the plugin description in plugin.xml (English, with the notice) and the change notes via `changeNotes`.
+- [x] T055 Configure `pluginVerification { ides { recommended() } }` in `build.gradle.kts` (running it is left for the CI or before publication, since it downloads IDEs).
+- [x] T056 Create `docs/manual-test.md` with the end-to-end script for SC-001 to SC-008 (Windows, macOS, Linux) and the publication checklist (name, notice, Anthropic confirmation).
+- [x] T057 Run `gradlew build test`, `/codeadvisor-dev:fix-idea-diagnostics` on the changed files and a search for any reading of `.credentials.json`, `oauth` or tokens in the code (SC-003); fix whatever shows up.
 
 **Notes**:
 
@@ -131,40 +131,40 @@ Convenções para toda tarefa: Kotlin, comentários em inglês, nenhum texto de 
 
 ```
 Phase 1 (Setup)
-   └─▶ Phase 2 (Foundational) ── checkpoint T021 (versão ACP do Air)
+   └─▶ Phase 2 (Foundational) ── checkpoint T021 (ACP version of Air)
           └─▶ Phase 3 (US-001, MVP)
                  ├─▶ Phase 4 (US-002/003/004/005)
                  │      └─▶ Phase 5 (US-006)
-                 └─▶ Phase 6 (US-007)  [pode correr junto com a 4 e a 5]
+                 └─▶ Phase 6 (US-007)  [can run together with 4 and 5]
                         └─▶ Final Phase
 ```
 
-- Dentro de cada fase, as tarefas `[P]` de teste podem ser escritas em paralelo; cada implementação depende do seu teste.
-- Na Phase 2, o bloco Shared (T009–T014) e o bloco Bridge (T015–T017) são independentes e podem correr em paralelo; T018–T020 dependem de T010–T012.
-- Na Phase 3, `ToolCallMapper`, `ClaudeCommand`, `McpPermissionServer` e os bundles da bridge são independentes; `StreamJsonMapper` depende de `ToolCallMapper`; `PermissionBroker` depende de `McpPermissionServer`; `AcpAgent` (T035) depende de todos.
-- Na Phase 4, `ConfigDirLinker` e `ClaudeCli` são independentes; a página de configurações depende de ambos e do `ProfileService`.
+- Within each phase, the `[P]` test tasks can be written in parallel; each implementation depends on its test.
+- In Phase 2, the Shared block (T009–T014) and the Bridge block (T015–T017) are independent and can run in parallel; T018–T020 depend on T010–T012.
+- In Phase 3, `ToolCallMapper`, `ClaudeCommand`, `McpPermissionServer` and the bridge bundles are independent; `StreamJsonMapper` depends on `ToolCallMapper`; `PermissionBroker` depends on `McpPermissionServer`; `AcpAgent` (T035) depends on all of them.
+- In Phase 4, `ConfigDirLinker` and `ClaudeCli` are independent; the settings page depends on both and on `ProfileService`.
 
 ## Implementation Strategy
 
-- MVP primeiro: Phases 1–3 entregam o chat no Air com a conta padrão e já resolvem o principal incômodo (usar a assinatura fora do terminal).
-- O checkpoint T021 é o ponto de decisão do maior risco (versão ACP que o Air aceita); nada da Phase 3 começa antes dele.
-- Fases seguintes são incrementais e cada uma é testável sozinha.
-- Codificação por agentes Haiku com briefing mecânico (arquivos exatos, contrato, testes esperados); o orquestrador roda build e testes, revisa o diff e faz as verificações manuais com o usuário.
+- MVP first: Phases 1–3 deliver the chat in Air with the default account and already solve the main annoyance (using the subscription outside the terminal).
+- Checkpoint T021 is the decision point for the biggest risk (ACP version that Air accepts); nothing in Phase 3 starts before it.
+- Following phases are incremental and each one is testable on its own.
+- Coding by Haiku agents with a mechanical brief (exact files, contract, expected tests); the orchestrator runs build and tests, reviews the diff and does the manual checks with the user.
 
 ## Progress Tracking
 
 ⏳ Not Started · ⏰ In Progress · ✅ Completed — update as you go, including the Notes sections per phase.
 
-**Estimativa total**: ~33h (Setup 2h, Foundational 6h, MVP 10h, Contas 8h, Projeto 3h, Idiomas 1h, Polish 3h). MVP (Phases 1–3): ~18h.
+**Total estimate**: ~33h (Setup 2h, Foundational 6h, MVP 10h, Accounts 8h, Project 3h, Languages 1h, Polish 3h). MVP (Phases 1–3): ~18h.
 
-## Notas de implementação (2026-12-13)
+## Implementation notes (2026-12-13)
 
-- **Phase 1**: o projeto raiz compila com `jvmToolchain(25)` e alvo JVM 25 (o plano previa 21), porque o `compileJava` exigia o mesmo alvo do Kotlin; vale para a plataforma 262+. `shared` e `bridge` continuam com alvo 21.
-- **Phase 2**: o checkpoint T021 foi substituído, para destravar a Phase 3, por uma leitura do bytecode do Air (2026.2 e 2026.3): o cliente ACP do Air (biblioteca 0.30/0.34) envia `protocolVersion` 1 por padrão, só oferece v2 com o registro `air.acp.v2.enabled` ligado e aceita um agente que responda 1. A verificação manual no Air continua pendente.
-- **Phase 3**: `PermissionBroker` ganhou um contador de cancelamentos para não perder um `session/cancel` que chegue entre o envio do pedido de permissão e o registro dele. O `ToolCallMapper` nunca lê `.credentials.json`, nem para montar o diff (teste próprio). O `AcpAgentFlowTest` cobre `initialize` → `session/new` → `session/prompt`, `set_mode`, erros `-32602` e cancelamento; retomada com `--resume` e perfil Automático ficaram no `SessionManagerTest`.
-- **Phase 4**: `ConfigDirLinker` apaga a pasta do perfil sem seguir links nem junctions (teste com junctions reais no Windows confirma que `~/.claude` fica intacto). As telas usam `BoundConfigurable` e Kotlin UI DSL v2 sem APIs depreciadas; o `ProfileService` é um serviço leve (`@Service`), sem registro no plugin.xml.
-- **Phase 5**: a resolução do Automático (fixado → último → padrão) já estava no `SessionManager`/`ProjectProfileStore`; T046/T047 ficaram cobertos pelos testes existentes.
-- **Phase 6**: as chaves de interface estão em `ui-keys.md`; o `BundleParityTest` confere chaves, placeholders, valores vazios e apóstrofo ASCII.
-- **Polish**: LICENSE copiado de uma cópia local do texto Apache 2.0 (pasta `license` da IDE). Diagnósticos: o SonarLint headless não tem analisador de Kotlin e o servidor MCP da IDE não estava conectado, então a única verificação estática do Kotlin foi o compilador (0 avisos). Busca por leitura de credenciais: limpa.
-- **Pacote**: `buildPlugin` gera `agent-seats-0.1.0.zip` com `agent-seats/bridge/agentseats-bridge.jar`; o `kotlinx-serialization-json` usado pelo plugin vem do classpath de boot da IDE.
-- **Testes**: plugin 21 (1 ignorado, só POSIX), `shared` 59 (1 ignorado, só POSIX), `bridge` 141; nenhuma falha.
+- **Phase 1**: the root project compiles with `jvmToolchain(25)` and JVM target 25 (the plan foresaw 21), because `compileJava` required the same target as Kotlin; this applies to platform 262+. `shared` and `bridge` keep target 21.
+- **Phase 2**: checkpoint T021 was replaced, to unblock Phase 3, by a reading of Air's bytecode (2026.2 and 2026.3): Air's ACP client (library 0.30/0.34) sends `protocolVersion` 1 by default, offers v2 only with the `air.acp.v2.enabled` registry key on, and accepts an agent that answers 1. The manual check in Air is still pending.
+- **Phase 3**: `PermissionBroker` gained a cancellation counter so that it does not lose a `session/cancel` that arrives between sending the permission request and registering it. The `ToolCallMapper` never reads `.credentials.json`, not even to build the diff (own test). The `AcpAgentFlowTest` covers `initialize` → `session/new` → `session/prompt`, `set_mode`, `-32602` errors and cancellation; resumption with `--resume` and the Automatic profile are in `SessionManagerTest`.
+- **Phase 4**: `ConfigDirLinker` deletes the profile folder without following links or junctions (a test with real junctions on Windows confirms that `~/.claude` stays intact). The screens use `BoundConfigurable` and Kotlin UI DSL v2 without deprecated APIs; `ProfileService` is a lightweight service (`@Service`), not registered in plugin.xml.
+- **Phase 5**: the resolution of the Automatic (pinned → last → default) was already in `SessionManager`/`ProjectProfileStore`; T046/T047 were covered by the existing tests.
+- **Phase 6**: the interface keys are in `ui-keys.md`; the `BundleParityTest` checks keys, placeholders, empty values and ASCII apostrophe.
+- **Polish**: LICENSE copied from a local copy of the Apache 2.0 text (the `license` folder of the IDE). Diagnostics: headless SonarLint has no Kotlin analyzer and the IDE MCP server was not connected, so the only static check of Kotlin was the compiler (0 warnings). Search for credential reads: clean.
+- **Package**: `buildPlugin` generates `agent-seats-0.1.0.zip` with `agent-seats/bridge/agentseats-bridge.jar`; the `kotlinx-serialization-json` used by the plugin comes from the IDE's boot classpath.
+- **Tests**: plugin 21 (1 skipped, POSIX only), `shared` 59 (1 skipped, POSIX only), `bridge` 141; no failures.

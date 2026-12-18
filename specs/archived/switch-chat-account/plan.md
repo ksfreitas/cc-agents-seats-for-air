@@ -1,69 +1,69 @@
-# Chore: Trocar a conta de uma conversa já aberta
+# Chore: Switch the account of a conversation that is already open
 
 ## Chore Description
 
-Hoje cada agente do Air ("Claude Code · Personal", "Claude Code · Codebit"...) sobe um bridge fixo em uma conta (`--profile <id>`), e cada `Session` guarda essa conta em `private val profile` (`bridge/.../session/Session.kt:130`). O Air não deixa mudar o agente de uma sessão existente, então uma conversa que bate o limite de uma assinatura não pode continuar na outra.
+Today each Air agent ("Claude Code · Personal", "Claude Code · Codebit"...) starts a fixed bridge on one account (`--profile <id>`), and each `Session` keeps that account in `private val profile` (`bridge/.../session/Session.kt:130`). Air does not let the agent of an existing session change, so a conversation that hits the limit of one subscription cannot continue on the other.
 
-A mudança fica inteira no bridge:
+The change is entirely in the bridge:
 
-1. **Opção "Conta" (`account`)**: um novo config option `select` na barra do chat, depois de Esforço, com todas as contas de `profiles.json` (valor = id do perfil, nome = nome do perfil). O valor atual é a conta em uso pela sessão (ou a pendente, se houver troca agendada).
-2. **Troca agendada, como modelo e esforço**: `session/set_config_option` com `configId = "account"` só agenda a troca. Se houver turno em andamento, ela espera o turno terminar (mesmo mecanismo `restartRequested` de `Session.setOption`); sem turno, o processo vivo é parado na hora. O chat recebe um aviso de que a conta muda a partir da próxima mensagem.
-3. **Cópia do histórico na hora da troca efetiva**: no próximo prompt, antes de subir o `claude`, o bridge (a) confere o login da conta nova pelo preflight já existente; (b) copia, da pasta `projects` da conta atual para a da nova, o `<sessionId>.jsonl` e a pasta `<sessionId>/` de cada pasta de projeto que os contenha, mantendo o mesmo nome de pasta de projeto; (c) grava a associação sessão → conta; (d) passa a usar a conta nova. A cópia acontece aqui, e não no `set_config_option`, porque só neste ponto o processo antigo já parou e o transcript está completo. Nada além desses dois caminhos é tocado: nenhuma credencial, `.claude.json`, Keychain ou token é lido ou copiado, e o conteúdo do transcript não é lido nem registrado em log (cópia de bytes com `Files.copy`).
-4. **Continuação**: o `claude` sobe com o `CLAUDE_CONFIG_DIR` da conta nova e `--resume <id>`. Rótulo de conta (`_auth/status_update`), cache de login, uso (`UsageStore.recordCost/recordWindow`) e avisos de limite passam para a conta nova.
-5. **Persistência**: um arquivo novo `~/.air-claude-accounts/session-accounts.json` registra, por sessão, a conta de origem, a conta atual e as contas que receberam cópia. Com ele, depois de reiniciar a IDE:
-   - `session/load` / `session/resume` sob o agente original abrem a sessão na conta atual (replay e `--resume` a partir da pasta dela);
-   - `session/list` do agente original mostra a conversa com título e data do transcript da conta atual (inclusive quando ela só existe lá);
-   - `session/list` dos outros agentes esconde a cópia, para a conversa não aparecer duplicada;
-   - `session/delete` apaga o transcript em todas as contas que o receberam e remove a entrada.
-6. **O que não muda**: a linha da conversa na lista do Air continua sob o agente original, com o nome dele. O plugin da IDE, o `acp.json` e os argumentos do bridge não mudam.
+1. **"Account" option (`account`)**: a new `select` config option in the chat bar, after Effort, with all the accounts in `profiles.json` (value = profile id, name = profile name). The current value is the account the session is using (or the pending one, if a switch is scheduled).
+2. **Scheduled switch, like model and effort**: `session/set_config_option` with `configId = "account"` only schedules the switch. If a turn is running, it waits for the turn to end (same `restartRequested` mechanism as `Session.setOption`); with no turn, the live process is stopped right away. The chat gets a notice that the account changes from the next message.
+3. **Copy of the history at the moment the switch takes effect**: on the next prompt, before starting `claude`, the bridge (a) checks the sign-in of the new account with the existing preflight; (b) copies, from the `projects` folder of the current account to the new one, the `<sessionId>.jsonl` file and the `<sessionId>/` folder of each project folder that contains them, keeping the same project folder name; (c) records the session → account association; (d) starts using the new account. The copy happens here, and not in `set_config_option`, because only at this point has the old process already stopped and the transcript is complete. Nothing beyond these two paths is touched: no credential, `.claude.json`, Keychain entry or token is read or copied, and the transcript content is neither read nor logged (byte copy with `Files.copy`).
+4. **Continuation**: the `claude` process starts with the new account's `CLAUDE_CONFIG_DIR` and `--resume <id>`. The account label (`_auth/status_update`), login cache, usage (`UsageStore.recordCost/recordWindow`) and limit warnings move to the new account.
+5. **Persistence**: a new file `~/.air-claude-accounts/session-accounts.json` records, per session, the origin account, the current account and the accounts that received a copy. With it, after restarting the IDE:
+   - `session/load` / `session/resume` under the original agent open the session on the current account (replay and `--resume` from its folder);
+   - `session/list` of the original agent shows the conversation with the title and date from the current account's transcript (including when it exists only there);
+   - `session/list` of the other agents hides the copy, so the conversation does not appear twice;
+   - `session/delete` deletes the transcript in every account that received it and removes the entry.
+6. **What does not change**: the conversation's row in Air's list stays under the original agent, with its name. The IDE plugin, `acp.json` and the bridge arguments do not change.
 
-Falhas:
+Failures:
 
-- Conta nova sem login: a mensagem `profile.notConnected` sai com o nome da conta nova, o turno termina sem subir o `claude`, nada é copiado e a troca continua pendente (o usuário entra na conta ou volta o seletor).
-- Falha na cópia ou ao gravar `session-accounts.json`: a troca é cancelada, a sessão continua na conta atual, o chat recebe `account.switchFailed` e um `config_option_update` com a conta atual; o turno segue na conta atual.
-- Conta escolhida que não existe em `profiles.json`: `INVALID_PARAMS` "Unsupported value for account: <id>", como as outras opções.
+- New account without sign-in: the `profile.notConnected` message is sent with the new account's name, the turn ends without starting `claude`, nothing is copied and the switch stays pending (the user signs in to the account or switches the selector back).
+- Failure when copying or when writing `session-accounts.json`: the switch is cancelled, the session stays on the current account, the chat receives `account.switchFailed` and a `config_option_update` with the current account; the turn continues on the current account.
+- Chosen account that does not exist in `profiles.json`: `INVALID_PARAMS` "Unsupported value for account: <id>", as with the other options.
 
 ## Relevant Files
 
-- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/ModeOptions.kt`: `SessionSettings`, ids, `isKnown`/`isValid` e `configOptions(...)`. Ganha `ACCOUNT_CONFIG_ID = "account"`, o campo `account` em `SessionSettings` e o item da opção na lista. Como os valores vêm de `profiles.json`, `isValid` não valida `account`; quem valida é o `SessionManager`.
-- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/Session.kt`: `profile` vira estado mutável sob `lock` (mais `pendingProfile`); `setAccount`, `currentSettings`, `profileName`, `runPreflight` (login da conta alvo), `ensureProcess` (cópia + troca antes do `ClaudeCommand.build`), uso por `profile.id` (linhas ~674 e ~689) e `limitStatuses` (zerado na troca).
-- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/SessionManager.kt`: `setOption` (validação de `account` contra `profiles.json`), `newSession` (responde `session.currentSettings()`), `loadSession`/`createSession` (conta vinda de `session-accounts.json`), `listSessions` (filtro e título da conta atual), `deleteSession` (apaga em todas as cópias), novo `configOptions(sessionId)`.
-- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/acp/AcpAgent.kt`: linhas 138, 181 e 237 trocam `ModeOptions.configOptions(result.settings, messages)` por `sessions.configOptions(sessionId)`; KDoc de `setConfigOptionRequest` (lista de ids).
-- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/AcpClient.kt`: sem mudança de interface (`sendAuthStatus` e `sendUpdate` já bastam); citado porque a troca reenvia `_auth/status_update`.
-- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/claude/TranscriptIndex.kt`: ganha `summary(cwd, sessionId): TranscriptSummary?` público (reusa o `summaryOf` privado) para o `listSessions` ler título e data na conta atual.
-- `shared/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/shared/AirClaudeAccountsPaths.kt`: novo `sessionAccountsFile` (`home/session-accounts.json`).
-- `shared/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/shared/JsonFiles.kt`: `update(...)` e `readObject(...)` para ler e gravar o arquivo novo de forma atômica e com lock (sem mudança).
-- `bridge/src/main/resources/i18n/bridge.properties` e `bridge_pt_BR.properties`: chaves novas (ver passo 2). `BridgeMessagesTest` já exige paridade de chaves e de placeholders.
-- `bridge/src/test/kotlin/.../session/SessionManagerTest.kt`: testes novos; `FakeEnv` (linha ~1070) precisa responder login por `configDir` para o teste de conta sem login.
-- `bridge/src/test/kotlin/.../acp/AcpAgentFlowTest.kt`: o teste "session new answers eight config options with the mode first" (linha ~168) passa a nove; testes novos de `set_config_option` com `account`.
-- `shared/src/test/kotlin/.../shared/AirClaudeAccountsPathsTest.kt`: caminho novo.
-- `README.md`: listas de seletores (EN 65-73, PT 222-230), "Accounts and sharing"/"Contas e compartilhamento" (EN 108, PT 265: "Chats on a fixed account always use that account" deixa de ser verdade).
-- `CHANGELOG.md`: entrada em `## [Unreleased]` / `### Added`.
-- `docs/manual-test.md`: roteiro manual da troca.
-- `specs/claude-chat-multi-account/spec.md`: FR-005 (linha 61) diz que a sessão fica "presa ao perfil escolhido ao abri-la"; recebe nota de emenda.
+- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/ModeOptions.kt`: `SessionSettings`, ids, `isKnown`/`isValid` and `configOptions(...)`. Gains `ACCOUNT_CONFIG_ID = "account"`, the `account` field in `SessionSettings` and the option item in the list. Since the values come from `profiles.json`, `isValid` does not validate `account`; the `SessionManager` does.
+- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/Session.kt`: `profile` becomes mutable state under `lock` (plus `pendingProfile`); `setAccount`, `currentSettings`, `profileName`, `runPreflight` (sign-in of the target account), `ensureProcess` (copy + switch before `ClaudeCommand.build`), usage by `profile.id` (lines ~674 and ~689) and `limitStatuses` (reset on the switch).
+- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/SessionManager.kt`: `setOption` (validation of `account` against `profiles.json`), `newSession` (replies with `session.currentSettings()`), `loadSession`/`createSession` (account taken from `session-accounts.json`), `listSessions` (filter and title of the current account), `deleteSession` (deletes in all copies), new `configOptions(sessionId)`.
+- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/acp/AcpAgent.kt`: lines 138, 181 and 237 replace `ModeOptions.configOptions(result.settings, messages)` with `sessions.configOptions(sessionId)`; KDoc of `setConfigOptionRequest` (list of ids).
+- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/AcpClient.kt`: no interface change (`sendAuthStatus` and `sendUpdate` are already enough); cited because the switch resends `_auth/status_update`.
+- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/claude/TranscriptIndex.kt`: gains a public `summary(cwd, sessionId): TranscriptSummary?` (reuses the private `summaryOf`) so that `listSessions` can read the title and date from the current account.
+- `shared/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/shared/AirClaudeAccountsPaths.kt`: new `sessionAccountsFile` (`home/session-accounts.json`).
+- `shared/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/shared/JsonFiles.kt`: `update(...)` and `readObject(...)` to read and write the new file atomically and with a lock (no change).
+- `bridge/src/main/resources/i18n/bridge.properties` and `bridge_pt_BR.properties`: new keys (see step 2). `BridgeMessagesTest` already requires key and placeholder parity.
+- `bridge/src/test/kotlin/.../session/SessionManagerTest.kt`: new tests; `FakeEnv` (line ~1070) must answer the sign-in by `configDir` for the test of an account without sign-in.
+- `bridge/src/test/kotlin/.../acp/AcpAgentFlowTest.kt`: the test "session new answers eight config options with the mode first" (line ~168) becomes nine; new `set_config_option` tests with `account`.
+- `shared/src/test/kotlin/.../shared/AirClaudeAccountsPathsTest.kt`: new path.
+- `README.md`: selector lists (EN 65-73, PT 222-230), "Accounts and sharing"/"Contas e compartilhamento" (EN 108, PT 265: "Chats on a fixed account always use that account" stops being true).
+- `CHANGELOG.md`: entry under `## [Unreleased]` / `### Added`.
+- `docs/manual-test.md`: manual test script for the switch.
+- `specs/claude-chat-multi-account/spec.md`: FR-005 (line 61) says the session stays "tied to the profile chosen when it was opened"; it gets an amendment note.
 
 ### New Files
 
-- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/claude/TranscriptTransfer.kt`: copia o transcript de uma sessão entre duas pastas de configuração do claude.
-- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/SessionAccounts.kt`: leitura e gravação de `session-accounts.json`.
+- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/claude/TranscriptTransfer.kt`: copies the transcript of a session between two config directories of claude.
+- `bridge/src/main/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/SessionAccounts.kt`: reading and writing of `session-accounts.json`.
 - `bridge/src/test/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/claude/TranscriptTransferTest.kt`
 - `bridge/src/test/kotlin/br/com/ksfreitas/airclaudeaccounts/bridge/session/SessionAccountsTest.kt`
 
 ## Step by Step Tasks
 
-Convenções em todos os passos: Kotlin, comentários e KDoc em inglês, JSON só pela API em árvore do `kotlinx-serialization-json` (nunca `@Serializable`), nenhuma chamada de processo nova, logs sem títulos, prompts ou conteúdo de transcript (ids de sessão e de perfil podem ir para o log, como já acontece).
+Conventions for all steps: Kotlin, comments and KDoc in English, JSON only through the `kotlinx-serialization-json` tree API (never `@Serializable`), no new process calls, logs without titles, prompts or transcript content (session and profile ids may go to the log, as already happens).
 
-### 1. Caminho do arquivo de associação (shared)
+### 1. Path of the association file (shared)
 
-- Em `AirClaudeAccountsPaths`, adicionar depois de `stateFile`:
+- In `AirClaudeAccountsPaths`, add after `stateFile`:
   `/** Account of each chat whose account was switched in the chat (`session-accounts.json`). */ val sessionAccountsFile: Path = home.resolve("session-accounts.json")`.
-- Em `AirClaudeAccountsPathsTest`, conferir que `sessionAccountsFile == home.resolve("session-accounts.json")`.
+- In `AirClaudeAccountsPathsTest`, check that `sessionAccountsFile == home.resolve("session-accounts.json")`.
 
-### 2. Mensagens (os dois bundles do bridge, mesmas chaves e placeholders)
+### 2. Messages (both bridge bundles, same keys and placeholders)
 
-Adicionar junto às chaves `config.*`:
+Add them next to the `config.*` keys:
 
-| Chave | en | pt_BR |
+| Key | en | pt_BR |
 |---|---|---|
 | `config.account.name` | Account | Conta |
 | `config.account.desc` | Claude account for this chat. A change copies the conversation to the new account and applies from the next message. | Conta do Claude neste chat. Uma troca copia a conversa para a nova conta e vale a partir da próxima mensagem. |
@@ -73,7 +73,7 @@ Adicionar junto às chaves `config.*`:
 
 ### 3. `TranscriptTransfer` (bridge/claude)
 
-Novo `internal object TranscriptTransfer` com:
+New `internal object TranscriptTransfer` with:
 
 ```kotlin
 /**
@@ -87,145 +87,145 @@ Novo `internal object TranscriptTransfer` com:
 fun copy(source: Path, target: Path, sessionId: String): Int
 ```
 
-Regras:
+Rules:
 
-- `sessionId` precisa ser UUID canônico (`IllegalArgumentException` caso contrário).
-- `source` e `target` normalizados e absolutos iguais → retorna 0.
-- Listar `source/projects` com `Files.list`, só diretórios com `LinkOption.NOFOLLOW_LINKS`; `source/projects` ausente → 0.
-- Arquivo: copiar para `<target>/projects/<name>/<id>.jsonl.tmp` com `REPLACE_EXISTING` e `NOFOLLOW_LINKS`, depois `Files.move` com `ATOMIC_MOVE` + `REPLACE_EXISTING` (fallback sem `ATOMIC_MOVE` em `AtomicMoveNotSupportedException`, como `JsonFiles.moveOver`). Criar a pasta do projeto com `createDirectories`.
-- Pasta `<id>/`: apagar a pasta de destino se existir (filhos primeiro, sem seguir links, como `SessionManager.deleteTree`), depois percorrer a origem com `Files.walk` (sem `FOLLOW_LINKS`), recriar diretórios e copiar arquivos regulares com `NOFOLLOW_LINKS`; links simbólicos são pulados.
-- Todo caminho de destino deve ficar sob `target/projects` (`startsWith` depois de `normalize()`); outro caso → `IOException`.
+- `sessionId` must be a canonical UUID (otherwise `IllegalArgumentException`).
+- `source` and `target`, once normalized and absolute, are the same → returns 0.
+- List `source/projects` with `Files.list`, only directories, with `LinkOption.NOFOLLOW_LINKS`; `source/projects` missing → 0.
+- File: copy to `<target>/projects/<name>/<id>.jsonl.tmp` with `REPLACE_EXISTING` and `NOFOLLOW_LINKS`, then `Files.move` with `ATOMIC_MOVE` + `REPLACE_EXISTING` (fallback without `ATOMIC_MOVE` on `AtomicMoveNotSupportedException`, as in `JsonFiles.moveOver`). Create the project folder with `createDirectories`.
+- `<id>/` folder: delete the target folder if it exists (children first, without following links, as in `SessionManager.deleteTree`), then walk the source with `Files.walk` (without `FOLLOW_LINKS`), recreate the directories and copy the regular files with `NOFOLLOW_LINKS`; symbolic links are skipped.
+- Every target path must stay under `target/projects` (`startsWith` after `normalize()`); otherwise → `IOException`.
 
 ### 4. `SessionAccounts` (bridge/session)
 
-Novo `internal class SessionAccounts(private val paths: AirClaudeAccountsPaths)` sobre `paths.sessionAccountsFile`, com `JsonFiles`:
+New `internal class SessionAccounts(private val paths: AirClaudeAccountsPaths)` over `paths.sessionAccountsFile`, using `JsonFiles`:
 
-- Formato:
+- Format:
   ```json
   {"version": 1, "sessions": {"<sessionId>": {"origin": "<profileId>", "account": "<profileId>", "copies": ["<profileId>"], "updatedAt": "<ISO-8601>"}}}
   ```
 - `data class Entry(val origin: String, val account: String, val copies: Set<String>)`.
-- `fun find(sessionId: String): Entry?`, `fun all(): Map<String, Entry>`: leitura com `JsonFiles.readObject(path, quarantine = false) { empty }` (o arquivo corrompido fica no lugar, para que as associações do usuário não se percam; com ele corrompido, uma nova troca falha com `account.switchFailed`); entrada malformada é ignorada. `fun allOrThrow(): Map<String, Entry>` faz a mesma leitura e lança `CorruptJsonException`, para a exclusão saber que não conhece as cópias.
-- `fun record(sessionId: String, origin: String, account: String, copiedTo: String?)`: `JsonFiles.update` atômico; mantém o `origin` já gravado se existir; acrescenta `copiedTo` a `copies`; atualiza `updatedAt`. Quando `account == origin` e `copies` está vazio, a entrada é removida.
+- `fun find(sessionId: String): Entry?`, `fun all(): Map<String, Entry>`: reading with `JsonFiles.readObject(path, quarantine = false) { empty }` (the corrupted file stays in place, so the user's associations are not lost; with it corrupted, a new switch fails with `account.switchFailed`); a malformed entry is ignored. `fun allOrThrow(): Map<String, Entry>` does the same reading and throws `CorruptJsonException`, so that deletion can tell that it does not know the copies.
+- `fun record(sessionId: String, origin: String, account: String, copiedTo: String?)`: atomic `JsonFiles.update`; keeps the `origin` already recorded if there is one; appends `copiedTo` to `copies`; updates `updatedAt`. When `account == origin` and `copies` is empty, the entry is removed.
 - `fun remove(sessionId: String)`.
-- Falhas de leitura (`CorruptJsonException`) em `find`/`all` retornam vazio e são registradas pelo chamador só com o nome da classe da exceção; `record` propaga `IOException` (a troca depende dela).
+- Read failures (`CorruptJsonException`) in `find`/`all` return empty and are logged by the caller only with the exception class name; `record` propagates `IOException` (the switch depends on it).
 
-### 5. `ModeOptions`: opção `account`
+### 5. `ModeOptions`: `account` option
 
-- `const val ACCOUNT_CONFIG_ID = "account"`; incluir em `isKnown`.
-- `isValid(ACCOUNT_CONFIG_ID, _)` retorna `false` (documentar no KDoc que `account` é validado pelo `SessionManager` contra `profiles.json`); `SessionManager.setOption` trata `account` antes de chamar `isValid`.
-- `SessionSettings` ganha `val account: String = Profile.DEFAULT_ID` no fim (o construtor sem argumentos continua válido).
-- Novo `data class AccountChoice(val id: String, val name: String)`.
-- `configOptions(settings: SessionSettings, accounts: List<AccountChoice>, messages: BridgeMessages)`: depois de `effort`, adicionar `selectOption(id = ACCOUNT_CONFIG_ID, category = null, name = messages.get("config.account.name"), description = messages.get("config.account.desc"), currentValue = settings.account, values = accounts.map { buildJsonObject { put("value", it.id); put("name", it.name) } })`. Atualizar o KDoc da ordem (mode, model, effort, account, autocompact, fallbackModel, chrome, safeMode, maxBudget).
+- `const val ACCOUNT_CONFIG_ID = "account"`; include it in `isKnown`.
+- `isValid(ACCOUNT_CONFIG_ID, _)` returns `false` (document in the KDoc that `account` is validated by `SessionManager` against `profiles.json`); `SessionManager.setOption` handles `account` before calling `isValid`.
+- `SessionSettings` gains `val account: String = Profile.DEFAULT_ID` at the end (the no-argument constructor stays valid).
+- New `data class AccountChoice(val id: String, val name: String)`.
+- `configOptions(settings: SessionSettings, accounts: List<AccountChoice>, messages: BridgeMessages)`: after `effort`, add `selectOption(id = ACCOUNT_CONFIG_ID, category = null, name = messages.get("config.account.name"), description = messages.get("config.account.desc"), currentValue = settings.account, values = accounts.map { buildJsonObject { put("value", it.id); put("name", it.name) } })`. Update the KDoc that lists the order (mode, model, effort, account, autocompact, fallbackModel, chrome, safeMode, maxBudget).
 
-### 6. `Session`: conta mutável e troca na próxima subida
+### 6. `Session`: mutable account and switch on the next start
 
-- Trocar `private val profile: Profile` (construtor) por `initialProfile: Profile` e campos sob `lock`: `private var profile: Profile = initialProfile` e `private var pendingProfile: Profile? = null`. Todo uso de `profile` passa a ler sob `lock` (ou por um getter `currentProfile()` que faz isso). Novo parâmetro de construtor `private val accounts: SessionAccounts`.
-- `currentSettings()` preenche `account = (pendingProfile ?: profile).id`; `ensureProcess` não usa `account` de `SessionSettings`.
-- `profileName` devolve o nome da conta em uso (`profile`, não a pendente).
-- Novo `fun setAccount(target: Profile): Boolean` (retorna `deferred`, como `setOption`):
-  - sob `lock`: se `target.id == profile.id`, `pendingProfile = null` e não reinicia nada (volta atrás antes de aplicar); se `target.id == pendingProfile?.id`, nada muda; senão `pendingProfile = target` e o mesmo `when` de `setOption` (turno → `restartRequested = true`, deferred; processo vivo → destacar e parar fora do lock com `settleBackgroundTasks()`).
-  - Retorna `true` se um turno está em andamento.
-- `runPreflight()`: o login é checado para `pendingProfile ?: profile`, e `profile.notConnected` usa o nome dessa conta. A troca continua pendente nesse caso.
-- `ensureProcess(claude)`: depois de parar o processo antigo e antes de `ClaudeCommand.build`, chamar `applyPendingAccount()`:
-  - lê `pendingProfile`, `profile` e `claudeStarted` sob `lock`; sem pendência, retorna;
-  - se `claudeStarted`, `copied = TranscriptTransfer.copy(claudeDirOf(profile), claudeDirOf(pending), id)`, senão `copied = 0`;
+- Replace `private val profile: Profile` (constructor) with `initialProfile: Profile` and fields under `lock`: `private var profile: Profile = initialProfile` and `private var pendingProfile: Profile? = null`. Every use of `profile` now reads it under `lock` (or through a `currentProfile()` getter that does this). New constructor parameter `private val accounts: SessionAccounts`.
+- `currentSettings()` fills `account = (pendingProfile ?: profile).id`; `ensureProcess` does not use `account` from `SessionSettings`.
+- `profileName` returns the name of the account in use (`profile`, not the pending one).
+- New `fun setAccount(target: Profile): Boolean` (returns `deferred`, as `setOption` does):
+  - under `lock`: if `target.id == profile.id`, `pendingProfile = null` and nothing restarts (it cancels a pending switch before it is applied); if `target.id == pendingProfile?.id`, nothing changes; otherwise `pendingProfile = target` and the same `when` as `setOption` (turn → `restartRequested = true`, deferred; live process → detach and stop outside the lock with `settleBackgroundTasks()`).
+  - Returns `true` if a turn is in progress.
+- `runPreflight()`: the sign-in is checked for `pendingProfile ?: profile`, and `profile.notConnected` uses that account's name. The switch stays pending in that case.
+- `ensureProcess(claude)`: after stopping the old process and before `ClaudeCommand.build`, call `applyPendingAccount()`:
+  - reads `pendingProfile`, `profile` and `claudeStarted` under `lock`; with nothing pending, returns;
+  - if `claudeStarted`, `copied = TranscriptTransfer.copy(claudeDirOf(profile), claudeDirOf(pending), id)`, otherwise `copied = 0`;
   - `accounts.record(id, origin = profile de origem (a conta inicial da sessão ou a já gravada), account = pending.id, copiedTo = pending.id if copied > 0 else null)`;
-  - sucesso: sob `lock`, `profile = pending`, `pendingProfile = null`, `limitStatuses.clear()`, e `claudeStarted = claudeStarted && copied > 0` (sem transcript copiado, a conta nova começa com `--session-id`, porque `--resume` falharia); fora do lock, `client.sendAuthStatus(pending.name)`, `sendText(messages.get("account.switched", pending.name))`, `onAccountChanged(this)`; log `account switch session=<id> from=<old> to=<new> copied=<n>`;
-  - falha (`IOException`, `UncheckedIOException`, `SecurityException`): sob `lock`, `pendingProfile = null`; `sendText(messages.get("account.switchFailed", pending.name, profile.name))`; `onAccountChanged(this)`; log só com o nome da classe da exceção. A subida continua na conta atual.
-  - `claudeDirOf(profile)` = `profile.configDir?.let(Path::of) ?: paths.userHome.resolve(".claude")` (mesma regra de `SessionManager.claudeDirOf`; mover a função para um `internal fun claudeDirOf(profile, paths)` no pacote `session` e usar nos dois lugares).
-- `ClaudeCommand.build(... configDir = profile.configDir ...)` e `checks.login(...)` passam a usar a conta lida sob `lock`; `recordCost`/`recordWindow` usam `currentProfile().id`.
-- `onAccountChanged: (Session) -> Unit` é um novo parâmetro do construtor (default `{}`), que o `SessionManager` usa para enviar `config_option_update`.
-- Atualizar o KDoc da classe (a conta pode mudar, com cópia do transcript, na próxima subida).
+  - success: under `lock`, `profile = pending`, `pendingProfile = null`, `limitStatuses.clear()`, and `claudeStarted = claudeStarted && copied > 0` (without a copied transcript, the new account starts with `--session-id`, because `--resume` would fail); outside the lock, `client.sendAuthStatus(pending.name)`, `sendText(messages.get("account.switched", pending.name))`, `onAccountChanged(this)`; log `account switch session=<id> from=<old> to=<new> copied=<n>`;
+  - failure (`IOException`, `UncheckedIOException`, `SecurityException`): under `lock`, `pendingProfile = null`; `sendText(messages.get("account.switchFailed", pending.name, profile.name))`; `onAccountChanged(this)`; log only with the exception class name. The process start continues on the current account.
+  - `claudeDirOf(profile)` = `profile.configDir?.let(Path::of) ?: paths.userHome.resolve(".claude")` (same rule as `SessionManager.claudeDirOf`; move the function to an `internal fun claudeDirOf(profile, paths)` in the `session` package and use it in both places).
+- `ClaudeCommand.build(... configDir = profile.configDir ...)` and `checks.login(...)` now use the account read under `lock`; `recordCost`/`recordWindow` use `currentProfile().id`.
+- `onAccountChanged: (Session) -> Unit` is a new constructor parameter (default `{}`), which `SessionManager` uses to send `config_option_update`.
+- Update the class KDoc (the account can change, with a transcript copy, on the next start).
 
 ### 7. `SessionManager`
 
-- Novo `private val accounts = SessionAccounts(paths)`, passado a cada `Session`.
-- `private fun accountChoices(current: Profile): List<AccountChoice>`: perfis de `ProfileStore(paths).load(messages.get("profile.default.name")).profiles` na ordem do arquivo; se a conta atual da sessão não estiver na lista (removida), ela é acrescentada no fim; `CorruptJsonException` → só a conta atual.
-- `fun configOptions(sessionId: String): JsonArray` = `ModeOptions.configOptions(session.currentSettings(), accountChoices(...), messages)`; usado no `config_option_update` de `setOption` e no callback `onAccountChanged`.
-- `newSession`: devolver `NewSessionResult(sessionId, session.currentSettings())`.
-- `setOption(sessionId, configId, value)`: quando `configId == ModeOptions.ACCOUNT_CONFIG_ID`, carregar `profiles.json` (corrompido → `INTERNAL_ERROR` `profiles.corrupt`), `find(value)` ou `INVALID_PARAMS "Unsupported value for account: $value"`, chamar `session.setAccount(target)`, enviar `config_option_update` com `configOptions(sessionId)` e, se a conta pendente mudou de fato, `session.sendText(messages.get("account.switchScheduled", target.name))` (no lugar de `config.deferred`). Os outros ids seguem o fluxo atual, agora com `configOptions(sessionId)`.
-- `loadSession` / `createSession`: antes de criar, `val entry = accounts.find(sessionId)`; a conta da sessão é `entry?.account` resolvida em `profiles.json` quando existir, senão `resolveProfile()`. `transcriptExists`, `replayTranscript` e `submitCommandProbe` usam essa conta. A sessão aberta já existente continua respondendo `open.currentSettings()` e `open.profileName`.
+- New `private val accounts = SessionAccounts(paths)`, passed to each `Session`.
+- `private fun accountChoices(current: Profile): List<AccountChoice>`: profiles from `ProfileStore(paths).load(messages.get("profile.default.name")).profiles` in file order; if the session's current account is not in the list (removed), it is appended at the end; `CorruptJsonException` → only the current account.
+- `fun configOptions(sessionId: String): JsonArray` = `ModeOptions.configOptions(session.currentSettings(), accountChoices(...), messages)`; used in the `config_option_update` of `setOption` and in the `onAccountChanged` callback.
+- `newSession`: return `NewSessionResult(sessionId, session.currentSettings())`.
+- `setOption(sessionId, configId, value)`: when `configId == ModeOptions.ACCOUNT_CONFIG_ID`, load `profiles.json` (corrupted → `INTERNAL_ERROR` `profiles.corrupt`), `find(value)` or `INVALID_PARAMS "Unsupported value for account: $value"`, call `session.setAccount(target)`, send `config_option_update` with `configOptions(sessionId)` and, if the pending account really changed, `session.sendText(messages.get("account.switchScheduled", target.name))` (in place of `config.deferred`). The other ids follow the current flow, now with `configOptions(sessionId)`.
+- `loadSession` / `createSession`: before creating, `val entry = accounts.find(sessionId)`; the session's account is `entry?.account` resolved in `profiles.json` when it exists, otherwise `resolveProfile()`. `transcriptExists`, `replayTranscript` and `submitCommandProbe` use that account. A session that is already open keeps answering with `open.currentSettings()` and `open.profileName`.
 - `listSessions(cwd)`:
   - `own = TranscriptIndex(claudeDirOf(resolveProfile())).list(cwd)`;
-  - `entries = accounts.all()`; remover de `own` os ids cuja entrada tem `origin != args.profile`;
-  - para cada entrada com `origin == args.profile` e `account != args.profile`, ler `TranscriptIndex(claudeDirOf(conta atual)).summary(cwd, id)`; se existir, substituir (ou acrescentar) o item de `own`;
-  - ordenar de novo por `updatedAt` desc e `sessionId`.
-- `deleteSession(sessionId)`: além da pasta do próprio perfil, apagar `<id>.jsonl` e `<id>/` nas contas `entry.account` e `entry.copies` (as que ainda existem em `profiles.json`), com a mesma rotina sem seguir links; depois `accounts.remove(sessionId)`. Extrair a rotina atual de apagar por pasta de configuração para uma função privada reutilizável.
-- Atualizar KDoc de `setOption`, `settings`, `listSessions`, `loadSession` e `deleteSession`.
+  - `entries = accounts.all()`; remove from `own` the ids whose entry has `origin != args.profile`;
+  - for each entry with `origin == args.profile` and `account != args.profile`, read `TranscriptIndex(claudeDirOf(conta atual)).summary(cwd, id)`; if it exists, replace (or add) the item in `own`;
+  - sort again by `updatedAt` desc and `sessionId`.
+- `deleteSession(sessionId)`: besides the profile's own folder, delete `<id>.jsonl` and `<id>/` in the accounts `entry.account` and `entry.copies` (those that still exist in `profiles.json`), with the same routine that does not follow links; then `accounts.remove(sessionId)`. Extract the current routine that deletes by config directory into a reusable private function.
+- Update the KDoc of `setOption`, `settings`, `listSessions`, `loadSession` and `deleteSession`.
 
 ### 8. `TranscriptIndex.summary`
 
-- `fun summary(cwd: Path, sessionId: String): TranscriptSummary? = transcriptOf(cwd, sessionId)?.let { summaryOf(it) }`, com KDoc.
+- `fun summary(cwd: Path, sessionId: String): TranscriptSummary? = transcriptOf(cwd, sessionId)?.let { summaryOf(it) }`, with KDoc.
 
 ### 9. `AcpAgent`
 
-- `newSessionRequest`, `loadSessionRequest` e `setConfigOptionRequest` usam `sessions.configOptions(sessionId)` (no `newSession`, `result.sessionId`).
-- KDoc de `setConfigOptionRequest`: incluir `"account"` e dizer que a troca de conta copia a conversa na próxima mensagem.
+- `newSessionRequest`, `loadSessionRequest` and `setConfigOptionRequest` use `sessions.configOptions(sessionId)` (in `newSession`, `result.sessionId`).
+- KDoc of `setConfigOptionRequest`: include `"account"` and say that the account switch copies the conversation on the next message.
 
-### 10. Testes
+### 10. Tests
 
 `TranscriptTransferTest` (JUnit 5, `@TempDir`):
-- copia `<id>.jsonl` e `<id>/subagents/agent-1.jsonl` para o mesmo nome de pasta de projeto e preserva a origem;
-- substitui uma cópia antiga no destino (arquivo e pasta, inclusive arquivos que não existem mais na origem);
-- não toca outras sessões, `.credentials.json` nem `.claude.json` da origem ou do destino;
-- origem sem `projects` → 0; origem igual ao destino → 0; id não canônico → `IllegalArgumentException`;
-- link simbólico dentro de `<id>/` não é copiado (`assumeTrue` quando o SO não deixa criar links).
+- copies `<id>.jsonl` and `<id>/subagents/agent-1.jsonl` to the same project folder name and keeps the source;
+- replaces an old copy in the target (file and folder, including files that no longer exist in the source);
+- does not touch other sessions, nor `.credentials.json` or `.claude.json` in the source or the target;
+- source without `projects` → 0; source equal to target → 0; non-canonical id → `IllegalArgumentException`;
+- a symbolic link inside `<id>/` is not copied (`assumeTrue` when the OS does not allow creating links).
 
-`SessionAccountsTest`: grava e lê entrada; mantém `origin` na segunda troca; acumula `copies`; volta à origem sem cópias remove a entrada; arquivo corrompido → `find` vazio.
+`SessionAccountsTest`: writes and reads an entry; keeps `origin` on the second switch; accumulates `copies`; going back to the origin with no copies removes the entry; corrupted file → `find` empty.
 
-`SessionManagerTest` (reusar `manager()`, `FakeFactory`, `FakeRunner`, `FakeClient`, `ProfileStore(paths).add("Work")`):
-- a opção `account` lista todos os perfis, com a conta do bridge como `currentValue`;
-- troca sem turno, sessão que já subiu o `claude`: o próximo prompt sobe com `CLAUDE_CONFIG_DIR` da conta nova e `--resume <id>`; `<id>.jsonl` e `<id>/` estão na pasta de projeto de mesmo nome da conta nova; a origem continua lá; `authStatuses` recebe o nome novo; `session-accounts.json` tem a entrada;
-- troca durante um turno: `set_config_option` responde na hora, a cópia só acontece no prompt seguinte, e o processo do turno em andamento não é parado;
-- sessão nova que nunca subiu: a troca não copia nada e a subida usa `--session-id`;
-- conta nova sem login (estender `FakeEnv` para responder por `configDir`): chunk `profile.notConnected` com o nome da conta nova, nenhuma subida, nenhuma cópia, `currentValue` continua a conta pendente;
-- falha de cópia (criar um arquivo regular no lugar de `<conta nova>/projects`): chunk `account.switchFailed`, a subida usa a conta antiga, `config_option_update` volta para a conta antiga;
-- valor desconhecido → `AcpError` `INVALID_PARAMS`;
-- voltar o seletor para a conta atual antes do próximo prompt cancela a troca (nenhuma cópia);
-- "reinício da IDE": um segundo `manager()` faz `loadSession` com replay e sobe com a conta nova;
-- `listSessions` do perfil de origem mostra o título vindo da conta atual; um `manager` do perfil de destino não lista a sessão;
-- `deleteSession` apaga o transcript nas duas contas e a entrada de `session-accounts.json`.
+`SessionManagerTest` (reuse `manager()`, `FakeFactory`, `FakeRunner`, `FakeClient`, `ProfileStore(paths).add("Work")`):
+- the `account` option lists all profiles, with the bridge's account as `currentValue`;
+- switch with no turn, session that already started `claude`: the next prompt starts with the new account's `CLAUDE_CONFIG_DIR` and `--resume <id>`; `<id>.jsonl` and `<id>/` are in the project folder with the same name in the new account; the origin is still there; `authStatuses` receives the new name; `session-accounts.json` has the entry;
+- switch during a turn: `set_config_option` replies right away, the copy happens only on the next prompt, and the process of the turn in progress is not stopped;
+- new session that never started: the switch copies nothing and the start uses `--session-id`;
+- new account without sign-in (extend `FakeEnv` to answer by `configDir`): chunk `profile.notConnected` with the new account's name, no start, no copy, `currentValue` stays the pending account;
+- copy failure (create a regular file in place of `<conta nova>/projects`): chunk `account.switchFailed`, the start uses the old account, `config_option_update` goes back to the old account;
+- unknown value → `AcpError` `INVALID_PARAMS`;
+- switching the selector back to the current account before the next prompt cancels the switch (no copy);
+- "IDE restart": a second `manager()` does `loadSession` with replay and starts with the new account;
+- `listSessions` of the origin profile shows the title coming from the current account; a `manager` of the target profile does not list the session;
+- `deleteSession` deletes the transcript in both accounts and the entry in `session-accounts.json`.
 
 `AcpAgentFlowTest`:
-- "session new answers nine config options with the mode first" (renomear o teste atual e conferir `account` logo após `effort`);
-- `set_config_option` com `account` de outro perfil responde `configOptions` com o novo `currentValue` e envia `config_option_update`;
-- `set_config_option` com `account` inexistente → invalid params.
+- "session new answers nine config options with the mode first" (rename the current test and check that `account` comes right after `effort`);
+- `set_config_option` with `account` of another profile replies with `configOptions` carrying the new `currentValue` and sends `config_option_update`;
+- `set_config_option` with a non-existent `account` → invalid params.
 
-### 11. Documentação
+### 11. Documentation
 
-- `README.md` EN, lista de seletores (depois de **Effort**): `- **Account**: moves the chat to another account. The conversation (`<id>.jsonl` and its `<id>/` folder) is copied to the new account's \`projects\` folder, and the next message resumes it there with that account's sign-in. Credentials are never read or copied. The chat stays listed under its original agent in Air.` Mesma ideia em PT (`**Conta**`).
-- `README.md` EN 108 / PT 265: trocar "Chats on a fixed account always use that account." por "A chat uses its agent's account unless you switch it with the **Account** selector." / "Um chat usa a conta do seu agente, a menos que você troque pelo seletor **Conta**."
-- `CHANGELOG.md`, `## [Unreleased]`: criar `### Added` com "The chat has an **Account** selector that moves an open conversation to another account: the bridge copies the conversation's transcript to that account and resumes it there from the next message. The chat stays listed under its original agent."
-- `docs/manual-test.md`: roteiro "Trocar a conta de um chat": abrir chat em Personal, mandar uma mensagem, trocar para Codebit, mandar outra; conferir o rótulo, a continuidade do contexto, o widget de uso da conta nova; reiniciar a IDE e reabrir o chat pela lista do agente Personal; conferir que ele não aparece na lista do Codebit.
-- `specs/claude-chat-multi-account/spec.md` FR-005: acrescentar "(Emenda 2026-12-15: o seletor **Conta** pode mover a sessão para outro perfil; ver `specs/switch-chat-account.md`.)".
+- `README.md` EN, selector list (after **Effort**): `- **Account**: moves the chat to another account. The conversation (`<id>.jsonl` and its `<id>/` folder) is copied to the new account's \`projects\` folder, and the next message resumes it there with that account's sign-in. Credentials are never read or copied. The chat stays listed under its original agent in Air.` Same idea in PT (`**Conta**`).
+- `README.md` EN 108 / PT 265: replace "Chats on a fixed account always use that account." with "A chat uses its agent's account unless you switch it with the **Account** selector." / "Um chat usa a conta do seu agente, a menos que você troque pelo seletor **Conta**."
+- `CHANGELOG.md`, `## [Unreleased]`: create `### Added` with "The chat has an **Account** selector that moves an open conversation to another account: the bridge copies the conversation's transcript to that account and resumes it there from the next message. The chat stays listed under its original agent."
+- `docs/manual-test.md`: script "Switch the account of a chat": open a chat on Personal, send a message, switch to Codebit, send another; check the label, the continuity of the context, the usage widget of the new account; restart the IDE and reopen the chat from the Personal agent's list; check that it does not appear in the Codebit list.
+- `specs/claude-chat-multi-account/spec.md` FR-005: add "(Amendment 2026-12-15: the **Account** selector can move the session to another profile; see `specs/switch-chat-account.md`.)".
 
-### 12. Rodar os Validation Commands
+### 12. Run the Validation Commands
 
-Rodar todos os comandos da seção abaixo e corrigir o que falhar. Se for gerar um zip para o usuário, rodar `.\gradlew.bat bumpBuild` antes, em chamada separada.
+Run all the commands in the section below and fix what fails. If a zip is going to be generated for the user, run `.\gradlew.bat bumpBuild` first, in a separate call.
 
 ## Validation Commands
 
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\JetBrains\IntelliJ IDEA 2026.2\jbr"
 
-# Testes focados do bridge e do shared
+# Focused tests for the bridge and shared
 .\gradlew.bat :bridge:test --tests "*TranscriptTransferTest" --tests "*SessionAccountsTest" --tests "*SessionManagerTest" --tests "*AcpAgentFlowTest" --tests "*BridgeMessagesTest" -PplatformLocalPath="C:\Program Files\JetBrains\IntelliJ IDEA 2026.2"
 .\gradlew.bat :shared:test --tests "*AirClaudeAccountsPathsTest" -PplatformLocalPath="C:\Program Files\JetBrains\IntelliJ IDEA 2026.2"
 
-# Build completo com todos os testes (plugin, shared, bridge), sem regressões
+# Full build with all tests (plugin, shared, bridge), with no regressions
 .\gradlew.bat build -PplatformLocalPath="C:\Program Files\JetBrains\IntelliJ IDEA 2026.2"
 ```
 
-Depois, com o Grep: nenhuma ocorrência de `credentials`, `.claude.json` ou `Keychain` nos arquivos novos fora de testes que conferem que esses arquivos não foram tocados; nenhuma chamada a `ModeOptions.configOptions(` fora de `SessionManager`; as cinco chaves novas presentes nos dois bundles. Por fim, `/codeadvisor-dev:fix-idea-diagnostics` nos arquivos alterados.
+Then, with Grep: no occurrence of `credentials`, `.claude.json` or `Keychain` in the new files outside the tests that check those files were not touched; no call to `ModeOptions.configOptions(` outside `SessionManager`; the five new keys present in both bundles. Finally, `/codeadvisor-dev:fix-idea-diagnostics` on the changed files.
 
 ## Notes
 
-- **Rótulo de conta é por conexão**: `_auth/status_update` não leva `sessionId` (`AcpAgent.kt:57-68`). Depois da troca, o rótulo do agente no Air mostra a conta nova; se houver outro chat do mesmo agente aberto, ele recebe o rótulo certo de novo no próximo `session/load`. Conferir no teste manual como o Air exibe isso; não há como enviar por sessão.
-- **Cópia, não movimento**: a conta de origem fica com uma cópia parada no momento da troca. É ela que mantém a linha visível na lista do agente original mesmo sem `session-accounts.json`; o arquivo de associação é que garante que o load abre a versão atual. Trocar de volta sobrescreve a cópia antiga.
-- **Escopo da cópia**: só `<id>.jsonl` e `<id>/`, como pedido. `file-history/<id>/` (checkpoints de rewind), `todos/` e `session-env/` do claude não são copiados; rewind de checkpoints anteriores à troca pode não funcionar na conta nova. Se for preciso, ampliar depois com a mesma rotina.
-- **Conta removida**: se a conta atual de uma sessão for removida em Settings, o load volta para a conta do agente (com a cópia parada da origem) e a entrada antiga é ignorada.
-- **Processos em segundo plano**: como nas outras opções, uma troca sem turno para o processo vivo na hora, mesmo com tarefa em segundo plano ou turno autônomo ativo (comportamento existente de `Session.setOption`, `Session.kt:250-259`).
-- **Termos de uso**: nenhuma credencial é lida, copiada ou registrada; só o `claude` instalado roda; o login de cada conta continua sendo o dela (`claude auth login`). O bridge copia bytes de transcript sem ler o conteúdo.
-- **Fora do escopo, mas visto na pesquisa**: o agente "Claude Code · Automatic" foi retirado do código (`AcpJsonSync.kt:131`, `AcpJsonSyncTest.kt:60`), mas README (linhas 11, 52, 108 e equivalentes em PT) e `specs/claude-chat-multi-account/contracts.md` (`--profile <id|auto>`, contrato do `ClaudeCommand` sem as flags de opção) ainda o descrevem. Vale um chore próprio de documentação.
-- O plugin da IDE não muda: o bridge já lê `profiles.json` sozinho.
+- **Account label is per connection**: `_auth/status_update` does not carry a `sessionId` (`AcpAgent.kt:57-68`). After the switch, the agent's label in Air shows the new account; if another chat of the same agent is open, it gets the right label again on the next `session/load`. Check in the manual test how Air displays this; there is no way to send it per session.
+- **Copy, not move**: the origin account keeps a copy left in place at the moment of the switch. That copy is what keeps the row visible in the original agent's list even without `session-accounts.json`; the association file is what guarantees that the load opens the current version. Switching back overwrites the old copy.
+- **Scope of the copy**: only `<id>.jsonl` and `<id>/`, as requested. `file-history/<id>/` (rewind checkpoints), `todos/` and `session-env/` of claude are not copied; rewinding to checkpoints from before the switch may not work in the new account. If needed, extend later with the same routine.
+- **Removed account**: if a session's current account is removed in Settings, the load goes back to the agent's account (with the copy left in the origin) and the old entry is ignored.
+- **Background processes**: as with the other options, a switch with no turn stops the live process right away, even with a background task or an active autonomous turn (existing behavior of `Session.setOption`, `Session.kt:250-259`).
+- **Terms of use**: no credential is read, copied or logged; only the installed `claude` runs; each account's sign-in stays its own (`claude auth login`). The bridge copies transcript bytes without reading the content.
+- **Out of scope, but seen during the research**: the agent "Claude Code · Automatic" was removed from the code (`AcpJsonSync.kt:131`, `AcpJsonSyncTest.kt:60`), but the README (lines 11, 52, 108 and the equivalent PT lines) and `specs/claude-chat-multi-account/contracts.md` (`--profile <id|auto>`, the `ClaudeCommand` contract without the option flags) still describe it. It deserves a separate documentation chore.
+- The IDE plugin does not change: the bridge already reads `profiles.json` on its own.

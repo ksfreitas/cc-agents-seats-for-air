@@ -1,14 +1,14 @@
-# Contracts: Claude Code no chat do Air com várias contas
+# Contracts: Claude Code in the Air chat with multiple accounts
 
-Todos os JSON são lidos e escritos com a API de árvore do `kotlinx-serialization-json` (`JsonElement`), em UTF-8. Campos desconhecidos são preservados ao reescrever arquivos e ignorados ao ler mensagens.
+All JSON is read and written with the `kotlinx-serialization-json` tree API (`JsonElement`), in UTF-8. Unknown fields are preserved when files are rewritten and ignored when messages are read.
 
 ## Data Models
 
-### Arquivos em `~/.agentseats/` (`AgentSeatsPaths.home`)
+### Files in `~/.agentseats/` (`AgentSeatsPaths.home`)
 
-`home = <user.home>/.agentseats`. Subpastas: `profiles/<id>/claude` (CLAUDE_CONFIG_DIR do perfil), `logs/`, `run/` (arquivos temporários de sessão, permissão só do dono).
+`home = <user.home>/.agentseats`. Subfolders: `profiles/<id>/claude` (CLAUDE_CONFIG_DIR of the profile), `logs/`, `run/` (temporary session files, owner-only permissions).
 
-#### `profiles.json` — perfis e preferências globais
+#### `profiles.json` — profiles and global preferences
 ```json
 {
   "version": 1,
@@ -21,15 +21,15 @@ Todos os JSON são lidos e escritos com a API de árvore do `kotlinx-serializati
   ]
 }
 ```
-Regras:
-- `id`: `^[a-z0-9-]{1,48}$`, imutável; gerado como slug do nome (minúsculas, sem acentos, não alfanuméricos → `-`, máx. 40) + `-` + 4 hex aleatórios. O perfil `default` sempre existe e não pode ser removido.
-- `name`: sem espaços nas pontas, 1 a 40 caracteres, sem `·`, único sem diferenciar maiúsculas.
-- `configDir`: `null` significa `~/.claude` (não define `CLAUDE_CONFIG_DIR`); caminho absoluto com `/`.
-- `claudePath`: `null` = localizar automaticamente (ver ClaudeLocator).
-- `defaultProfileId`: perfil usado pelo agente Automático quando o projeto não tem fixo nem último.
-- Arquivo ausente: criar com o perfil `default` (nome vindo do bundle do plugin).
+Rules:
+- `id`: `^[a-z0-9-]{1,48}$`, immutable; generated as a slug of the name (lowercase, no accents, non-alphanumeric characters → `-`, max. 40) + `-` + 4 random hex characters. The `default` profile always exists and cannot be removed.
+- `name`: no spaces at the ends, 1 to 40 characters, no `·`, unique regardless of case.
+- `configDir`: `null` means `~/.claude` (does not set `CLAUDE_CONFIG_DIR`); absolute path with `/`.
+- `claudePath`: `null` = locate automatically (see ClaudeLocator).
+- `defaultProfileId`: profile used by the Automatic agent when the project has neither a pinned nor a last-used profile.
+- Missing file: create it with the `default` profile (name coming from the plugin bundle).
 
-#### `projects.json` — conta por projeto
+#### `projects.json` — account per project
 ```json
 {
   "version": 1,
@@ -38,22 +38,22 @@ Regras:
   }
 }
 ```
-- Chave = caminho normalizado: absoluto, `toRealPath()` quando existe, separador `/`, sem `/` final; no Windows, tudo em minúsculas.
-- Resolução do agente Automático: `pinned` se existir e o perfil existir → senão `last` se o perfil existir → senão `defaultProfileId`.
-- Agentes de perfil fixo gravam `last` no `session/new`.
+- Key = normalized path: absolute, `toRealPath()` when it exists, `/` separator, no trailing `/`; on Windows, everything in lowercase.
+- Automatic agent resolution: `pinned` if it exists and the profile exists → otherwise `last` if the profile exists → otherwise `defaultProfileId`.
+- Pinned-profile agents write `last` in `session/new`.
 
-#### `state.json` — controle do plugin
+#### `state.json` — plugin control
 ```json
 { "version": 1, "acpKeys": ["Claude Code · Pessoal", "Claude Code · KSFREITAS", "Claude Code · Automático"] }
 ```
-- Lista das chaves de `agent_servers` que o plugin criou; só elas são alteradas ou removidas.
+- List of the `agent_servers` keys that the plugin created; only those are changed or removed.
 
-#### Escrita e concorrência (`JsonFiles`)
-- Ler: arquivo ausente → valor padrão; JSON inválido → renomear para `<arquivo>.corrupt-<timestamp>` e usar o padrão.
-- Escrever: trava exclusiva em `<arquivo>.lock` (`FileChannel.lock`), gravar `<arquivo>.tmp`, `Files.move(ATOMIC_MOVE, REPLACE_EXISTING)` (fallback sem ATOMIC_MOVE).
-- Atualização = `update(path) { old -> new }` sob a mesma trava.
+#### Writing and concurrency (`JsonFiles`)
+- Reading: missing file → default value; invalid JSON → rename to `<arquivo>.corrupt-<timestamp>` and use the default.
+- Writing: exclusive lock on `<arquivo>.lock` (`FileChannel.lock`), write `<arquivo>.tmp`, `Files.move(ATOMIC_MOVE, REPLACE_EXISTING)` (fallback without ATOMIC_MOVE).
+- Update = `update(path) { old -> new }` under the same lock.
 
-### Entrada no `~/.jetbrains/acp.json`
+### Entry in `~/.jetbrains/acp.json`
 ```json
 {
   "agent_servers": {
@@ -72,36 +72,36 @@ Regras:
   }
 }
 ```
-- Nome do agente: `"Claude Code · " + profile.name`; Automático: `"Claude Code · " + bundle(acp.agent.auto)` (`Automatic` / `Automático`).
-- `command`: `<java.home>/bin/java` (`java.exe` no Windows) do runtime da IDE.
+- Agent name: `"Claude Code · " + profile.name`; Automatic: `"Claude Code · " + bundle(acp.agent.auto)` (`Automatic` / `Automático`).
+- `command`: `<java.home>/bin/java` (`java.exe` on Windows) of the IDE runtime.
 - `use_idea_mcp` = `profiles.json.useIdeMcp`.
-- Sincronizar: ler o arquivo (ausente → `{}`); remover as chaves de `state.acpKeys` que não estão mais na lista desejada; escrever as desejadas; preservar todas as demais chaves e campos; backup `acp.json.bak` antes da primeira alteração em cada sincronização; atualizar `state.acpKeys`. Só escrever se o conteúdo mudou; retornar `changed: Boolean`.
+- Sync: read the file (missing → `{}`); remove the keys in `state.acpKeys` that are no longer in the desired list; write the desired ones; preserve all other keys and fields; backup `acp.json.bak` before the first change in each sync; update `state.acpKeys`. Only write if the content changed; return `changed: Boolean`.
 
 ## API Contracts
 
-### Linha de comando da bridge
+### Bridge command line
 ```
 java -jar agentseats-bridge.jar --profile <id|auto> [--locale <BCP47>] [--home <path>]
 ```
-- `--home` só para testes (padrão `~/.agentseats`).
-- Saída: stdout só ACP; logs em `<home>/logs/bridge-<profile>.log` (rotação simples: >5 MB → `.1`) e stderr.
+- `--home` only for tests (default `~/.agentseats`).
+- Output: stdout only ACP; logs in `<home>/logs/bridge-<profile>.log` (simple rotation: >5 MB → `.1`) and stderr.
 
-### ACP v1 (bridge = agente; transporte stdio, uma mensagem JSON por linha, sem quebras internas)
+### ACP v1 (bridge = agent; stdio transport, one JSON message per line, no internal line breaks)
 
-Erros JSON-RPC: `-32700` parse, `-32600` requisição inválida, `-32601` método desconhecido, `-32602` parâmetros inválidos, `-32603` erro interno.
+JSON-RPC errors: `-32700` parse, `-32600` invalid request, `-32601` unknown method, `-32602` invalid parameters, `-32603` internal error.
 
 **initialize**
 Request: `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{...},"clientInfo":{...}}}`
-Response (sempre `protocolVersion: 1`):
+Response (always `protocolVersion: 1`):
 ```json
 {"jsonrpc":"2.0","id":0,"result":{
   "protocolVersion":1,
   "agentCapabilities":{"loadSession":false,"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":true}},
   "authMethods":[],
-  "agentInfo":{"name":"agent-seats","title":"Agent Seats","version":"<versão>"}
+  "agentInfo":{"name":"agent-seats","title":"Agent Seats","version":"<version>"}
 }}
 ```
-Registrar no log o `params` recebido (versão e capacidades do Air).
+Log the `params` received (Air's version and capabilities).
 
 **session/new**
 Request params: `{"cwd":"/abs/path","mcpServers":[ ... ]}`
@@ -113,32 +113,32 @@ Response:
   {"id":"plan","name":"<i18n mode.plan>","description":"<i18n mode.plan.desc>"}
 ]}}
 ```
-- `cwd` ausente ou relativo → `-32602`.
-- Resolve o perfil (fixo ou Automático) nesse momento e grava `last` em `projects.json`. Perfil inexistente → `-32602` com mensagem i18n.
-- O `sessionId` também é o `--session-id` do `claude`.
+- `cwd` missing or relative → `-32602`.
+- Resolves the profile (pinned or Automatic) at that moment and writes `last` in `projects.json`. Nonexistent profile → `-32602` with an i18n message.
+- The `sessionId` is also the `--session-id` of `claude`.
 
 **session/prompt**
 Request params: `{"sessionId":"...","prompt":[ContentBlock...]}`. Response: `{"stopReason":"end_turn|max_tokens|max_turn_requests|refusal|cancelled"}`.
-- Sessão desconhecida → `-32602`. Prompt com outro em andamento na mesma sessão → `-32603` ("turn already running").
-- Conversão do prompt para o texto da mensagem do `claude`:
+- Unknown session → `-32602`. A prompt while another one is in progress in the same session → `-32603` ("turn already running").
+- Conversion of the prompt to the text of the `claude` message:
   - `{"type":"text","text":t}` → `t`
-  - `{"type":"resource_link","uri":u,"name":n}` → `@<caminho>` se `u` é `file://` (converter para caminho do sistema), senão `[n](u)`
-  - `{"type":"resource","resource":{"uri":u,"text":t}}` → bloco `\n<file path="<caminho>">\n` + `t` + `\n</file>\n`
-  - Outros tipos → ignorados (log).
-  - Blocos unidos com `\n\n`.
+  - `{"type":"resource_link","uri":u,"name":n}` → `@<caminho>` if `u` is `file://` (convert to the system path), otherwise `[n](u)`
+  - `{"type":"resource","resource":{"uri":u,"text":t}}` → block `\n<file path="<caminho>">\n` + `t` + `\n</file>\n`
+  - Other types → ignored (logged).
+  - Blocks joined with `\n\n`.
 
-**session/cancel** (notificação) `{"sessionId":"..."}` — ver Session state.
+**session/cancel** (notification) `{"sessionId":"..."}` — see Session state.
 
-**session/set_mode** `{"sessionId":"...","modeId":"default|acceptEdits|plan"}` → `{}`; envia `current_mode_update`. Modo inválido → `-32602`.
+**session/set_mode** `{"sessionId":"...","modeId":"default|acceptEdits|plan"}` → `{}`; sends `current_mode_update`. Invalid mode → `-32602`.
 
-**Notificações session/update enviadas** (`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"...","update":{...}}}`):
+**Notifications session/update sent** (`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"...","update":{...}}}`):
 - `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"..."}}`
 - `{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"..."}}`
 - `{"sessionUpdate":"tool_call","toolCallId":"<tool_use id>","title":"...","kind":"...","status":"pending","content":[...],"locations":[{"path":"..."}],"rawInput":{...}}`
-- `{"sessionUpdate":"tool_call_update","toolCallId":"...","status":"in_progress|completed|failed","content":[...]}` (`content` opcional; quando enviado substitui o anterior)
+- `{"sessionUpdate":"tool_call_update","toolCallId":"...","status":"in_progress|completed|failed","content":[...]}` (`content` optional; when sent it replaces the previous one)
 - `{"sessionUpdate":"plan","entries":[{"content":"...","priority":"medium","status":"pending|in_progress|completed"}]}`
 - `{"sessionUpdate":"current_mode_update","currentModeId":"..."}`
-- Conteúdo de tool_call: `{"type":"diff","path":"...","oldText":"..."|null,"newText":"..."}` ou `{"type":"content","content":{"type":"text","text":"..."}}`.
+- tool_call content: `{"type":"diff","path":"...","oldText":"..."|null,"newText":"..."}` or `{"type":"content","content":{"type":"text","text":"..."}}`.
 
 **session/request_permission** (bridge → Air)
 ```json
@@ -151,9 +151,9 @@ Request params: `{"sessionId":"...","prompt":[ContentBlock...]}`. Response: `{"s
     {"optionId":"reject_once","name":"<i18n perm.reject>","kind":"reject_once"}
   ]}}
 ```
-Respostas: `{"outcome":{"outcome":"selected","optionId":"allow_once"}}` → permitir; `allow_always` → permitir e lembrar o `tool_name` na sessão; `reject_once`, `cancelled`, erro ou qualquer outra coisa → negar.
+Responses: `{"outcome":{"outcome":"selected","optionId":"allow_once"}}` → allow; `allow_always` → allow and remember the `tool_name` in the session; `reject_once`, `cancelled`, error or anything else → deny.
 
-### Comando do `claude` (`ClaudeCommand`)
+### `claude` command (`ClaudeCommand`)
 ```
 <claudePath> -p
   --input-format stream-json --output-format stream-json --verbose --include-partial-messages
@@ -161,107 +161,107 @@ Respostas: `{"outcome":{"outcome":"selected","optionId":"allow_once"}}` → perm
   --permission-mode <default|acceptEdits|plan>
   --mcp-config <home>/run/<uuid>-mcp.json
   --permission-prompt-tool mcp__agentseats__approve
-  [--settings <user.home>/.claude/settings.json]      # só se configDir != null e o arquivo existir
+  [--settings <user.home>/.claude/settings.json]      # only if configDir != null and the file exists
 ```
-- Diretório de trabalho: `cwd` da sessão.
-- Env: herdado, mais `CLAUDE_CONFIG_DIR=<configDir>` quando `configDir != null`; remover `CLAUDE_CONFIG_DIR` herdado quando `configDir == null`. Nunca definir `ANTHROPIC_API_KEY` nem tokens.
-- `--session-id` no primeiro início; `--resume` nos reinícios.
+- Working directory: `cwd` of the session.
+- Env: inherited, plus `CLAUDE_CONFIG_DIR=<configDir>` when `configDir != null`; remove the inherited `CLAUDE_CONFIG_DIR` when `configDir == null`. Never set `ANTHROPIC_API_KEY` or tokens.
+- `--session-id` on the first start; `--resume` on restarts.
 
-### Linha de entrada (stdin do `claude`)
+### Input line (stdin of `claude`)
 ```json
-{"type":"user","message":{"role":"user","content":[{"type":"text","text":"<texto convertido>"}]},"parent_tool_use_id":null}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"<converted text>"}]},"parent_tool_use_id":null}
 ```
 
-### Mapeamento stream-json → ACP (`StreamJsonMapper`)
-| Evento do `claude` | Ação |
+### Mapping stream-json → ACP (`StreamJsonMapper`)
+| `claude` event | Action |
 |---|---|
 | `{"type":"system","subtype":"init",...}` | log (`session_id`, `model`, `claude_code_version`, `mcp_servers`) |
-| `{"type":"stream_event","event":{"type":"message_start","message":{"id":M}}}` | marca mensagem M como transmitida |
-| `stream_event` `content_block_delta` com `delta.type=="text_delta"` | `agent_message_chunk` com `delta.text` |
-| `stream_event` `content_block_delta` com `delta.type=="thinking_delta"` | `agent_thought_chunk` com `delta.thinking` |
-| outros `stream_event` | ignorar |
-| `{"type":"assistant","message":{"id":M,"content":[...]}}` | para cada bloco: `text`/`thinking` só se M não foi transmitida (mesmos chunks); `tool_use` → `tool_call` (ver tabela de ferramentas), uma vez por `id` |
-| `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":T,"content":C,"is_error":E}]}}` | `tool_call_update` T com `status` `failed` se E, senão `completed`; conteúdo de texto (C string, ou concatenação dos blocos `text`) truncado em 4000 caracteres, só para kinds `execute`, `search`, `fetch`, `think`, `other` |
-| `{"type":"result","subtype":S,"is_error":E,...}` | fim do turno → `stopReason` |
+| `{"type":"stream_event","event":{"type":"message_start","message":{"id":M}}}` | marks message M as streamed |
+| `stream_event` `content_block_delta` with `delta.type=="text_delta"` | `agent_message_chunk` with `delta.text` |
+| `stream_event` `content_block_delta` with `delta.type=="thinking_delta"` | `agent_thought_chunk` with `delta.thinking` |
+| other `stream_event` | ignore |
+| `{"type":"assistant","message":{"id":M,"content":[...]}}` | for each block: `text`/`thinking` only if M was not streamed (same chunks); `tool_use` → `tool_call` (see the tools table), once per `id` |
+| `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":T,"content":C,"is_error":E}]}}` | `tool_call_update` T with `status` `failed` if E, otherwise `completed`; text content (C string, or concatenation of the `text` blocks) truncated to 4000 characters, only for kinds `execute`, `search`, `fetch`, `think`, `other` |
+| `{"type":"result","subtype":S,"is_error":E,...}` | end of turn → `stopReason` |
 | `{"type":"system","subtype":"api_retry"|...}` | log |
-| linha não-JSON ou tipo desconhecido | log, ignorar |
+| non-JSON line or unknown type | log, ignore |
 
-`stopReason`: `S=="success"` → `end_turn`; `error_max_turns` → `max_turn_requests`; outros erros → `agent_message_chunk` com texto i18n `turn.error` + `S`, depois `end_turn`; processo terminou sem `result` → `agent_message_chunk` i18n `process.exited` (código de saída + últimas 20 linhas do stderr, sem tokens) e `end_turn`; turno cancelado → `cancelled`.
+`stopReason`: `S=="success"` → `end_turn`; `error_max_turns` → `max_turn_requests`; other errors → `agent_message_chunk` with i18n text `turn.error` + `S`, then `end_turn`; process ended without `result` → `agent_message_chunk` i18n `process.exited` (exit code + last 20 lines of stderr, without tokens) and `end_turn`; cancelled turn → `cancelled`.
 
-### Ferramentas do Claude → tool_call (`ToolCallMapper`)
+### Claude tools → tool_call (`ToolCallMapper`)
 | `name` | `kind` | `title` | `content` / `locations` |
 |---|---|---|---|
 | `Read` | `read` | `Read <file_path relativo ao cwd>` | locations `[{path:file_path}]` |
 | `Edit` | `edit` | `Edit <rel>` | diff `{path:file_path, oldText:old_string, newText:new_string}` |
-| `MultiEdit` | `edit` | `Edit <rel>` | um diff por item de `edits` |
+| `MultiEdit` | `edit` | `Edit <rel>` | one diff per item of `edits` |
 | `Write` | `edit` | `Write <rel>` | diff `{path, oldText: conteúdo atual do arquivo se existir e < 1 MB, senão null, newText: content}` |
 | `NotebookEdit` | `edit` | `Edit <rel de notebook_path>` | locations |
-| `Bash` | `execute` | `description` ou `command` (máx. 120 caracteres) | content texto `` ```\n<command>\n``` `` |
+| `Bash` | `execute` | `description` or `command` (max. 120 characters) | text content `` ```\n<command>\n``` `` |
 | `Glob`, `Grep` | `search` | `<name>: <pattern>` | — |
 | `WebFetch` | `fetch` | `Fetch <url>` | — |
 | `WebSearch` | `fetch` | `Search: <query>` | — |
-| `Task`, `Agent` | `think` | `description` ou `Task` | — |
-| `TodoWrite` | (não emite tool_call) | — | emite `plan`: `todos[].content` → `content`, `status` mapeado (`pending`, `in_progress`, `completed`) |
-| `ExitPlanMode` | `switch_mode` | i18n `tool.exitPlan` | content texto com `plan` |
+| `Task`, `Agent` | `think` | `description` or `Task` | — |
+| `TodoWrite` | (does not emit tool_call) | — | emits `plan`: `todos[].content` → `content`, `status` mapped (`pending`, `in_progress`, `completed`) |
+| `ExitPlanMode` | `switch_mode` | i18n `tool.exitPlan` | text content with `plan` |
 | `mcp__<srv>__<tool>` | `other` | `<srv>: <tool>` | — |
-| qualquer outro | `other` | `name` | — |
+| any other | `other` | `name` | — |
 
-Todos incluem `rawInput` = `input`. Caminhos em `locations` e diffs são absolutos.
+All include `rawInput` = `input`. Paths in `locations` and diffs are absolute.
 
 ## Integration Contracts
 
-### Servidor MCP de permissão (`McpPermissionServer`)
-- Escuta `127.0.0.1:<porta livre>`, rota única `POST /mcp`. Token: 32 bytes aleatórios em hex. `Authorization` diferente de `Bearer <token>` → 401. `GET`/`DELETE` → 405. Corpo não-JSON → 400.
-- Arquivo `--mcp-config` (`<home>/run/<uuid>-mcp.json`, apagado ao fim da sessão):
+### Permission MCP server (`McpPermissionServer`)
+- Listens on `127.0.0.1:<porta livre>`, single route `POST /mcp`. Token: 32 random bytes in hex. `Authorization` other than `Bearer <token>` → 401. `GET`/`DELETE` → 405. Non-JSON body → 400.
+- `--mcp-config` file (`<home>/run/<uuid>-mcp.json`, deleted at the end of the session):
 ```json
 {"mcpServers":{
-  "agentseats":{"type":"http","url":"http://127.0.0.1:<porta>/mcp","headers":{"Authorization":"Bearer <token>"}},
-  "<nome do Air>":{"command":"...","args":[...],"env":{"K":"V"}}
+  "agentseats":{"type":"http","url":"http://127.0.0.1:<port>/mcp","headers":{"Authorization":"Bearer <token>"}},
+  "<name from Air>":{"command":"...","args":[...],"env":{"K":"V"}}
 }}
 ```
-  Servidores do Air (`session/new.mcpServers`): stdio `{name,command,args,env:[{name,value}]}` → `{"command","args","env":{name:value}}`; http/sse `{type,name,url,headers:[{name,value}]}` → `{"type","url","headers":{}}`. Nome `agentseats` do Air é ignorado.
-- JSON-RPC (resposta `Content-Type: application/json`):
+  Servers from Air (`session/new.mcpServers`): stdio `{name,command,args,env:[{name,value}]}` → `{"command","args","env":{name:value}}`; http/sse `{type,name,url,headers:[{name,value}]}` → `{"type","url","headers":{}}`. Name `agentseats` from Air is ignored.
+- JSON-RPC (response `Content-Type: application/json`):
   - `initialize` → `{"protocolVersion":<o pedido, se em ["2025-11-25","2025-06-18","2025-03-26"], senão "2025-06-18">,"capabilities":{"tools":{}},"serverInfo":{"name":"agentseats","version":"<versão>"}}`
-  - notificações (sem `id`, ex.: `notifications/initialized`) → HTTP 202 sem corpo
+  - notifications (no `id`, e.g. `notifications/initialized`) → HTTP 202 with no body
   - `ping` → `{}`
   - `tools/list` → `{"tools":[{"name":"approve","description":"Asks the user in the IDE chat whether a tool call may run.","inputSchema":{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"},"tool_use_id":{"type":"string"}},"required":["tool_name","input"]}}]}`
-  - `tools/call` `{"name":"approve","arguments":{...}}` → bloqueia até a decisão e responde `{"content":[{"type":"text","text":"<decisão>"}]}`, com `<decisão>` = `{"behavior":"allow","updatedInput":<input>}` ou `{"behavior":"deny","message":"<i18n perm.denied>"}`
-  - outro método → erro `-32601`
-- Leitura defensiva de `arguments`: `tool_name` (ou `toolName`), `input` (ou `tool_input`), `tool_use_id` (ou `toolUseId`); registrar no log as chaves recebidas (não os valores).
-- Associação ao tool_call: por `tool_use_id`; sem ele, o tool_call mais recente da sessão com o mesmo nome ainda sem resultado; sem nenhum, criar um tool_call novo com id `perm-<n>`.
-- Se `tool_name` está em "permitir sempre" da sessão → permitir sem perguntar.
+  - `tools/call` `{"name":"approve","arguments":{...}}` → blocks until the decision and answers `{"content":[{"type":"text","text":"<decisão>"}]}`, with `<decisão>` = `{"behavior":"allow","updatedInput":<input>}` or `{"behavior":"deny","message":"<i18n perm.denied>"}`
+  - other method → error `-32601`
+- Defensive reading of `arguments`: `tool_name` (or `toolName`), `input` (or `tool_input`), `tool_use_id` (or `toolUseId`); log the received keys (not the values).
+- Association with the tool_call: by `tool_use_id`; without it, the most recent tool_call of the session with the same name that still has no result; with none, create a new tool_call with id `perm-<n>`.
+- If `tool_name` is in the session's "always allow" → allow without asking.
 
 ### `ClaudeLocator` (shared)
-Ordem: `profiles.json.claudePath` (se executável) → `PATH` (`claude`, no Windows `claude.exe`, `claude.cmd`) → `~/.local/bin/claude[.exe]` → `~/.claude/local/claude[.exe]`. Não encontrado → `null`.
+Order: `profiles.json.claudePath` (if executable) → `PATH` (`claude`, on Windows `claude.exe`, `claude.cmd`) → `~/.local/bin/claude[.exe]` → `~/.claude/local/claude[.exe]`. Not found → `null`.
 
 ### `claude --version`
-Saída `"<x.y.z> (Claude Code)"`; versão mínima **2.1.318**. Menor ou ilegível → aviso.
+Output `"<x.y.z> (Claude Code)"`; minimum version **2.1.318**. Lower or unreadable → warning.
 
-### `claude auth status` (env do perfil)
-- Saída JSON (padrão), campos usados: `authMethod`, `loginExpiresAt` (string ISO ou número epoch ms; pode ser `null`), `configDirectory`.
-- Estado: código de saída ≠ 0 ou `authMethod == "none"` → `DISCONNECTED`; `loginExpiresAt` no passado → `EXPIRED`; senão `CONNECTED` com `authMethod`. Falha ao executar ou JSON inválido → `UNKNOWN`.
-- A bridge consulta antes de iniciar o `claude` de uma sessão (cache de 60 s por perfil); se não estiver `CONNECTED`, responde ao prompt com `agent_message_chunk` i18n `profile.notConnected` (nome do perfil e o caminho Configurações > Ferramentas > Agent Seats) e `end_turn`.
+### `claude auth status` (profile env)
+- JSON output (default), fields used: `authMethod`, `loginExpiresAt` (ISO string or epoch ms number; may be `null`), `configDirectory`.
+- State: exit code ≠ 0 or `authMethod == "none"` → `DISCONNECTED`; `loginExpiresAt` in the past → `EXPIRED`; otherwise `CONNECTED` with `authMethod`. Failure to run or invalid JSON → `UNKNOWN`.
+- The bridge checks before starting a session's `claude` (60 s cache per profile); if it is not `CONNECTED`, it answers the prompt with `agent_message_chunk` i18n `profile.notConnected` (profile name and the path Settings > Tools > Agent Seats) and `end_turn`.
 
 ### `claude auth login` / `claude auth logout`
-- Executados com o env do perfil, sem argumentos extras. O diálogo mostra a saída, torna URLs clicáveis (`BrowserUtil.browse`), oferece um campo que envia texto + `\n` ao stdin e, ao terminar, consulta `auth status`. Tempo máximo do login: 10 min.
+- Run with the profile's env, with no extra arguments. The dialog shows the output, makes URLs clickable (`BrowserUtil.browse`), offers a field that sends text + `\n` to stdin and, when it ends, checks `auth status`. Maximum login time: 10 min.
 
 ## State Transitions
 
-**Sessão (bridge)**
+**Session (bridge)**
 - `Idle` --session/prompt--> `Running`
 - `Running` --result--> `Idle`
-- `Running` --session/cancel--> `Cancelling` --(processo encerrado; permissões pendentes negadas; prompt responde `cancelled`)--> `Idle` (processo `Dead`)
-- `Running` --processo terminou sem result--> `Idle` (processo `Dead`)
+- `Running` --session/cancel--> `Cancelling` --(process ended; pending permissions denied; prompt answers `cancelled`)--> `Idle` (process `Dead`)
+- `Running` --process ended without result--> `Idle` (process `Dead`)
 
-**Processo `claude` da sessão**
-- `NotStarted` --primeiro prompt--> `Alive` (`--session-id`)
-- `Alive` --cancel / morte / modo alterado em `Idle`--> `Dead`
-- `Dead` --próximo prompt--> `Alive` (`--resume`)
-- `set_mode` durante `Running` → aplicar quando o turno terminar (encerrar e reiniciar no próximo prompt).
-- Fim da bridge (stdin do ACP fechou) → encerrar todos os processos e apagar arquivos de `run/`.
+**`claude` process of the session**
+- `NotStarted` --first prompt--> `Alive` (`--session-id`)
+- `Alive` --cancel / death / mode changed in `Idle`--> `Dead`
+- `Dead` --next prompt--> `Alive` (`--resume`)
+- `set_mode` during `Running` → apply when the turn ends (end and restart on the next prompt).
+- Bridge end (ACP stdin closed) → end all processes and delete the files in `run/`.
 
-**Login do perfil (plugin)**
-- `DISCONNECTED` --Entrar--> `LOGGING_IN` --auth status ok--> `CONNECTED`
-- `LOGGING_IN` --falha/cancelado/tempo--> `DISCONNECTED`
-- `CONNECTED` --Sair--> `DISCONNECTED`
-- `CONNECTED` --expirou--> `EXPIRED` --Entrar--> `LOGGING_IN`
+**Profile login (plugin)**
+- `DISCONNECTED` --Sign in--> `LOGGING_IN` --auth status ok--> `CONNECTED`
+- `LOGGING_IN` --failure/cancelled/timeout--> `DISCONNECTED`
+- `CONNECTED` --Sign out--> `DISCONNECTED`
+- `CONNECTED` --expired--> `EXPIRED` --Sign in--> `LOGGING_IN`

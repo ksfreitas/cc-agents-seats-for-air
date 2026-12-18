@@ -5,7 +5,7 @@ English follows the IntelliJ conventions: Title Case for buttons, actions, dialo
 
 `{0}`, `{1}` are MessageFormat placeholders. Never use the ASCII apostrophe `'` in values; use the typographic `’` (U+2019), which MessageFormat leaves alone.
 
-| Key | English | Português (Brasil) |
+| Key | English | Portuguese (Brazil) |
 |---|---|---|
 | settings.displayName | Agent Seats | Agent Seats |
 | settings.project.displayName | Agent Seats Project Account | Conta do projeto no Agent Seats |

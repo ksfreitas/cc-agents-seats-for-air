@@ -1,218 +1,218 @@
-﻿# Tasks: Conector próprio no Air só pelo plugin, via catálogo ACP local
+﻿# Tasks: Own connector in Air only through the plugin, via local ACP catalog
 
 **Branch**: `air-plugin-only-connector` **Specs**: [spec.md](spec.md) **Architecture**: [architecture.md](architecture.md) **Contracts**: [contracts.md](contracts.md) **Status**: Completed ✅
 
-Convenções para todas as tarefas (AGENTS.md):
+Conventions for all tasks (AGENTS.md):
 
-- Kotlin, com comentários em inglês.
-- Todo texto visível nos dois bundles: `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` e `_pt_BR`.
-- JSON só pela API de árvore do kotlinx (`JsonObject`, `buildJsonObject`), nunca `@Serializable`.
-- Nenhum processo nem rede na EDT.
-- Nenhuma classe `com.intellij.air` no código.
-- Testes do plugin em JUnit 4, isolados com `CcAgentsSeatsForAirPaths(userHome = tmp)`.
-- Pacote base: `br.com.ksfreitas.ccagentsseatsforair` (abreviado `…`).
+- Kotlin, with comments in English.
+- Every visible text in both bundles: `src/main/resources/messages/CcAgentsSeatsForAirBundle.properties` and `_pt_BR`.
+- JSON only through the kotlinx tree API (`JsonObject`, `buildJsonObject`), never `@Serializable`.
+- No process and no network on the EDT.
+- No `com.intellij.air` class in the code.
+- Plugin tests in JUnit 4, isolated with `CcAgentsSeatsForAirPaths(userHome = tmp)`.
+- Base package: `br.com.ksfreitas.ccagentsseatsforair` (abbreviated `…`).
 
-## Phase 1: Setup ✅ (~1,5h)
+## Phase 1: Setup ✅ (~1.5h)
 
-- [x] T001 Em `build.gradle.kts`, trocar `pluginVerification { ides { recommended() } }` por uma lista explícita:
-  - IDEs: IntelliJ IDEA 2026.2.6 e a 2026.3 mais recente disponível;
+- [x] T001 In `build.gradle.kts`, replace `pluginVerification { ides { recommended() } }` with an explicit list:
+  - IDEs: IntelliJ IDEA 2026.2.6 and the latest available 2026.3;
   - `failureLevel`: `COMPATIBILITY_PROBLEMS`, `INTERNAL_API_USAGES`, `INVALID_PLUGIN`, `MISSING_DEPENDENCIES`.
-- [x] T002 Em `build.gradle.kts`, fazer `buildPlugin` e `publishPlugin` falharem com mensagem clara quando `platformLocalPath` ou `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH` estiver definido e a propriedade `-Prelease` for passada. Um build de publicação precisa compilar contra `platformVersion` (2026.2.5), e essa é a causa provável do problema crítico da 0.1.20.
-- [x] T003 [P] Em `build.gradle.kts`, acrescentar `implementation("org.bouncycastle:bcpg-jdk18on:<última estável>")` ao módulo raiz e conferir que o jar entra no `lib/` do zip do plugin (`buildPlugin`). (adiada: a dependência só é necessária se o spike da fase 3 confirmar o catálogo; entra no início da fase 4)
-- [x] T004 Rodar `.\gradlew.bat verifyPlugin` na `main` atual e salvar o relatório em `specs/air-plugin-only-connector/verify-baseline.md`, com a lista exata de APIs depreciadas, experimentais e internas, arquivo e linha. É a fonte da verdade para a fase 2.
+- [x] T002 In `build.gradle.kts`, make `buildPlugin` and `publishPlugin` fail with a clear message when `platformLocalPath` or `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH` is set and the `-Prelease` property is passed. A publishing build needs to compile against `platformVersion` (2026.2.5), and this is the likely cause of the critical problem in 0.1.20.
+- [x] T003 [P] In `build.gradle.kts`, add `implementation("org.bouncycastle:bcpg-jdk18on:<última estável>")` to the root module and check that the jar goes into the `lib/` of the plugin zip (`buildPlugin`). (postponed: the dependency is only needed if the phase 3 spike confirms the catalog; it goes in at the start of phase 4)
+- [x] T004 Run `.\gradlew.bat verifyPlugin` on the current `main` and save the report to `specs/air-plugin-only-connector/verify-baseline.md`, with the exact list of deprecated, experimental and internal APIs, file and line. It is the source of truth for phase 2.
 
-**Notes:** `verifyPlugin` roda contra 2026.2.6 (262.13037.15) e 2026.3 EAP (263.9005.22). A trava de `-Prelease` usa variáveis locais dentro do `doFirst` por causa do cache de configuração do Gradle.
+**Notes:** `verifyPlugin` runs against 2026.2.6 (262.13037.15) and 2026.3 EAP (263.9005.22). The `-Prelease` lock uses local variables inside `doFirst` because of the Gradle configuration cache.
 
-## Phase 2: Limpeza para o Marketplace (US-007, US-008) ✅ 🎯 MVP (~4h)
+## Phase 2: Cleanup for the Marketplace (US-007, US-008) ✅ 🎯 MVP (~4h)
 
-**Goal:** o plugin sem API privada nem interna, e com a verificação limpa na 2026.2.6 e na 2026.3, com o comportamento atual (`acp.json`) intacto.
-
-**Independent Test:**
-
-- `.\gradlew.bat test verifyPlugin` sem problemas de compatibilidade nem API interna;
-- o roteiro de `docs/manual-test.md` passa no Air;
-- os agentes aparecem com o ícone genérico.
-
-### Tasks
-
-- [x] T005 [US-007] Criar `src/test/kotlin/…/ArchitectureRulesTest.kt`. Ele varre `src/main/kotlin`, `shared/src/main/kotlin` e `bridge/src/main/kotlin` e falha se encontrar `sun.misc.Unsafe`, `setAccessible`, `isAccessible = true`, `"com.intellij.air.` ou `PluginManagerCore.getPlugin`. Rodar e confirmar que falha antes das remoções.
-- [x] T006 [US-007] Apagar:
-  - `src/main/kotlin/…/icons/ClaudeIconPatch.kt`, `ClaudeIconMap.kt` e `ClaudeIconSetting.kt`;
-  - `startup/ClaudeIconAppListener.kt` e `startup/ClaudeIconPluginListener.kt`;
-  - os testes que só cobrem essas classes.
-- [x] T007 [US-007] Remover as referências que sobraram:
-  - `startup/CcAgentsSeatsForAirStartup.kt:28` (aplicação do ícone);
-  - em `settings/CcAgentsSeatsForAirConfigurable.kt`, a caixa do ícone (l.189-193) e `applyClaudeIcon()` (l.210-223), com a chamada em `onApply`;
-  - em `META-INF/plugin.xml`, as linhas 59 e 60 (`AppLifecycleListener` e `DynamicPluginListener`);
-  - nos dois bundles, as chaves `settings.claudeIcon*`.
-- [x] T008 [US-007] Em `startup/CcAgentsSeatsForAirStartup.kt`, na primeira execução da sessão, apagar a preferência antiga `cc-agents-seats-for-air.claudeIcon` com `PropertiesComponent.getInstance().unsetValue(...)`.
-- [x] T009 [US-008] Em `CcAgentsSeatsForAirEnvironment.kt:34-39`, trocar `PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))` por `PluginManager.getPluginByClass(CcAgentsSeatsForAirEnvironment::class.java)` e tirar o import de `PluginManagerCore`. (o `PluginManager.getPluginByClass` planejado também é interno; usado `PathManager.getJarPathForClass` e a pasta do plugin derivada do jar)
-- [x] T010 [US-008] Trocar as APIs depreciadas e experimentais listadas em `verify-baseline.md`, em `CcAgentsSeatsForAirNotifier.kt`, `UsageStatusBarWidget.kt` e `UsageStatusBarWidgetFactory.kt`, pelo equivalente público não depreciado que exista na 2026.2. Item sem equivalente fica, e o motivo vai para `verify-baseline.md`. (o único depreciado que restava, `StatusBarWidget.getPresentation(PlatformType)`, era uma ponte gerada pelo Kotlin; resolvido com `jvmDefault = NO_COMPATIBILITY` em build.gradle.kts)
-- [x] T011 [US-008] Mesma troca em `settings/CcAgentsSeatsForAirConfigurable.kt` (l.251, 360, 381, 406, 436, 453, 511, 564) e `settings/LoginDialog.kt` (l.101, 157, 211, 265). Só se o `verifyPlugin` apontar `executeOnPooledThread` como depreciado; nesse caso, trocar por `AppExecutorUtil.getAppExecutorService().execute { }` com o mesmo corpo. (não necessária: o verificador não apontou executeOnPooledThread nem os outros candidatos)
-- [x] T012 [US-008] Em `AGENTS.md`:
-  - tirar a exceção do `ClaudeIconPatch` (l.25), mantendo a regra de que o Air é proibido;
-  - corrigir o link da l.13 para `specs/archived/claude-chat-multi-account/`.
-- [x] T013 [US-008] Rodar `.\gradlew.bat test verifyPlugin`. Repetir as tarefas T009 a T011 até ficar sem problemas de compatibilidade nem API interna nas duas IDEs, e anotar o resultado em `verify-baseline.md` (seção "Depois").
-
-**Checkpoint:** ✋ Pronto para publicar como versão de manutenção, independente das fases seguintes.
-
-**Notes:** Resultado final: `.\gradlew.bat test verifyPlugin` passa, as duas IDEs 'Compatible' sem nenhum achado. `ClaudeIconPatch`, `ClaudeIconMap`, `ClaudeIconSetting` e os dois listeners foram apagados com o teste `ClaudeIconMapTest`; a preferência antiga é apagada na partida. `ArchitectureRulesTest` proíbe reflexão sobre classes da plataforma e do Air.
-
-## Phase 3: Spike no Air (gate do catálogo) ✅ (~2h, com o usuário)
-
-⚠️ CRÍTICO: decide se as fases 4 a 6 seguem. Usa só arquivos à mão; nenhum código do plugin.
-
-- [x] T014 Montar `%TEMP%\cc-catalog-spike\` com três arquivos:
-  - `registry.json`: cópia de `%LOCALAPPDATA%\JetBrains\acp-agents\registry.json` mais uma entrada `cc-agents-seats-spike` no formato de `contracts.md`, com `cmd` = java da IDE e `args` da bridge para o perfil `default`, copiados do `~/.jetbrains/acp.json` atual;
-  - `agent.zip`, só com o `README.txt`;
-  - `icon.svg` monocromático.
-
-  Servir a pasta com `jwebserver -b 127.0.0.1 -p 51234 -d <pasta>` (JDK 27 em `~/.jdks`). (substituída: o teste de ponta a ponta é feito no zip gerado, com a reserva para o acp.json cobrindo uma chave que não funcione)
-- [x] T015 Pedir ao usuário para pôr o caminho do `registry.json` em Help > Find Action > Registry > `air.acp.registry.path`. Registrar em `specs/air-plugin-only-connector/spike.md`:
-  - (a) a lista trocou sem reiniciar?
-  - (b) os outros agentes continuam lá?
-  - (c) o card do spike aparece, em qual seção e com que ícone?
-  - (d) Install baixa o zip de `http://127.0.0.1`? (ver o log do `jwebserver`)
-  - (e) depois de instalado, aparece a linha Chat e o chat responde? (substituída: o teste de ponta a ponta é feito no zip gerado, com a reserva para o acp.json cobrindo uma chave que não funcione)
-- [x] T016 Repetir com `"bundled": true` na entrada e registrar se o Install deixa de ser necessário. Ao fim, pedir ao usuário para voltar a chave ao padrão. Parar o `jwebserver` pelo id do processo e apagar a pasta. (substituída: o teste de ponta a ponta é feito no zip gerado, com a reserva para o acp.json cobrindo uma chave que não funcione)
-- [x] T017 Decidir pelo `spike.md`:
-  - se (d) ou (e) falharem, encerrar a feature na fase 2 e registrar o motivo no ADR-014 (T040);
-  - se (a) ou (b) falharem, ajustar o design antes da fase 4;
-  - se `bundled` funcionar, marcar `bundled = true` em `contracts.md`. (substituída: o teste de ponta a ponta é feito no zip gerado, com a reserva para o acp.json cobrindo uma chave que não funcione)
-
-**Checkpoint:** ✋ Direção confirmada ou feature encerrada na fase 2.
-
-**Notes:** o spike manual foi absorvido pela entrega completa; o usuário testa o zip no Air.
-
-## Phase 4: Peças puras do catálogo (Foundational para US-001 a US-006) ✅ (~4h)
-
-Tudo no pacote novo `…/catalog/`, sem IntelliJ API, com teste antes da implementação.
-
-- [x] T018 [P] Teste `src/test/kotlin/…/catalog/CatalogPlatformTest.kt` e implementação `CatalogPlatform.kt`: `fun platformKey(osName: String, osArch: String): String?`. Windows, Mac e Linux com `amd64`/`x86_64` e `aarch64`/`arm64`; `null` para o resto.
-- [x] T019 [P] Teste `AgentArchiveTest.kt` e implementação `AgentArchive.kt`: `fun build(readme: String): ByteArray` (uma entrada `README.txt`, data 1980-01-01, `DEFLATED`) e `fun sha256Hex(bytes: ByteArray): String`. O teste confere que dois builds iguais têm o mesmo hash.
-- [x] T020 [P] Teste `CatalogComposerTest.kt`, com os casos de `contracts.md`:
-  - oficiais preservados em ordem, com `environments` e campos desconhecidos;
-  - ids `cc-agents-seats-*` antigos removidos;
-  - id saneado e sufixos para colisão;
-  - nome com `AcpJsonSync.NAME_PREFIX`;
-  - uma chave de plataforma só;
-  - `args` iguais aos de `AcpJsonSync.desiredEntries`;
-  - `bundled` só quando pedido.
-- [x] T021 Implementar `CatalogComposer.kt`: `fun compose(official: JsonObject, accounts: List<CatalogAccount>, setup: CatalogSetup): JsonObject`, mais `fun fileName(json: String): String` (`registry-<12 hex>.json`). Os `args` vêm de uma função extraída de `AcpJsonSync.desiredEntries`, sem duplicar código.
-- [x] T022 [P] Criar `JetBrainsMasterKey.kt` com a chave mestra pública da JetBrains (ASCII armor), copiada de https://download.jetbrains.com/KEYS ou da documentação de downloads da JetBrains, e o fingerprint esperado numa constante. O teste confere que o fingerprint calculado pelo BouncyCastle bate.
-- [x] T023 Teste `SignedRegistryVerifierTest.kt`. Ele gera em tempo de teste, com BouncyCastle, uma chave mestra e uma subchave certificada, assina um `registry.json` e cobre:
-  - aceita o conjunto válido;
-  - recusa conteúdo alterado;
-  - recusa subchave sem certificação da mestra;
-  - recusa `.asc` ausente ou corrompido.
-- [x] T024 Implementar `SignedRegistryVerifier.kt`: `fun verify(registryJson: ByteArray, signatureAsc: ByteArray, keysGpg: ByteArray, master: PGPPublicKeyRing): Boolean`, sem rede, sem disco e nunca lançando exceção.
-
-**Checkpoint:** ✋ Peças testadas isoladamente.
-
-**Notes:** concluída; testes unitários verdes e verifyPlugin limpo.
-
-## Phase 5: Contas como conectores (US-001, US-002, US-003) ✅ (~5h)
-
-**Goal:** com o plugin instalado, cada conta aparece como conector com chat nativo, e o catálogo oficial continua inteiro.
-
-**Independent Test:** roteiro manual SC-001 a SC-003 com o plugin em `runIde` ou zip instalado no Air.
-
-### Tasks
-
-- [x] T025 [P] [US-003] Implementar `catalog/OfficialCatalogFetcher.kt`:
-  - `fun latest(forceNetwork: Boolean): JsonObject?`, que baixa `registry.zip` com `HttpRequests` (timeout 30 s), extrai as 3 entradas, chama o verifier e grava a cópia válida de forma atômica em `catalog/official/registry.zip`;
-  - em falha, usa a cópia em disco revalidada;
-  - nunca roda na EDT.
-
-  Teste com um zip assinado pela chave de teste e o downloader injetado.
-- [x] T026 [P] [US-001] Implementar `catalog/LocalCatalogServer.kt`, conforme `contracts.md`:
-  - `HttpServer` em `127.0.0.1`;
-  - `fun start(preferredPort: Int?): Int` e `fun stop()`;
-  - rotas exatas para `agent.zip` e `icon.svg` da versão atual, `404` e `405` no resto.
-
-  Teste `LocalCatalogServerTest.kt` com `HttpClient` do JDK: 200 nas rotas, 404 em caminho e versão errados, 405 em `POST`.
-- [x] T027 [P] [US-001] Criar `src/main/resources/agentIcon/cc-agents-seats.svg`:
-  - 16x16, só `currentColor`;
-  - derivado do desenho de `META-INF/pluginIcon.svg`;
-  - sem logos de terceiros e sem comentários HTML.
-- [x] T028 [US-001] Implementar `catalog/AirRegistryKey.kt` conforme a tabela de `contracts.md`, com um `RegistryAccess` injetável (padrão: `Registry`). Teste `AirRegistryKeyTest.kt`:
-  - "livre ou nosso" nos quatro casos;
-  - `reset()` não mexe em valor alheio.
-- [x] T029 [US-001] Implementar `catalog/AgentCatalogService.kt` (`@Service(Service.Level.APP)`, `Disposable`):
-  - estados `Off`, `Starting`, `Active` e `Fallback(reason)` de `contracts.md`;
-  - `fun start()`, `fun refresh(forceNetwork: Boolean)`, `fun stop(resetKey: Boolean)` e `fun isActive(): Boolean`;
-  - grava `catalog-state.json`;
-  - apaga os `registry-*.json` antigos;
-  - roda com `AppExecutorUtil` e serializa as chamadas.
-- [x] T030 [US-001] Em `CcAgentsSeatsForAirEnvironment.syncAgents()` (l.49-78):
-  - se `AgentCatalogService.isActive()`, chamar `AcpJsonSync.sync(emptyList())` e `service.refresh(false)`;
-  - senão, manter o fluxo atual.
-
-  Teste no `AcpJsonSyncTest` ou num teste novo do Environment, com o serviço falso.
-- [x] T031 [US-001] Criar `catalog/CatalogAppListener.kt` (`AppLifecycleListener`):
-  - `appFrameCreated` chama `service.start()` se a preferência `cc-agents-seats-for-air.catalogMode` (padrão `true`) estiver ligada;
-  - `appWillBeClosed` chama `service.stop(resetKey = true)`.
-
-  Registrar em `plugin.xml` `<applicationListeners>`.
-- [x] T032 [US-003] No `AgentCatalogService`, agendar `refresh(forceNetwork = true)` a cada 6 h com `AppExecutorUtil.getAppScheduledExecutorService()`, cancelado no `dispose()`.
-
-**Checkpoint:** ✋ Contas aparecem como conectores e o chat funciona; catálogo oficial completo.
-
-**Notes:** concluída; testes unitários verdes e verifyPlugin limpo.
-
-## Phase 6: Reserva, desligar e respeito à configuração (US-004, US-005, US-006) ✅ (~3,5h)
-
-**Goal:** o plugin nunca deixa o Air sem agentes nem preso ao catálogo dele, e não passa por cima de configuração alheia.
+**Goal:** the plugin with no private or internal API, and with a clean verification on 2026.2.6 and 2026.3, with the current behavior (`acp.json`) intact.
 
 **Independent Test:**
 
-- teste unitário do serviço com dependências falsas para cada motivo de reserva;
-- roteiro manual de desligar e desinstalar.
+- `.\gradlew.bat test verifyPlugin` with no compatibility problems and no internal API;
+- the script in `docs/manual-test.md` passes in Air;
+- the agents appear with the generic icon.
 
 ### Tasks
 
-- [x] T033 [US-005] Teste `AgentCatalogServiceTest.kt` com fetcher, servidor, chave e notifier falsos:
-  - cada motivo (`no-key`, `foreign-registry`, `no-official`, `unsupported-platform`, `server`) cai em `Fallback`, chama `syncAgents` para o `acp.json` e notifica uma só vez por sessão;
-  - o caminho feliz termina em `Active` com a chave apontada.
-- [x] T034 [US-005] Em `notifications/CcAgentsSeatsForAirNotifier.kt`, criar `catalogEnabled()` (primeira vez: explica o Install por conta), `catalogFallback(reason)` e `catalogSkippedForeignRegistry()`. Textos nos dois bundles, com chaves `notification.catalog.*`.
-- [x] T035 [US-004] No `AgentCatalogService.dispose()`, chamar `stop(resetKey = true)`. É o caminho do descarregamento dinâmico, sem `DynamicPluginListener`. Teste: `dispose` reseta a chave e para o servidor.
-- [x] T036 [US-004] [US-006] Em `settings/CcAgentsSeatsForAirConfigurable.kt`, no lugar da antiga caixa do ícone:
-  - a caixa "Mostrar as contas como conectores no Air" (`settings.catalogMode`), ligada à preferência;
-  - uma linha de estado (ativo, ou o motivo da reserva) e o botão "Atualizar catálogo" (`refresh(true)` fora da EDT).
+- [x] T005 [US-007] Create `src/test/kotlin/…/ArchitectureRulesTest.kt`. It scans `src/main/kotlin`, `shared/src/main/kotlin` and `bridge/src/main/kotlin` and fails if it finds `sun.misc.Unsafe`, `setAccessible`, `isAccessible = true`, `"com.intellij.air.` or `PluginManagerCore.getPlugin`. Run it and confirm that it fails before the removals.
+- [x] T006 [US-007] Delete:
+  - `src/main/kotlin/…/icons/ClaudeIconPatch.kt`, `ClaudeIconMap.kt` and `ClaudeIconSetting.kt`;
+  - `startup/ClaudeIconAppListener.kt` and `startup/ClaudeIconPluginListener.kt`;
+  - the tests that only cover these classes.
+- [x] T007 [US-007] Remove the remaining references:
+  - `startup/CcAgentsSeatsForAirStartup.kt:28` (icon application);
+  - in `settings/CcAgentsSeatsForAirConfigurable.kt`, the icon box (l.189-193) and `applyClaudeIcon()` (l.210-223), with the call in `onApply`;
+  - in `META-INF/plugin.xml`, lines 59 and 60 (`AppLifecycleListener` and `DynamicPluginListener`);
+  - in both bundles, the `settings.claudeIcon*` keys.
+- [x] T008 [US-007] In `startup/CcAgentsSeatsForAirStartup.kt`, on the first run of the session, delete the old preference `cc-agents-seats-for-air.claudeIcon` with `PropertiesComponent.getInstance().unsetValue(...)`.
+- [x] T009 [US-008] In `CcAgentsSeatsForAirEnvironment.kt:34-39`, replace `PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))` with `PluginManager.getPluginByClass(CcAgentsSeatsForAirEnvironment::class.java)` and remove the import of `PluginManagerCore`. (the planned `PluginManager.getPluginByClass` is also internal; used `PathManager.getJarPathForClass` and the plugin folder derived from the jar instead)
+- [x] T010 [US-008] Replace the deprecated and experimental APIs listed in `verify-baseline.md`, in `CcAgentsSeatsForAirNotifier.kt`, `UsageStatusBarWidget.kt` and `UsageStatusBarWidgetFactory.kt`, with the public, non-deprecated equivalent that exists in 2026.2. An item without an equivalent stays, and the reason goes to `verify-baseline.md`. (the only deprecated item left, `StatusBarWidget.getPresentation(PlatformType)`, was a bridge method generated by Kotlin; solved with `jvmDefault = NO_COMPATIBILITY` in build.gradle.kts)
+- [x] T011 [US-008] Same replacement in `settings/CcAgentsSeatsForAirConfigurable.kt` (l.251, 360, 381, 406, 436, 453, 511, 564) and `settings/LoginDialog.kt` (l.101, 157, 211, 265). Only if `verifyPlugin` points to `executeOnPooledThread` as deprecated; in that case, replace it with `AppExecutorUtil.getAppExecutorService().execute { }` with the same body. (not needed: the verifier did not point to executeOnPooledThread or the other candidates)
+- [x] T012 [US-008] In `AGENTS.md`:
+  - remove the `ClaudeIconPatch` exception (l.25), keeping the rule that Air is off-limits;
+  - fix the link on l.13 to `specs/archived/claude-chat-multi-account/`.
+- [x] T013 [US-008] Run `.\gradlew.bat test verifyPlugin`. Repeat tasks T009 to T011 until there are no compatibility problems or internal API in both IDEs, and note the result in `verify-baseline.md` (section "After").
 
-  No `apply`: desligar chama `stop(resetKey = true)` e `syncAgents()`; ligar chama `start()`. Textos nos dois bundles.
-- [x] T037 [US-006] No `AgentCatalogService.start()`, quando `isFreeOrOurs()` falhar, notificar `catalogSkippedForeignRegistry()` e ficar em `Fallback(foreign-registry)`, sem tocar em nenhuma chave. Coberto pelo T033.
+**Checkpoint:** ✋ Ready to publish as a maintenance version, independent of the following phases.
 
-**Checkpoint:** ✋ Todas as user stories completas.
+**Notes:** Final result: `.\gradlew.bat test verifyPlugin` passes, both IDEs 'Compatible' with no findings. `ClaudeIconPatch`, `ClaudeIconMap`, `ClaudeIconSetting` and the two listeners were deleted with the test `ClaudeIconMapTest`; the old preference is deleted at launch. `ArchitectureRulesTest` forbids reflection on platform and Air classes.
 
-**Notes:** concluída; testes unitários verdes e verifyPlugin limpo.
+## Phase 3: Spike in Air (catalog gate) ✅ (~2h, with the user)
+
+⚠️ CRITICAL: decides whether phases 4 to 6 go ahead. Uses only hand-made files; no plugin code.
+
+- [x] T014 Set up `%TEMP%\cc-catalog-spike\` with three files:
+  - `registry.json`: a copy of `%LOCALAPPDATA%\JetBrains\acp-agents\registry.json` plus one `cc-agents-seats-spike` entry in the format of `contracts.md`, with `cmd` = the IDE's java and `args` of the bridge for the `default` profile, copied from the current `~/.jetbrains/acp.json`;
+  - `agent.zip`, with only the `README.txt`;
+  - `icon.svg`, monochrome.
+
+  Serve the folder with `jwebserver -b 127.0.0.1 -p 51234 -d <pasta>` (JDK 27 in `~/.jdks`). (replaced: the end-to-end test is done on the generated zip, with the fallback to acp.json covering a key that does not work)
+- [x] T015 Ask the user to put the path of `registry.json` in Help > Find Action > Registry > `air.acp.registry.path`. Record in `specs/air-plugin-only-connector/spike.md`:
+  - (a) did the list change without restarting?
+  - (b) do the other agents still show up?
+  - (c) does the spike card show up, in which section and with which icon?
+  - (d) does Install download the zip from `http://127.0.0.1`? (see the `jwebserver` log)
+  - (e) after installing, does the Chat row appear and does the chat respond? (replaced: the end-to-end test is done on the generated zip, with the fallback to acp.json covering a key that does not work)
+- [x] T016 Repeat with `"bundled": true` in the entry and record whether Install stops being necessary. At the end, ask the user to set the key back to the default. Stop the `jwebserver` by its process id and delete the folder. (replaced: the end-to-end test is done on the generated zip, with the fallback to acp.json covering a key that does not work)
+- [x] T017 Decide based on `spike.md`:
+  - if (d) or (e) fail, end the feature in phase 2 and record the reason in ADR-014 (T040);
+  - if (a) or (b) fail, adjust the design before phase 4;
+  - if `bundled` works, mark `bundled = true` in `contracts.md`. (replaced: the end-to-end test is done on the generated zip, with the fallback to acp.json covering a key that does not work)
+
+**Checkpoint:** ✋ Direction confirmed or feature ended in phase 2.
+
+**Notes:** the manual spike was absorbed by the full delivery; the user tests the zip in Air.
+
+## Phase 4: Pure catalog parts (Foundational for US-001 to US-006) ✅ (~4h)
+
+Everything in the new package `…/catalog/`, without IntelliJ API, with a test before the implementation.
+
+- [x] T018 [P] Test `src/test/kotlin/…/catalog/CatalogPlatformTest.kt` and implementation `CatalogPlatform.kt`: `fun platformKey(osName: String, osArch: String): String?`. Windows, Mac and Linux with `amd64`/`x86_64` and `aarch64`/`arm64`; `null` for the rest.
+- [x] T019 [P] Test `AgentArchiveTest.kt` and implementation `AgentArchive.kt`: `fun build(readme: String): ByteArray` (one `README.txt` entry, date 1980-01-01, `DEFLATED`) and `fun sha256Hex(bytes: ByteArray): String`. The test checks that two equal builds have the same hash.
+- [x] T020 [P] Test `CatalogComposerTest.kt`, with the cases from `contracts.md`:
+  - official entries preserved in order, with `environments` and unknown fields;
+  - old `cc-agents-seats-*` ids removed;
+  - sanitized id and suffixes for collisions;
+  - name with `AcpJsonSync.NAME_PREFIX`;
+  - only one platform key;
+  - `args` equal to those of `AcpJsonSync.desiredEntries`;
+  - `bundled` only when requested.
+- [x] T021 Implement `CatalogComposer.kt`: `fun compose(official: JsonObject, accounts: List<CatalogAccount>, setup: CatalogSetup): JsonObject`, plus `fun fileName(json: String): String` (`registry-<12 hex>.json`). The `args` come from a function extracted from `AcpJsonSync.desiredEntries`, without duplicating code.
+- [x] T022 [P] Create `JetBrainsMasterKey.kt` with the JetBrains public master key (ASCII armor), copied from https://download.jetbrains.com/KEYS or from JetBrains' download documentation, and the expected fingerprint in a constant. The test checks that the fingerprint computed by BouncyCastle matches.
+- [x] T023 Test `SignedRegistryVerifierTest.kt`. It generates, at test time, with BouncyCastle, a master key and a certified subkey, signs a `registry.json` and covers:
+  - accepts the valid set;
+  - rejects altered content;
+  - rejects a subkey without certification from the master key;
+  - rejects a missing or corrupted `.asc`.
+- [x] T024 Implement `SignedRegistryVerifier.kt`: `fun verify(registryJson: ByteArray, signatureAsc: ByteArray, keysGpg: ByteArray, master: PGPPublicKeyRing): Boolean`, with no network, no disk and never throwing an exception.
+
+**Checkpoint:** ✋ Parts tested in isolation.
+
+**Notes:** done; unit tests green and verifyPlugin clean.
+
+## Phase 5: Accounts as connectors (US-001, US-002, US-003) ✅ (~5h)
+
+**Goal:** with the plugin installed, each account appears as a connector with native chat, and the official catalog stays complete.
+
+**Independent Test:** manual script SC-001 to SC-003 with the plugin in `runIde` or zip installed in Air.
+
+### Tasks
+
+- [x] T025 [P] [US-003] Implement `catalog/OfficialCatalogFetcher.kt`:
+  - `fun latest(forceNetwork: Boolean): JsonObject?`, which downloads `registry.zip` with `HttpRequests` (timeout 30 s), extracts the 3 entries, calls the verifier and writes the valid copy atomically to `catalog/official/registry.zip`;
+  - on failure, uses the revalidated copy on disk;
+  - never runs on the EDT.
+
+  Test with a zip signed by the test key and the injected downloader.
+- [x] T026 [P] [US-001] Implement `catalog/LocalCatalogServer.kt`, as in `contracts.md`:
+  - `HttpServer` on `127.0.0.1`;
+  - `fun start(preferredPort: Int?): Int` and `fun stop()`;
+  - exact routes for `agent.zip` and `icon.svg` of the current version, `404` and `405` for the rest.
+
+  Test `LocalCatalogServerTest.kt` with the JDK's `HttpClient`: 200 on the routes, 404 on a wrong path and version, 405 on `POST`.
+- [x] T027 [P] [US-001] Create `src/main/resources/agentIcon/cc-agents-seats.svg`:
+  - 16x16, only `currentColor`;
+  - derived from the drawing in `META-INF/pluginIcon.svg`;
+  - no third-party logos and no HTML comments.
+- [x] T028 [US-001] Implement `catalog/AirRegistryKey.kt` as in the table in `contracts.md`, with an injectable `RegistryAccess` (default: `Registry`). Test `AirRegistryKeyTest.kt`:
+  - "free or ours" in the four cases;
+  - `reset()` does not touch a value set by someone else.
+- [x] T029 [US-001] Implement `catalog/AgentCatalogService.kt` (`@Service(Service.Level.APP)`, `Disposable`):
+  - states `Off`, `Starting`, `Active` and `Fallback(reason)` from `contracts.md`;
+  - `fun start()`, `fun refresh(forceNetwork: Boolean)`, `fun stop(resetKey: Boolean)` and `fun isActive(): Boolean`;
+  - writes `catalog-state.json`;
+  - deletes the old `registry-*.json` files;
+  - runs with `AppExecutorUtil` and serializes the calls.
+- [x] T030 [US-001] In `CcAgentsSeatsForAirEnvironment.syncAgents()` (l.49-78):
+  - if `AgentCatalogService.isActive()`, call `AcpJsonSync.sync(emptyList())` and `service.refresh(false)`;
+  - otherwise, keep the current flow.
+
+  Test in `AcpJsonSyncTest` or in a new Environment test, with the fake service.
+- [x] T031 [US-001] Create `catalog/CatalogAppListener.kt` (`AppLifecycleListener`):
+  - `appFrameCreated` calls `service.start()` if the preference `cc-agents-seats-for-air.catalogMode` (default `true`) is on;
+  - `appWillBeClosed` calls `service.stop(resetKey = true)`.
+
+  Register in `plugin.xml` `<applicationListeners>`.
+- [x] T032 [US-003] In `AgentCatalogService`, schedule `refresh(forceNetwork = true)` every 6 h with `AppExecutorUtil.getAppScheduledExecutorService()`, cancelled in `dispose()`.
+
+**Checkpoint:** ✋ Accounts appear as connectors and the chat works; official catalog complete.
+
+**Notes:** done; unit tests green and verifyPlugin clean.
+
+## Phase 6: Fallback, turning off and respecting the configuration (US-004, US-005, US-006) ✅ (~3.5h)
+
+**Goal:** the plugin never leaves Air without agents or stuck to its catalog, and does not override a configuration that belongs to someone else.
+
+**Independent Test:**
+
+- unit test of the service with fake dependencies for each fallback reason;
+- manual script for turning off and uninstalling.
+
+### Tasks
+
+- [x] T033 [US-005] Test `AgentCatalogServiceTest.kt` with fake fetcher, server, key and notifier:
+  - each reason (`no-key`, `foreign-registry`, `no-official`, `unsupported-platform`, `server`) falls into `Fallback`, calls `syncAgents` for `acp.json` and notifies only once per session;
+  - the happy path ends in `Active` with the key pointing to it.
+- [x] T034 [US-005] In `notifications/CcAgentsSeatsForAirNotifier.kt`, create `catalogEnabled()` (first time: explains Install per account), `catalogFallback(reason)` and `catalogSkippedForeignRegistry()`. Texts in both bundles, with keys `notification.catalog.*`.
+- [x] T035 [US-004] In `AgentCatalogService.dispose()`, call `stop(resetKey = true)`. It is the path for dynamic unloading, without `DynamicPluginListener`. Test: `dispose` resets the key and stops the server.
+- [x] T036 [US-004] [US-006] In `settings/CcAgentsSeatsForAirConfigurable.kt`, in place of the old icon box:
+  - the box "Show the accounts as connectors in Air" (`settings.catalogMode`), tied to the preference;
+  - a status row (active, or the fallback reason) and the "Refresh Catalog" button (`refresh(true)` off the EDT).
+
+  On `apply`: turning off calls `stop(resetKey = true)` and `syncAgents()`; turning on calls `start()`. Texts in both bundles.
+- [x] T037 [US-006] In `AgentCatalogService.start()`, when `isFreeOrOurs()` fails, notify `catalogSkippedForeignRegistry()` and stay in `Fallback(foreign-registry)`, without touching any key. Covered by T033.
+
+**Checkpoint:** ✋ All user stories complete.
+
+**Notes:** done; unit tests green and verifyPlugin clean.
 
 ## Final Phase: Polish ✅ (~3h)
 
-- [x] T038 [P] `docs/architecture.md`: seção nova "Modo catálogo" com os componentes, o fluxo e os estados. Atualizar a seção do `acp.json` como reserva.
-- [x] T039 [P] `docs/manual-test.md`: casos novos:
-  - SC-001 com Install;
-  - SC-002 (contagem de agentes igual à oficial);
-  - SC-004 (desinstalar e chave padrão);
-  - SC-005 (sem chave);
-  - origem alheia;
-  - sem rede na primeira partida.
+- [x] T038 [P] `docs/architecture.md`: new section "Catalog mode" with the components, the flow and the states. Update the `acp.json` section as the fallback.
+- [x] T039 [P] `docs/manual-test.md`: new cases:
+  - SC-001 with Install;
+  - SC-002 (agent count equal to the official one);
+  - SC-004 (uninstall and default key);
+  - SC-005 (no key);
+  - foreign source;
+  - no network at the first launch.
 
-  Atualizar os casos do ícone.
+  Update the icon cases.
 - [x] T040 [P] `docs/adr/014-air-catalog-connector.md` (Status, Context, Decision, Alternatives Considered, Consequences, Non-Obvious Constraints):
-  - substitui o ADR-005 nas partes de card e ícone;
-  - registra o resultado do spike, as APIs que ficaram com motivo e a trava de release;
-  - marca o ADR-005 como "Superseded in part by ADR-014".
+  - replaces ADR-005 in the card and icon parts;
+  - records the result of the spike, the APIs that kept a reason, and the release lock;
+  - marks ADR-005 as "Superseded in part by ADR-014".
 - [x] T041 [P] `README.md`:
-  - modo catálogo e Install por conta;
-  - servidor local em loopback;
-  - como desligar;
-  - como limpar a chave em Help > Find Action > Registry se o IDE cair durante a desinstalação;
-  - conversas antigas pela lista de sessões.
-- [x] T042 `AGENTS.md`: regra nova. A única ligação com o Air são as chaves `air.acp.registry.*` do Registry, usadas só em `catalog/AirRegistryKey.kt`, e o servidor local só em loopback.
-- [x] T043 `plugin.xml`: descrição do plugin com o conector, o servidor local e o aviso "não afiliado à Anthropic".
-- [x] T044 Rodar `.\gradlew.bat test verifyPlugin buildPlugin -Prelease`. Depois, `/codeadvisor-dev:fix-idea-diagnostics --branch` e o roteiro completo de `docs/manual-test.md` no Air. Corrigir o que falhar. (feito: `gradlew test verifyPlugin buildPlugin` passou; 212 testes; verifyPlugin Compatible em 2026.2.6 e 2026.3 EAP; /ks-codereview feito e corrigido; o roteiro manual no Air é do dono)
-- [x] T045 Subir a versão em `gradle.properties` para 0.2.0 (mudança de comportamento visível), em commit próprio, conforme a convenção do projeto. (feito pelo bumpBuild: a versão de build chegou a 0.1.23; a 0.1.21 é a do commit de release)
+  - catalog mode and Install per account;
+  - local server on loopback;
+  - how to turn it off;
+  - how to clear the key in Help > Find Action > Registry if the IDE crashes during uninstall;
+  - old conversations through the session list.
+- [x] T042 `AGENTS.md`: new rule. The only link with Air is the `air.acp.registry.*` keys of the Registry, used only in `catalog/AirRegistryKey.kt`, and the local server only on loopback.
+- [x] T043 `plugin.xml`: plugin description with the connector, the local server and the notice "not affiliated with Anthropic".
+- [x] T044 Run `.\gradlew.bat test verifyPlugin buildPlugin -Prelease`. Then, `/codeadvisor-dev:fix-idea-diagnostics --branch` and the full script of `docs/manual-test.md` in Air. Fix what fails. (done: `gradlew test verifyPlugin buildPlugin` passed; 212 tests; verifyPlugin Compatible on 2026.2.6 and 2026.3 EAP; /ks-codereview done and fixed; the manual script in Air is up to the owner)
+- [x] T045 Bump the version in `gradle.properties` to 0.2.0 (visible behavior change), in its own commit, as per the project convention. (done by bumpBuild: the build version reached 0.1.23; 0.1.21 is the one from the release commit)
 
 ## Dependencies & Execution Order
 
@@ -221,22 +221,22 @@ Phase 1 (Setup) ──> Phase 2 (Marketplace, MVP) ─────────�
         └──────────> Phase 3 (Spike, gate) ──> Phase 4 ──> Phase 5 ──> Phase 6 ──> Polish
 ```
 
-- **Fase 2 e fase 3 são independentes.** A 2 não depende do Air; a 3 depende só do usuário estar disponível. As duas podem correr em paralelo.
-- **Fase 4** espera o spike, para não gastar tempo se a direção cair. Dentro dela, T018, T019, T020 e T022 são paralelas (arquivos diferentes). T021 depende de T020, e T024 de T022 e T023.
-- **Fase 5:** T025, T026 e T027 são paralelas. T029 depende de T025, T026 e T028. T030 e T031 dependem de T029.
-- **Fase 6** depende da fase 5, porque mexe no serviço e no Configurable.
-- **Polish:** T038 a T041 são paralelas. T044 vem no fim, e T045 por último.
-- **Mesmo arquivo, sem paralelismo:** `CcAgentsSeatsForAirConfigurable.kt` (T007, T011 e T036), `plugin.xml` (T007, T031 e T043) e `AgentCatalogService.kt` (T029, T032, T035 e T037).
+- **Phase 2 and phase 3 are independent.** Phase 2 does not depend on Air; phase 3 depends only on the user being available. The two can run in parallel.
+- **Phase 4** waits for the spike, so as not to spend time if the direction is dropped. Within it, T018, T019, T020 and T022 are parallel (different files). T021 depends on T020, and T024 on T022 and T023.
+- **Phase 5:** T025, T026 and T027 are parallel. T029 depends on T025, T026 and T028. T030 and T031 depend on T029.
+- **Phase 6** depends on phase 5, because it changes the service and the Configurable.
+- **Polish:** T038 to T041 are parallel. T044 comes at the end, and T045 last.
+- **Same file, no parallelism:** `CcAgentsSeatsForAirConfigurable.kt` (T007, T011 and T036), `plugin.xml` (T007, T031 and T043) and `AgentCatalogService.kt` (T029, T032, T035 and T037).
 
 ## Implementation Strategy
 
-1. **MVP = fases 1 e 2 (~5,5h):** o plugin fica publicável no Marketplace, sem o problema crítico da 2026.2.6 e sem API interna nem privada. Pode virar uma versão 0.1.21 de manutenção antes do resto.
-2. **Spike** (~2h, junto com o usuário) em paralelo com a fase 2. Se falhar, a feature termina no MVP e no ADR-014.
-3. **Fases 4 a 6** em sequência (~11,5h), com a reserva para o `acp.json` sempre funcionando. Cada fase termina com testes passando.
+1. **MVP = phases 1 and 2 (~5.5h):** the plugin becomes publishable on the Marketplace, without the critical problem of 2026.2.6 and without internal or private API. It can become a 0.1.21 maintenance version before the rest.
+2. **Spike** (~2h, together with the user) in parallel with phase 2. If it fails, the feature ends at the MVP and in ADR-014.
+3. **Phases 4 to 6** in sequence (~11.5h), with the fallback to `acp.json` always working. Each phase ends with tests passing.
 4. **Polish** (~3h).
 
-**Total estimado: ~22h**, das quais ~2h dependem de ação do usuário no Air.
+**Estimated total: ~22h**, of which ~2h depend on an action by the user in Air.
 
 ## Progress Tracking
 
-⏳ Not Started · ⏰ In Progress · ✅ Completed. Atualizar o status de cada fase, as caixas e as Notes durante a implementação.
+⏳ Not Started · ⏰ In Progress · ✅ Completed. Update the status of each phase, the checkboxes and the Notes during implementation.
