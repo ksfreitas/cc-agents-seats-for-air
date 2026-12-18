@@ -165,6 +165,13 @@ internal class Session(
     // Guards every mutable field below. Never held while blocking on a turn or calling the client.
     private val lock = Any()
 
+    /**
+     * Set by [shutdown], which deleteSession calls before it removes the chat's entry from session-accounts.json. Once
+     * it is set, [persistPending] writes nothing, so a late [setAccount] cannot recreate that entry.
+     */
+    @Volatile
+    private var shutDown = false
+
     // The account in use, and the account a scheduled switch moves the chat to (null when none is scheduled).
     private var profile: Profile = initialProfile
     private var pendingProfile: Profile? = null
@@ -320,6 +327,7 @@ internal class Session(
                 // Back to the account in use: nothing was applied yet, so nothing restarts. A restart that only this
                 // switch asked for is undone; a restart asked for by a setting stays.
                 pendingProfile = null
+                persistPending()
                 if (accountRestart) {
                     accountRestart = false
                     restartRequested = optionRestart
@@ -328,6 +336,7 @@ internal class Session(
             }
             if (target.id == pendingProfile?.id) return busy
             pendingProfile = target
+            persistPending()
             val current = runner
             when {
                 // Background work runs outside a turn, and stopping claude now would kill it: the switch waits too.
@@ -354,6 +363,26 @@ internal class Session(
         }
         if (stale != null) settleBackgroundTasks()
         return deferred
+    }
+
+    /**
+     * Writes the scheduled switch of this chat to session-accounts.json, so that a restart of the bridge keeps it. The
+     * caller holds [lock]. Nothing is written after [shutdown], so a chat deleted meanwhile keeps no entry. Persistence
+     * is best effort: a failure is logged by exception class only and never stops the switch.
+     */
+    private fun persistPending() {
+        if (shutDown) return
+        val failure: Exception? = try {
+            accounts.schedule(id, origin = originId, account = profile.id, pending = pendingProfile?.id)
+            null
+        } catch (e: IOException) {
+            e
+        } catch (e: UncheckedIOException) {
+            e
+        } catch (e: SecurityException) {
+            e
+        }
+        failure?.let { log.info("session-accounts pending write failed: ${it.javaClass.simpleName}") }
     }
 
     /**
@@ -471,6 +500,7 @@ internal class Session(
 
     /** Stops the process, closes the permission server, settles a running turn and deletes the MCP config. */
     fun shutdown() {
+        shutDown = true
         broker.cancelPending()
         val (running, permissionServer, active) = synchronized(lock) {
             cancelled = true
@@ -774,6 +804,7 @@ internal class Session(
     private fun cancelSwitch(target: Profile, cause: Exception) {
         val current = synchronized(lock) {
             if (pendingProfile?.id == target.id) pendingProfile = null
+            persistPending()
             profile
         }
         sendText(messages.get("account.switchFailed", target.name, current.name))

@@ -1861,6 +1861,161 @@ class SessionManagerTest {
     }
 
     @Test
+    fun `a scheduled account is written as pending in session accounts until the next prompt`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+
+        manager.setOption(sessionId, "account", work.id)
+
+        assertEquals(
+            SessionAccounts.Entry(
+                origin = Profile.DEFAULT_ID,
+                account = Profile.DEFAULT_ID,
+                copies = emptySet(),
+                pending = work.id,
+            ),
+            SessionAccounts(paths).find(sessionId),
+        )
+    }
+
+    @Test
+    fun `switching back to the account in use removes the pending account and the entry that held it`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        manager.prompt(sessionId, textPrompt("first"))
+        manager.setOption(sessionId, "account", work.id)
+        assertEquals(work.id, SessionAccounts(paths).find(sessionId)?.pending)
+
+        manager.setOption(sessionId, "account", Profile.DEFAULT_ID)
+
+        assertNull(SessionAccounts(paths).find(sessionId))
+        assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
+    }
+
+    @Test
+    fun `after an IDE restart the scheduled account is restored and the account in use stays until the next prompt`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"))
+        val first = manager()
+        val sessionId = newSessionId(first)
+        first.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        first.setOption(sessionId, "account", work.id)
+        first.shutdown()
+
+        val second = manager()
+        second.loadSession(sessionId, cwd, null)
+
+        assertEquals(work.id, second.settings(sessionId).account)
+        assertEquals(work.id, accountValueOf(second.configOptions(sessionId)))
+        assertEquals(Profile.DEFAULT_ID, SessionAccounts(paths).find(sessionId)?.account)
+        assertFalse(
+            Files.exists(configFolderOf(work).resolve("projects")),
+            "the transcript was copied before the prompt",
+        )
+    }
+
+    @Test
+    fun `the next prompt after an IDE restart applies the restored account and clears its pending account`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"), turn("two"))
+        val first = manager()
+        val sessionId = newSessionId(first)
+        first.prompt(sessionId, textPrompt("first"))
+        writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        first.setOption(sessionId, "account", work.id)
+        first.shutdown()
+        val second = manager()
+        second.loadSession(sessionId, cwd, null)
+
+        assertEquals("end_turn", second.prompt(sessionId, textPrompt("second")).stopReason)
+
+        val restarted = factory.launches[1]
+        assertEquals(work.configDir, restarted.env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertEquals(sessionId, restarted.command.valueAfter("--resume"))
+        assertEquals(
+            SessionAccounts.Entry(origin = Profile.DEFAULT_ID, account = work.id, copies = setOf(work.id)),
+            SessionAccounts(paths).find(sessionId),
+        )
+    }
+
+    @Test
+    fun `a pending account removed from profiles json is cleared at load and the chat stays on its account`() {
+        val work = ProfileStore(paths).add("Work")
+        factory.script(turn("one"))
+        val first = manager()
+        val sessionId = newSessionId(first)
+        first.prompt(sessionId, textPrompt("first"))
+        first.setOption(sessionId, "account", work.id)
+        first.shutdown()
+        ProfileStore(paths).remove(work.id)
+
+        val second = manager()
+        second.loadSession(sessionId, cwd, null)
+
+        assertNull(SessionAccounts(paths).find(sessionId), "the pending account of a removed profile was kept")
+        assertEquals(Profile.DEFAULT_ID, second.settings(sessionId).account)
+    }
+
+    @Test
+    fun `a pending account equal to the account in use is cleared at load and no switch is scheduled`() {
+        val sessionId = UUID.randomUUID().toString()
+        val defaultId = Profile.DEFAULT_ID
+        Files.createDirectories(paths.sessionAccountsFile.parent)
+        Files.writeString(
+            paths.sessionAccountsFile,
+            """
+            {"version":1,"sessions":{"$sessionId":{"origin":"$defaultId","account":"$defaultId",
+              "copies":[],"pending":"$defaultId","updatedAt":"2026-12-15T10:00:00Z"}}}
+            """.trimIndent(),
+        )
+        val manager = manager()
+
+        manager.loadSession(sessionId, cwd, null)
+
+        assertNull(SessionAccounts(paths).find(sessionId), "the pending account equal to the account was kept")
+        assertEquals(Profile.DEFAULT_ID, manager.settings(sessionId).account)
+    }
+
+    @Test
+    fun `a switch made after the chat was shut down for deletion leaves no entry in session accounts`() {
+        val work = ProfileStore(paths).add("Work")
+        val other = ProfileStore(paths).add("Other")
+        val sessionId = UUID.randomUUID().toString()
+        val accounts = SessionAccounts(paths)
+        // Built directly, because deleteSession does not hand out the Session it removes.
+        val session = Session(
+            id = sessionId,
+            initialProfile = ProfileStore(paths).load().find(Profile.DEFAULT_ID)!!,
+            cwd = cwd,
+            mcpServers = null,
+            client = client,
+            paths = paths,
+            messages = messages,
+            log = log,
+            runnerFactory = factory,
+            env = env,
+            checks = PreflightCache(env),
+            accounts = accounts,
+        )
+        session.setAccount(work)
+        assertEquals(work.id, accounts.find(sessionId)?.pending)
+
+        // deleteSession shuts the chat down first and removes its entry last; a late switch must not bring it back.
+        session.shutdown()
+        accounts.remove(sessionId)
+        // A different account than the scheduled one, so the call is not answered as a repeat of the same choice.
+        session.setAccount(other)
+
+        assertNull(accounts.find(sessionId), "the late switch recreated the entry of a deleted chat")
+    }
+
+    @Test
     fun `listSessions of the origin shows the copy in the account in use, and the target account does not list the chat`() {
         val work = ProfileStore(paths).add("Work")
         val sessionId = UUID.randomUUID().toString()

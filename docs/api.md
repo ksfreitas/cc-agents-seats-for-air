@@ -50,7 +50,7 @@ java -Dfile.encoding=UTF-8 -jar cc-agents-seats-for-air-bridge.jar --profile <ac
 
 - Config option `account`: a `select` whose values are the profile ids of `profiles.json` (value = id, name = profile name). Its current value is the account in use, or the pending one when a switch is scheduled.
 - `session/set_config_option` with `configId = "account"` only schedules the switch. It takes effect at the next prompt. An id that is not in `profiles.json` answers `INVALID_PARAMS` with "Unsupported value for account: <id>".
-- `session-accounts.json` in the data folder: `{"version": 1, "sessions": {"<sessionId>": {"origin": "<profileId>", "account": "<profileId>", "copies": ["<profileId>"], "updatedAt": "<ISO-8601>"}}}`. `origin` is the account of the agent the chat belongs to, `account` the account in use and `copies` the accounts that received a copy of the transcript.
+- `session-accounts.json` in the data folder: `{"version": 1, "sessions": {"<sessionId>": {"origin": "<profileId>", "account": "<profileId>", "copies": ["<profileId>"], "pending": "<profileId>", "updatedAt": "<ISO-8601>"}}}`. `origin` is the account of the agent the chat belongs to, `account` the account in use and `copies` the accounts that received a copy of the transcript. `pending`, when present, is the account scheduled for the next prompt. The bridge writes it when an account is scheduled and removes it when the switch is applied, cancelled or switched back, or when on load it names a removed profile or the account in use. The bridge schedules it again when the chat is loaded. The IDE plugin reads this file (read-only) for the usage widget.
 
 ## prompt-suggestions
 

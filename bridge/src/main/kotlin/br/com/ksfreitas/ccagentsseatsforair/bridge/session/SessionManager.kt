@@ -269,7 +269,8 @@ class SessionManager(
      * moved to (see [accountOf]), or on [bridgeProfile]. With [resumeIfPossible], the session resumes claude when a
      * transcript of [sessionId] exists in that account. A chat found only in the legacy folder of the account is first
      * copied to its own folder (see [adoptLegacyTranscript]). With [replay], the saved conversation is sent to the client
-     * before the probe starts. Only the call that creates the session replays it. The mode, model and effort start from
+     * before the probe starts. Only the call that creates the session replays it. A switch that was scheduled before a
+     * restart of the bridge is restored first (see [restorePendingAccount]). The mode, model and effort start from
      * Claude Code's settings (see [ClaudeSettingsDefaults]).
      */
     private fun createSession(
@@ -303,6 +304,7 @@ class SessionManager(
             initialDefaults = defaults,
             onAccountChanged = { changed -> client.sendUpdate(changed.id, configUpdate(changed)) },
         )
+        restorePendingAccount(session, sessionId, account)
         // Requests run on several threads, so two loads of one id may race; the first one wins.
         val existing = synchronized(lock) { sessions.putIfAbsent(sessionId, session) }
         if (existing != null) return existing
@@ -351,6 +353,49 @@ class SessionManager(
             return bridgeProfile
         }
         return config.find(saved) ?: bridgeProfile
+    }
+
+    /**
+     * Restores the account that a chat was scheduled to move to before a restart of the bridge: the "pending" of its
+     * entry in session-accounts.json. The session is then scheduled to it, so the selector shows that account and the
+     * next prompt applies the switch; the account in use does not change here. [account] is the account the session
+     * starts on. A pending account that is no longer in profiles.json, or that equals [account], needs no switch: it
+     * is cleared in the file (see [clearStalePending]). Nothing is sent to the chat. A profiles.json that cannot be
+     * read leaves the file untouched.
+     */
+    private fun restorePendingAccount(session: Session, sessionId: String, account: Profile) {
+        val saved = savedAccounts()[sessionId] ?: return
+        val pendingId = saved.pending ?: return
+        val config = try {
+            ProfileStore(paths).load(messages.get("profile.default.name"))
+        } catch (_: CorruptJsonException) {
+            return
+        }
+        val pending = config.find(pendingId)
+        if (pending == null || pending.id == account.id) {
+            clearStalePending(sessionId, saved)
+            return
+        }
+        session.setAccount(pending)
+    }
+
+    /**
+     * Clears the "pending" of [sessionId] in session-accounts.json, keeping its origin, account and copies, because the
+     * switch it holds cannot be applied. Best effort, as in Session.persistPending: a failure is logged by exception
+     * class only and never stops the session from loading.
+     */
+    private fun clearStalePending(sessionId: String, saved: SessionAccounts.Entry) {
+        val failure: Exception? = try {
+            accounts.schedule(sessionId, origin = saved.origin, account = saved.account, pending = null)
+            null
+        } catch (e: IOException) {
+            e
+        } catch (e: UncheckedIOException) {
+            e
+        } catch (e: SecurityException) {
+            e
+        }
+        failure?.let { log.info("session-accounts stale pending cleanup failed: ${it.javaClass.simpleName}") }
     }
 
     private fun transcriptExists(profile: Profile, sessionId: String): Boolean =
