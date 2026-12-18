@@ -12,7 +12,13 @@ class ChatAccountResolverTest {
     private val profiles = ChatAccountResolver.agentProfiles(listOf("default", "work"))
 
     /** A session with no switched account. */
-    private val noSwitch: (String) -> String? = { null }
+    private val noSwitch: (String) -> List<String> = { emptyList() }
+
+    /** The Air form of the plugin agent of the profile `personal-f1f6`: `acp.dynamic.` and the hex of its id. */
+    private val personalDynamicId = "acp.dynamic." + hexOf("acp.registry.cc-agents-seats-personal-f1f6")
+
+    /** The hex of the UTF-8 bytes of [s], as Air writes an agent id after `acp.dynamic.`. */
+    private fun hexOf(s: String): String = s.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) }
 
     @Test
     fun `agent ids are the plugin prefix and the profile id`() {
@@ -48,7 +54,9 @@ class ChatAccountResolverTest {
     @Test
     fun `a switched account of the session wins over the agent`() {
         val tab = AirChatTab(sessionId = "s1", agentId = "cc-agents-seats-work")
-        val switched: (String) -> String? = { sessionId -> if (sessionId == "s1") "default" else null }
+        val switched: (String) -> List<String> = { sessionId ->
+            if (sessionId == "s1") listOf("default") else emptyList()
+        }
 
         assertEquals("default", ChatAccountResolver.profileOf(tab, switched, profiles))
     }
@@ -56,15 +64,31 @@ class ChatAccountResolverTest {
     @Test
     fun `a switched account that no profile lists falls back to the agent`() {
         val tab = AirChatTab(sessionId = "s1", agentId = "cc-agents-seats-work")
-        val switchedToGhost: (String) -> String? = { "ghost" }
+        val switchedToGhost: (String) -> List<String> = { listOf("ghost") }
 
         assertEquals("work", ChatAccountResolver.profileOf(tab, switchedToGhost, profiles))
     }
 
     @Test
+    fun `a pending account of a removed profile falls back to the account of the entry`() {
+        val tab = AirChatTab(sessionId = "s1", agentId = "cc-agents-seats-work")
+        val pendingGhostThenDefault: (String) -> List<String> = { listOf("ghost", "default") }
+
+        assertEquals("default", ChatAccountResolver.profileOf(tab, pendingGhostThenDefault, profiles))
+    }
+
+    @Test
+    fun `neither account of the entry is a known profile so the agent decides`() {
+        val tab = AirChatTab(sessionId = "s1", agentId = "cc-agents-seats-work")
+        val bothGhosts: (String) -> List<String> = { listOf("ghost", "phantom") }
+
+        assertEquals("work", ChatAccountResolver.profileOf(tab, bothGhosts, profiles))
+    }
+
+    @Test
     fun `a switched account that no profile lists gives null when the tab has no agent id`() {
         val tab = AirChatTab(sessionId = "s1", agentId = null)
-        val switchedToGhost: (String) -> String? = { "ghost" }
+        val switchedToGhost: (String) -> List<String> = { listOf("ghost") }
 
         assertNull(ChatAccountResolver.profileOf(tab, switchedToGhost, profiles))
     }
@@ -79,7 +103,7 @@ class ChatAccountResolverTest {
     @Test
     fun `a composer tab without a session uses the agent and never asks for a switched account`() {
         val tab = AirChatTab(sessionId = null, agentId = "cc-agents-seats-work")
-        val mustNotBeAsked: (String) -> String? = { "should-not-be-used" }
+        val mustNotBeAsked: (String) -> List<String> = { listOf("should-not-be-used") }
 
         assertEquals("work", ChatAccountResolver.profileOf(tab, mustNotBeAsked, profiles))
     }
@@ -131,5 +155,67 @@ class ChatAccountResolverTest {
         val tab = AirChatTab(sessionId = null, agentId = null)
 
         assertTrue(ChatAccountResolver.isPluginChat(tab))
+    }
+
+    @Test
+    fun `a dynamic agent id is decoded from its hex bytes`() {
+        assertEquals(
+            "acp.registry.cc-agents-seats-personal-f1f6",
+            ChatAccountResolver.decodeDynamicAgentId(personalDynamicId),
+        )
+    }
+
+    @Test
+    fun `an agent id without the dynamic prefix is decoded unchanged`() {
+        assertEquals("acp.registry.claude-acp", ChatAccountResolver.decodeDynamicAgentId("acp.registry.claude-acp"))
+    }
+
+    @Test
+    fun `a dynamic prefix with odd-length hex is returned unchanged`() {
+        val raw = "acp.dynamic.616"
+
+        assertEquals(raw, ChatAccountResolver.decodeDynamicAgentId(raw))
+    }
+
+    @Test
+    fun `a dynamic prefix with non-hex characters is returned unchanged`() {
+        val raw = "acp.dynamic.zz"
+
+        assertEquals(raw, ChatAccountResolver.decodeDynamicAgentId(raw))
+    }
+
+    @Test
+    fun `a dynamic prefix with an empty rest is returned unchanged`() {
+        val raw = "acp.dynamic."
+
+        assertEquals(raw, ChatAccountResolver.decodeDynamicAgentId(raw))
+    }
+
+    @Test
+    fun `a dynamic agent id is normalized to the plugin agent id`() {
+        assertEquals("cc-agents-seats-personal-f1f6", ChatAccountResolver.normalizeAgentId(personalDynamicId))
+    }
+
+    @Test
+    fun `a dynamic agent id without a session resolves to its profile`() {
+        val personalProfiles =
+            ChatAccountResolver.agentProfiles(listOf("default", "codebit-extra-a08b", "personal-f1f6"))
+        val tab = AirChatTab(sessionId = null, agentId = personalDynamicId)
+
+        assertEquals("personal-f1f6", ChatAccountResolver.profileOf(tab, noSwitch, personalProfiles))
+    }
+
+    @Test
+    fun `a dynamic agent id of this plugin is a plugin chat`() {
+        val tab = AirChatTab(sessionId = null, agentId = personalDynamicId)
+
+        assertTrue(ChatAccountResolver.isPluginChat(tab))
+    }
+
+    @Test
+    fun `a dynamic agent id of another agent is not a plugin chat`() {
+        val tab = AirChatTab(sessionId = null, agentId = "acp.dynamic." + hexOf("acp.registry.claude-acp"))
+
+        assertFalse(ChatAccountResolver.isPluginChat(tab))
     }
 }

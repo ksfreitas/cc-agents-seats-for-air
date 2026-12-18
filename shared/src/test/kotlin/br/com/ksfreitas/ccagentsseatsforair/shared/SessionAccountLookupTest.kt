@@ -1,7 +1,6 @@
 package br.com.ksfreitas.ccagentsseatsforair.shared
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -19,7 +18,7 @@ class SessionAccountLookupTest {
     }
 
     @Test
-    fun `entry found returns its account`(@TempDir dir: Path) {
+    fun `entry found returns its account as the only item`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(
             paths,
@@ -30,37 +29,37 @@ class SessionAccountLookupTest {
             """.trimIndent(),
         )
 
-        assertEquals("acc-b", SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(listOf("acc-b"), SessionAccountLookup(paths).accountsOf("s1"))
     }
 
     @Test
-    fun `session without entry returns null`(@TempDir dir: Path) {
+    fun `session without entry returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(
             paths,
             """{"version":1,"sessions":{"s1":{"origin":"acc-a","account":"acc-b","copies":[]}}}""",
         )
 
-        assertNull(SessionAccountLookup(paths).accountOf("s2"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s2"))
     }
 
     @Test
-    fun `missing file returns null`(@TempDir dir: Path) {
-        assertNull(SessionAccountLookup(pathsIn(dir)).accountOf("s1"))
+    fun `missing file returns an empty list`(@TempDir dir: Path) {
+        assertEquals(emptyList<String>(), SessionAccountLookup(pathsIn(dir)).accountsOf("s1"))
     }
 
     @Test
-    fun `corrupt file returns null and is left in place`(@TempDir dir: Path) {
+    fun `corrupt file returns an empty list and is left in place`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(paths, "{ not json")
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
         assertTrue(Files.exists(paths.sessionAccountsFile))
         assertEquals("{ not json", Files.readString(paths.sessionAccountsFile))
     }
 
     @Test
-    fun `entry without account or with a blank account returns null`(@TempDir dir: Path) {
+    fun `entry without account or with a blank account returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(
             paths,
@@ -74,9 +73,9 @@ class SessionAccountLookupTest {
         )
 
         val lookup = SessionAccountLookup(paths)
-        assertNull(lookup.accountOf("no-account"))
-        assertNull(lookup.accountOf("blank-account"))
-        assertNull(lookup.accountOf("spaces-account"))
+        assertEquals(emptyList<String>(), lookup.accountsOf("no-account"))
+        assertEquals(emptyList<String>(), lookup.accountsOf("blank-account"))
+        assertEquals(emptyList<String>(), lookup.accountsOf("spaces-account"))
     }
 
     @Test
@@ -93,97 +92,175 @@ class SessionAccountLookupTest {
         )
 
         val lookup = SessionAccountLookup(paths)
-        assertEquals("acc-b", lookup.accountOf("s1"))
-        assertEquals("acc-d", lookup.accountOf("s2"))
+        assertEquals(listOf("acc-b"), lookup.accountsOf("s1"))
+        assertEquals(listOf("acc-d"), lookup.accountsOf("s2"))
     }
 
     @Test
-    fun `sessions that is an array returns null`(@TempDir dir: Path) {
+    fun `sessions that is an array returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(paths, """{"version":1,"sessions":[]}""")
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
     }
 
     @Test
-    fun `session entry that is a string returns null`(@TempDir dir: Path) {
+    fun `session entry that is a string returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(paths, """{"version":1,"sessions":{"s1":"x"}}""")
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
     }
 
     @Test
-    fun `account that is a number returns null`(@TempDir dir: Path) {
+    fun `account that is a number returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(
             paths,
             """{"version":1,"sessions":{"s1":{"origin":"acc-a","account":5,"copies":[]}}}""",
         )
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
     }
 
     @Test
-    fun `account that is null returns null`(@TempDir dir: Path) {
+    fun `account that is null returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(
             paths,
             """{"version":1,"sessions":{"s1":{"origin":"acc-a","account":null,"copies":[]}}}""",
         )
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
     }
 
     @Test
-    fun `entry without origin returns null`(@TempDir dir: Path) {
+    fun `entry without origin returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(
             paths,
             """{"version":1,"sessions":{"s1":{"account":"acc-b","copies":[]}}}""",
         )
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
     }
 
     @Test
-    fun `entry without copies returns null`(@TempDir dir: Path) {
+    fun `entry without copies returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(
             paths,
             """{"version":1,"sessions":{"s1":{"origin":"acc-a","account":"acc-b"}}}""",
         )
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
     }
 
     @Test
-    fun `copies that is not an array returns null`(@TempDir dir: Path) {
+    fun `copies that is not an array returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(
             paths,
             """{"version":1,"sessions":{"s1":{"origin":"acc-a","account":"acc-b","copies":"acc-a"}}}""",
         )
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
     }
 
     @Test
-    fun `copies with a non-string item returns null`(@TempDir dir: Path) {
+    fun `copies with a non-string item returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         writeSessionAccounts(
             paths,
             """{"version":1,"sessions":{"s1":{"origin":"acc-a","account":"acc-b","copies":[1]}}}""",
         )
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
     }
 
     @Test
-    fun `session-accounts path that is a directory returns null`(@TempDir dir: Path) {
+    fun `session-accounts path that is a directory returns an empty list`(@TempDir dir: Path) {
         val paths = pathsIn(dir)
         Files.createDirectories(paths.sessionAccountsFile)
 
-        assertNull(SessionAccountLookup(paths).accountOf("s1"))
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
+    }
+
+    @Test
+    fun `valid entry with a pending account lists the pending account before the account`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        writeSessionAccounts(
+            paths,
+            """
+            {"version":1,"sessions":{
+              "s1":{"origin":"acc-a","account":"acc-b","copies":[],"pending":"acc-c"}
+            }}
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("acc-c", "acc-b"), SessionAccountLookup(paths).accountsOf("s1"))
+    }
+
+    @Test
+    fun `valid entry with a pending account equal to the account lists it once`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        writeSessionAccounts(
+            paths,
+            """
+            {"version":1,"sessions":{
+              "s1":{"origin":"acc-a","account":"acc-b","copies":[],"pending":"acc-b"}
+            }}
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("acc-b"), SessionAccountLookup(paths).accountsOf("s1"))
+    }
+
+    @Test
+    fun `valid entry with a blank pending account lists only the account`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        writeSessionAccounts(
+            paths,
+            """
+            {"version":1,"sessions":{
+              "empty-pending":{"origin":"acc-a","account":"acc-b","copies":[],"pending":""},
+              "spaces-pending":{"origin":"acc-a","account":"acc-b","copies":[],"pending":"   "}
+            }}
+            """.trimIndent(),
+        )
+
+        val lookup = SessionAccountLookup(paths)
+        assertEquals(listOf("acc-b"), lookup.accountsOf("empty-pending"))
+        assertEquals(listOf("acc-b"), lookup.accountsOf("spaces-pending"))
+    }
+
+    @Test
+    fun `pending that is a number lists only the account`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        writeSessionAccounts(
+            paths,
+            """
+            {"version":1,"sessions":{
+              "s1":{"origin":"acc-a","account":"acc-b","copies":[],"pending":5}
+            }}
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("acc-b"), SessionAccountLookup(paths).accountsOf("s1"))
+    }
+
+    @Test
+    fun `entry without origin but with a pending account returns an empty list`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        writeSessionAccounts(
+            paths,
+            """
+            {"version":1,"sessions":{
+              "s1":{"account":"acc-b","copies":[],"pending":"acc-c"}
+            }}
+            """.trimIndent(),
+        )
+
+        assertEquals(emptyList<String>(), SessionAccountLookup(paths).accountsOf("s1"))
     }
 }

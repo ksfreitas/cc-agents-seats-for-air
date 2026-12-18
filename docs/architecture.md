@@ -72,7 +72,7 @@ Only the flows documented by finalized specs are described here; see the per-fea
 ## switch-chat-account — 2026-12-15
 
 - **An `account` option in the chat bar.** It lists the accounts of `profiles.json`. Choosing one only schedules the switch (same `restartRequested` mechanism as model and effort).
-- **The copy happens at the next start.** In `Session.ensureProcess`, after the old process has stopped, `TranscriptTransfer.copy` copies `<sessionId>.jsonl` and the `<sessionId>/` folder from the current account's `projects` folder to the new one. Then `Session` records the new account, uses it for the login check, usage and limit warnings, and starts `claude` with `--resume`.
+- **The copy happens at the next start.** In `Session.ensureProcess`, after the old process has stopped, `TranscriptTransfer.copy` copies `<sessionId>.jsonl` and the `<sessionId>/` folder from the current account's `projects` folder to the new one. Then `Session` records the new account, uses it for the login check, usage and limit warnings, and starts `claude` with `--resume`. A scheduled switch is stored as `pending` in `session-accounts.json` and is restored after a bridge restart.
 - **Persistence.** `SessionAccounts` keeps `session-accounts.json` (origin, current account and copies per session). `session/load`, `session/list` and `session/delete` in `SessionManager` read it, so the chat stays listed under its original agent, opens on the current account, is hidden from other agents' lists, and is deleted from every account that holds it.
 - **Known gaps.** Rewind checkpoints (`file-history`), `todos` and `session-env` are not copied. The `_auth/status_update` label is per connection, not per session.
 - Decision: [ADR-007](adr/007-switch-chat-account.md).
@@ -193,3 +193,8 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Selected chat to account.** The widget re-reads the selected editor on every `FileEditorManagerListener.selectionChanged` and every 20 seconds. `AirPromptInput.chatTabOf` gives the session id and agent id of an Air chat tab (null for any other file). `ChatUsageResolver` picks the account: the `session-accounts.json` entry (`shared.SessionAccountLookup`) when valid and the profile exists, else the profile of the agent id (`ChatAccountResolver.agentProfiles`, built with `CatalogComposer.agentId` in `profiles.json` order). No chat of this plugin, or a failure, hides the widget.
 - **Threads.** The editor is read on the EDT; file reads run on a pooled thread; a sequence number drops stale results.
 - Decision: [ADR-021](adr/021-usage-widget-per-chat-graph.md).
+- **Restored tabs.** When Air restores a chat tab and its agent getter returns null, the widget reads the agent id from the tab path (`4/<agentId>/<hash or single>/<tabKey>`).
+- **Air agent ids.** Air's `acp.dynamic.<hex>` agent ids are decoded to the real agent id.
+- **Pending account.** The bridge keeps a scheduled account switch as `pending` in `session-accounts.json`. It is written when the switch is scheduled and cleared when it is applied, cancelled, switched back, or stale on load. When a chat loads, the bridge schedules the stored `pending` again.
+- **Widget account.** The widget shows `pending` first, then `account`, whichever names a known profile.
+- **Fast refresh.** A 500 ms check of `session-accounts.json`, `profiles.json` and the files under `usage/` refreshes the widget at once when one of them changed.

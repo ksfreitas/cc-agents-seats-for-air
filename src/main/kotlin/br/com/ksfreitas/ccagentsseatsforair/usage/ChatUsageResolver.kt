@@ -22,18 +22,19 @@ internal sealed interface ChatUsage {
 internal object ChatUsageResolver {
     /**
      * [tab] is the selected chat, or null when the selected editor is not a chat. [profiles] are the profiles of the
-     * plugin, [switchedAccountOf] reads the account a chat was switched to, and [usageOf] reads the usage of one
-     * profile id. Only the usage of the resolved account is read, and nothing is read for a hidden widget.
+     * plugin, [switchedAccountsOf] reads the accounts a chat was switched to (see [ChatAccountResolver.profileOf]), and
+     * [usageOf] reads the usage of one profile id. Only the usage of the resolved account is read, and nothing is read
+     * for a hidden widget.
      */
     fun resolve(
         tab: AirChatTab?,
         profiles: List<Profile>,
-        switchedAccountOf: (String) -> String?,
+        switchedAccountsOf: (String) -> List<String>,
         usageOf: (String) -> UsageSnapshot?,
     ): ChatUsage {
         if (tab == null) return ChatUsage.Hidden(warn = false)
         val agentProfiles = ChatAccountResolver.agentProfiles(profiles.map { it.id })
-        val profileId = ChatAccountResolver.profileOf(tab, switchedAccountOf, agentProfiles)
+        val profileId = ChatAccountResolver.profileOf(tab, switchedAccountsOf, agentProfiles)
             ?: return ChatUsage.Hidden(warn = ChatAccountResolver.isPluginChat(tab))
         val accountName = profiles.firstOrNull { it.id == profileId }?.name ?: profileId
         return ChatUsage.Shown(usageOf(profileId), accountName)

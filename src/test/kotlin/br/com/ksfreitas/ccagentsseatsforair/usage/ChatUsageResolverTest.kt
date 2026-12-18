@@ -14,7 +14,7 @@ class ChatUsageResolverTest {
     )
 
     /** A session with no switched account. */
-    private val noSwitch: (String) -> String? = { null }
+    private val noSwitch: (String) -> List<String> = { emptyList() }
 
     /** No usage file yet, for any profile. */
     private val noUsage: (String) -> UsageSnapshot? = { null }
@@ -70,7 +70,9 @@ class ChatUsageResolverTest {
     fun `a switched account wins over the agent`() {
         val defaultUsage = snapshot("default")
         val tab = AirChatTab(sessionId = "s1", agentId = "cc-agents-seats-work")
-        val switchedToDefault: (String) -> String? = { sessionId -> if (sessionId == "s1") "default" else null }
+        val switchedToDefault: (String) -> List<String> = { sessionId ->
+            if (sessionId == "s1") listOf("default") else emptyList()
+        }
         val usageOf: (String) -> UsageSnapshot? = { profileId -> if (profileId == "default") defaultUsage else null }
 
         assertEquals(
@@ -83,7 +85,7 @@ class ChatUsageResolverTest {
     fun `a switched account that no profile lists falls back to the account of the agent`() {
         val workUsage = snapshot("work")
         val tab = AirChatTab(sessionId = "s1", agentId = "cc-agents-seats-work")
-        val switchedToGhost: (String) -> String? = { "ghost" }
+        val switchedToGhost: (String) -> List<String> = { listOf("ghost") }
         val usageOf: (String) -> UsageSnapshot? = { profileId -> if (profileId == "work") workUsage else null }
 
         assertEquals(
@@ -119,5 +121,20 @@ class ChatUsageResolverTest {
         ChatUsageResolver.resolve(tab, profiles, noSwitch, usageOf)
 
         assertEquals(emptyList<String>(), asked)
+    }
+
+    @Test
+    fun `a chat of a profile with a dynamic agent id shows the usage and name of that profile`() {
+        val workUsage = snapshot("work")
+        // `acp.dynamic.` and the hex of `acp.registry.cc-agents-seats-work`
+        val dynamicId = "acp.dynamic." +
+            "6163702e72656769737472792e63632d6167656e74732d73656174732d776f726b"
+        val tab = AirChatTab(sessionId = null, agentId = dynamicId)
+        val usageOf: (String) -> UsageSnapshot? = { profileId -> if (profileId == "work") workUsage else null }
+
+        assertEquals(
+            ChatUsage.Shown(workUsage, "Work"),
+            ChatUsageResolver.resolve(tab, profiles, noSwitch, usageOf),
+        )
     }
 }

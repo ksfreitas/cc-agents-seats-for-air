@@ -39,6 +39,10 @@ import javax.swing.JComponent
  *
  * Every request takes a sequence number. A result is applied only while its number is still the latest one, so a
  * slow read for an earlier selection cannot overwrite the result of a newer one. A click opens the plugin settings.
+ *
+ * Besides the periodic refresh, a pooled timer checks the bridge's files every [CHANGE_CHECK_MILLIS], through
+ * [checkFiles]. When one of them changed, it calls [requestRefresh]: the widget also refreshes within about half a
+ * second after the bridge writes session-accounts.json, profiles.json or a usage file.
  */
 class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, CustomStatusBarWidget {
     /** The graphic; hidden until a chat of this plugin is selected and its usage has been read. */
@@ -57,6 +61,17 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
     @Volatile
     private var refreshTask: ScheduledFuture<*>? = null
 
+    /** The periodic file check; cancelled in [dispose]. */
+    @Volatile
+    private var changeTask: ScheduledFuture<*>? = null
+
+    /** The last [UsageFilesStamp] seen by [checkFiles]; null until the first check. */
+    @Volatile
+    private var lastStamp: String? = null
+
+    /** Set once a failed file check is logged; it is logged once for the widget lifetime. */
+    private val stampFailureLogged = AtomicBoolean(false)
+
     override fun ID(): String = WIDGET_ID
 
     override fun install(statusBar: StatusBar) {
@@ -70,6 +85,8 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
         )
         refreshTask = AppExecutorUtil.getAppScheduledExecutorService()
             .scheduleWithFixedDelay({ requestRefresh() }, 0L, REFRESH_SECONDS, TimeUnit.SECONDS)
+        changeTask = AppExecutorUtil.getAppScheduledExecutorService()
+            .scheduleWithFixedDelay({ checkFiles() }, CHANGE_CHECK_MILLIS, CHANGE_CHECK_MILLIS, TimeUnit.MILLISECONDS)
     }
 
     override fun getComponent(): JComponent = component
@@ -77,6 +94,8 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
     override fun dispose() {
         refreshTask?.cancel(false)
         refreshTask = null
+        changeTask?.cancel(false)
+        changeTask = null
         // Any result still on its way to the EDT is now stale and is dropped.
         sequence.incrementAndGet()
     }
@@ -98,6 +117,29 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
     }
 
     /**
+     * Pooled thread, every [CHANGE_CHECK_MILLIS]: stats the bridge's files and calls [requestRefresh] when they changed
+     * since the last check. The first check only records the stamp. The check reads no file content, and it does no IO
+     * on the EDT. A failure is logged once, by its exception class, and never escapes: an exception would end the
+     * schedule.
+     */
+    private fun checkFiles() {
+        try {
+            val stamp = UsageFilesStamp.of(CcAgentsSeatsForAirEnvironment.paths)
+            val previous = lastStamp
+            if (stamp != previous) {
+                lastStamp = stamp
+                // The first check has no earlier stamp to compare with, so it only records one.
+                if (previous != null) requestRefresh()
+            }
+        } catch (e: Exception) {
+            // Only the exception class is logged: a message or a stack trace can contain paths.
+            if (stampFailureLogged.compareAndSet(false, true)) {
+                thisLogger().warn("Could not check the Claude usage files: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /**
      * Pooled thread: maps [tab] to its account, reads that account's usage, and publishes the result for [seq]. A
      * request that is already superseded skips the reads. A null [tab] hides the widget without any read. A failure
      * hides the widget, so that the figures of an earlier chat never stay on screen. It is logged by its exception
@@ -115,7 +157,7 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
                 ChatUsageResolver.resolve(
                     tab,
                     profiles,
-                    SessionAccountLookup(paths)::accountOf,
+                    SessionAccountLookup(paths)::accountsOf,
                     UsageStore(paths)::load,
                 )
             }
@@ -176,6 +218,12 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
 
         /** Seconds between two periodic refreshes; a selection change refreshes at once in between. */
         private const val REFRESH_SECONDS = 20L
+
+        /**
+         * Milliseconds between two checks of the bridge's files ([checkFiles]). A check only stats the files, so a
+         * short period is cheap. It is what lets the widget follow an account switch or a finished reply quickly.
+         */
+        private const val CHANGE_CHECK_MILLIS = 500L
 
         /** Warning logged once per agent id when a chat of this plugin cannot be matched to a Claude account. */
         private fun unmatchedLog(agentId: String?): String =

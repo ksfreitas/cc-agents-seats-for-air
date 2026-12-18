@@ -130,8 +130,8 @@ internal class UsageBarsComponent(private val onClick: () -> Unit) : JComponent(
         /** Gap between the two bars, before scaling. */
         const val BAR_GAP = 3
 
-        /** Horizontal padding on each side of the graphic, before scaling. */
-        const val PADDING = 4
+        /** Horizontal space on each side of the graphic, in unscaled pixels. */
+        const val PADDING = 8
 
         /** Classpath resource of the plugin logo. */
         const val LOGO_RESOURCE = "/agentIcon/cc-agents-seats.svg"

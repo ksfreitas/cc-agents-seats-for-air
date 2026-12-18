@@ -61,6 +61,8 @@ class FakeNullSessionId {
 class FakeAgentIdNullWithPath {
     fun getAgentId(): String? = null
 
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
     fun getPath(): String = "4/acp.registry.cc-agents-seats-personal-f1f6/single/tab-1"
 }
 
@@ -68,6 +70,8 @@ class FakeAgentIdNullWithPath {
 class FakeAgentIdWithOtherPath {
     fun getAgentId(): String = "cc-agents-seats-work"
 
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
     fun getPath(): String = "4/acp.registry.other-agent/single/tab-1"
 }
 
@@ -75,26 +79,36 @@ class FakeAgentIdWithOtherPath {
 class FakeAgentIdEmptyWithPath {
     fun getAgentId(): String = ""
 
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
     fun getPath(): String = "4/acp.registry.cc-agents-seats-personal-f1f6/single/tab-1"
 }
 
 /** A chat tab with no agent id getter, only a path that names the agent. */
 class FakePathOnly {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
     fun getPath(): String = "4/acp.registry.cc-agents-seats-personal-f1f6/single/tab-1"
 }
 
 /** A chat tab whose path has a blank agent segment. */
 class FakeBlankAgentPath {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
     fun getPath(): String = "4//single/tab-1"
 }
 
 /** A chat tab whose path has fewer than four segments. */
 class FakeShortPath {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
     fun getPath(): String = "4/agent-a/tab"
 }
 
 /** A chat tab whose path getter throws. */
 class FakePathThrows {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
     fun getPath(): String = throw IllegalStateException("unreadable")
 }
 
