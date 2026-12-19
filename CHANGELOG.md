@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.41] - 2026-12-19
+
 ### Added
 
 - A per-account **Terminal MCP** column in Settings, on by default, gives the account's chats the MCP servers added in the terminal at user scope. The plugin passes `~/.claude.json` to `claude` without reading it; when `claude` refuses the file, the chat silently restarts without it.
@@ -17,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - An exit of `claude` that dies at launch is no longer lost: the chat shows it, or restarts once without the terminal's servers when the file caused it.
+- A `Write` tool call can no longer show the content of `~/.claude.json` in the diff preview, like the credentials file.
 
 ## [0.1.40] - 2026-12-18
 
