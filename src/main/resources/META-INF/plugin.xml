@@ -8,6 +8,12 @@
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
+    <p>0.1.43</p>
+    <ul>
+      <li>Added: each account can have its own mascot color, chosen in the new Icon color column in Settings. It shows in the agent picker, on the chat tabs and in the usage widget.</li>
+      <li>Changed: the orange of the mascot is slightly darker for contrast.</li>
+      <li>Fixed: Claude Code's next-prompt suggestion now fills the input box of a chat started from the new-chat screen, and a suggestion that arrives a little late is still accepted.</li>
+    </ul>
     <p>0.1.42</p>
     <ul>
       <li>Changed: the vendor and the agent author shown in Air are now KSFREITAS Software.</li>
