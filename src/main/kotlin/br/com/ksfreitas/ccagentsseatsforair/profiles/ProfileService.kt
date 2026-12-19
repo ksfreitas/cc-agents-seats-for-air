@@ -4,6 +4,7 @@ import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileValidationException
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
@@ -66,6 +67,14 @@ class ProfileService {
      */
     fun setUseTerminalMcp(values: Map<String, Boolean>) {
         ops.setUseTerminalMcp(values)
+    }
+
+    /**
+     * Sets, for each profile id in [values], the color of that account's mascot. The Air agents are synced,
+     * because the catalog depends on the color.
+     */
+    fun setIconColors(values: Map<String, MascotColor>) {
+        ops.setIconColors(values)
     }
 
     /** Sets whether Claude Code's next-prompt suggestions are shown in the chat input. */

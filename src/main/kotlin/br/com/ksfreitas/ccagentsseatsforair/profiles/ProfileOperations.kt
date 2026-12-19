@@ -2,6 +2,7 @@ package br.com.ksfreitas.ccagentsseatsforair.profiles
 
 import br.com.ksfreitas.ccagentsseatsforair.acp.SyncResult
 import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileValidationException
@@ -101,6 +102,15 @@ internal class ProfileOperations(
      */
     fun setUseTerminalMcp(values: Map<String, Boolean>) {
         store().setUseTerminalMcp(values)
+    }
+
+    /**
+     * Sets, for each profile id in [values], the color of that account's mascot. The catalog depends on the color,
+     * so the Air agents are synced after the save.
+     */
+    fun setIconColors(values: Map<String, MascotColor>) {
+        store().setIconColors(values)
+        syncAgents()
     }
 
     /**

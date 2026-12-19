@@ -4,12 +4,14 @@ import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
 import br.com.ksfreitas.ccagentsseatsforair.air.PromptSuggestionWatcher
 import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
+import br.com.ksfreitas.ccagentsseatsforair.icons.ChatTabIconRefresher
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
 import br.com.ksfreitas.ccagentsseatsforair.shared.IdeEntrypointSetting
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import com.intellij.ide.util.PropertiesComponent
+import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
@@ -26,6 +28,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class CcAgentsSeatsForAirStartup : ProjectActivity {
     override suspend fun execute(project: Project) {
+        // Per project, so it sits above the once-per-session guard below, which returns for every project after the first.
+        // Its own try, so a failure here never stops the steps below.
+        try {
+            project.service<ChatTabIconRefresher>().start()
+        } catch (e: Exception) {
+            log.warn("The chat tab colors could not be started: ${e.javaClass.simpleName}")
+        }
         if (!ran.compareAndSet(false, true)) return
         // Its own try, so a failure here never stops the steps below.
         try {

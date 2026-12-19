@@ -1,6 +1,7 @@
 package br.com.ksfreitas.ccagentsseatsforair.settings
 
 import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 
 // Pure rules of the accounts table of the settings page, kept apart from the platform
@@ -79,6 +80,47 @@ internal fun terminalMcpValue(
     saved: Map<String, Boolean>,
     fallback: Boolean,
 ): Boolean = pending[id] ?: saved[id] ?: fallback
+
+/**
+ * Returns the icon color edits that are not applied yet: the pending colors that differ from the saved ones.
+ * Ids that [pending] holds but [saved] does not are ignored, and so are ids whose pending color equals the saved one.
+ */
+internal fun colorChanges(saved: Map<String, MascotColor>, pending: Map<String, MascotColor>): Map<String, MascotColor> =
+    pending.filter { (id, color) -> saved.containsKey(id) && saved[id] != color }
+
+/**
+ * Returns the icon color state after a save that wrote [changes], as the pair (saved, pending). The saved colors
+ * take [changes]. A pending entry is removed only when it equals the color that was saved; an edit made while the
+ * save ran, with another color, stays pending. The input maps are not changed.
+ */
+internal fun colorsAfterSave(
+    saved: Map<String, MascotColor>,
+    pending: Map<String, MascotColor>,
+    changes: Map<String, MascotColor>,
+): Pair<Map<String, MascotColor>, Map<String, MascotColor>> {
+    val newSaved = saved + changes
+    // A pending id that has no change keeps its entry, because changes[id] is null then.
+    val newPending = pending.filter { (id, color) -> changes[id] != color }
+    return newSaved to newPending
+}
+
+/**
+ * The icon color an account shows: its pending pick, else its saved color, else [fallback]. A pending pick wins
+ * over the saved color.
+ */
+internal fun colorValue(
+    id: String,
+    pending: Map<String, MascotColor>,
+    saved: Map<String, MascotColor>,
+    fallback: MascotColor,
+): MascotColor = pending[id] ?: saved[id] ?: fallback
+
+/**
+ * The icon color of an account that is not saved yet: the first color not used by a saved account
+ * ([savedColors]) or by an earlier account of the draft ([draftColorsSoFar]), see [MascotColor.firstUnused].
+ */
+internal fun draftColor(savedColors: Collection<MascotColor>, draftColorsSoFar: Collection<MascotColor>): MascotColor =
+    MascotColor.firstUnused(savedColors + draftColorsSoFar)
 
 /**
  * What Apply must write for the account list: the result of [AccountDraft.plan]. Ids of [additions] and in

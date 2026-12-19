@@ -1,6 +1,7 @@
 package br.com.ksfreitas.ccagentsseatsforair.usage
 
-import com.intellij.openapi.util.IconLoader
+import br.com.ksfreitas.ccagentsseatsforair.icons.MascotIcons
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import com.intellij.ui.JBColor
 import com.intellij.util.IconUtil
 import com.intellij.util.ui.JBUI
@@ -12,18 +13,20 @@ import java.awt.RenderingHints
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.geom.RoundRectangle2D
-import javax.swing.Icon
 import javax.swing.JComponent
 
 /**
- * Graphic of the usage status bar widget: the CC Agents Seats logo followed by two thin bars, the 5-hour window on
- * top and the weekly window below. Each bar is a track filled by the share of its window that is used, in a colour
- * that follows the [BarLevel]. The component paints only the model that [show] stored and does no IO. A click calls
- * [onClick]; the tooltip is the HTML text given to [show].
+ * Graphic of the usage status bar widget: the account's mascot, in the account's icon color, followed by two thin
+ * bars, the 5-hour window on top and the weekly window below. Each bar is a track filled by the share of its window
+ * that is used, in a colour that follows the [BarLevel]. The component paints only the model that [show] stored and
+ * does no IO. A click calls [onClick]; the tooltip is the HTML text given to [show].
  */
 internal class UsageBarsComponent(private val onClick: () -> Unit) : JComponent() {
     /** The bars last given to [show]; null until the first call, when only the logo is painted. */
     private var model: UsageBarsModel? = null
+
+    /** The color of the logo given to the last [show]; orange until the first call. */
+    private var logoColor: MascotColor = MascotColor.ORANGE
 
     init {
         isOpaque = false
@@ -37,9 +40,13 @@ internal class UsageBarsComponent(private val onClick: () -> Unit) : JComponent(
         )
     }
 
-    /** Stores [model] and sets [tooltip] as the HTML tooltip, then asks for a new layout and paint. EDT only. */
-    fun show(model: UsageBarsModel, tooltip: String) {
+    /**
+     * Stores [model] and [color] (the logo's color), sets [tooltip] as the HTML tooltip, then asks for a new layout and
+     * paint. EDT only.
+     */
+    fun show(model: UsageBarsModel, tooltip: String, color: MascotColor) {
         this.model = model
+        logoColor = color
         toolTipText = tooltip
         revalidate()
         repaint()
@@ -81,7 +88,7 @@ internal class UsageBarsComponent(private val onClick: () -> Unit) : JComponent(
         val barGap = JBUI.scale(BAR_GAP)
         val left = ((width - contentWidth()) / 2).coerceAtLeast(0)
         val logoY = (height - logoSide) / 2
-        IconUtil.toSize(logo, logoSide, logoSide).paintIcon(this, g2, left, logoY)
+        IconUtil.toSize(MascotIcons.of(logoColor), logoSide, logoSide).paintIcon(this, g2, left, logoY)
 
         val bars = model ?: return
         val barsX = left + logoSide + JBUI.scale(LOGO_GAP)
@@ -132,12 +139,6 @@ internal class UsageBarsComponent(private val onClick: () -> Unit) : JComponent(
 
         /** Horizontal space on each side of the graphic, in unscaled pixels. */
         const val PADDING = 8
-
-        /** Classpath resource of the plugin logo. */
-        const val LOGO_RESOURCE = "/agentIcon/cc-agents-seats.svg"
-
-        /** Loaded on first use, then shared by every instance. */
-        val logo: Icon by lazy { IconLoader.getIcon(LOGO_RESOURCE, UsageBarsComponent::class.java) }
 
         val trackColor = JBColor(0xD5D7DB, 0x3C3F41)
         val normalColor = JBColor(0x3574F0, 0x548AF7)

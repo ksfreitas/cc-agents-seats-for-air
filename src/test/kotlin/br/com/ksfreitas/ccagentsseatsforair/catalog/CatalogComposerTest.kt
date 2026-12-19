@@ -2,6 +2,7 @@ package br.com.ksfreitas.ccagentsseatsforair.catalog
 
 import br.com.ksfreitas.ccagentsseatsforair.acp.AcpJsonSync
 import br.com.ksfreitas.ccagentsseatsforair.shared.JsonFiles
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -200,6 +201,72 @@ class CatalogComposerTest {
         assertEquals("proprietary", entry.str("license"))
         assertEquals("https://plugins.jetbrains.com/plugin/37394-cc-agents-seats-for-air", entry.str("website"))
         assertEquals("http://127.0.0.1:51234/cc-agents-seats/0.2.0/icon.svg", entry.str("icon"))
+    }
+
+    @Test
+    fun orangeAccountKeepsThePluginVersionAndTheIconSvg() {
+        val entry = entryFor(CatalogAccount("work", "Work", MascotColor.ORANGE))
+
+        assertEquals("0.2.0", entry.str("version"))
+        assertEquals("http://127.0.0.1:51234/cc-agents-seats/0.2.0/icon.svg", entry.str("icon"))
+    }
+
+    @Test
+    fun blueAccountGetsItsOwnVersionAndIconFile() {
+        val entry = entryFor(CatalogAccount("work", "Work", MascotColor.BLUE))
+
+        assertEquals("0.2.0+blue", entry.str("version"))
+        assertEquals("http://127.0.0.1:51234/cc-agents-seats/0.2.0+blue/icon-blue.svg", entry.str("icon"))
+    }
+
+    @Test
+    fun everyNonOrangeColorGetsItsOwnVersionAndIconFile() {
+        for (color in MascotColor.entries.filterNot { it == MascotColor.ORANGE }) {
+            val entry = entryFor(CatalogAccount("work", "Work", color))
+
+            assertEquals(color.key, "0.2.0+${color.key}", entry.str("version"))
+            assertEquals(
+                color.key,
+                "http://127.0.0.1:51234/cc-agents-seats/0.2.0+${color.key}/icon-${color.key}.svg",
+                entry.str("icon"),
+            )
+        }
+    }
+
+    @Test
+    fun colorChangesOnlyTheVersionAndIconOfTheEntry() {
+        val orange = entryFor(CatalogAccount("work", "Work", MascotColor.ORANGE))
+        val blue = entryFor(CatalogAccount("work", "Work", MascotColor.BLUE))
+
+        assertEquals(orange.keys.toList(), blue.keys.toList())
+        val rest = { entry: JsonObject -> entry.filterKeys { it != "version" && it != "icon" } }
+        assertEquals(rest(orange), rest(blue))
+    }
+
+    @Test
+    fun archiveUrlKeepsThePluginVersionForEveryColor() {
+        for (color in MascotColor.entries) {
+            val target = entryFor(CatalogAccount("work", "Work", color))
+                .obj("distribution").obj("binary").obj("windows-x86_64")
+
+            assertEquals(
+                color.key,
+                "http://127.0.0.1:51234/cc-agents-seats/0.2.0/agent.zip",
+                target.str("archive"),
+            )
+        }
+    }
+
+    @Test
+    fun allOrangeAccountsComposeToTheSameTextAsTheDefaultColor() {
+        val defaults = listOf(CatalogAccount("work", "Work"), CatalogAccount("personal", "Personal"))
+        val explicit = defaults.map { it.copy(color = MascotColor.ORANGE) }
+
+        val expected = CatalogComposer.compose(official, defaults, setup).toString()
+        val actual = CatalogComposer.compose(official, explicit, setup).toString()
+
+        assertEquals(expected, actual)
+        assertEquals(CatalogComposer.fileName(expected), CatalogComposer.fileName(actual))
     }
 
     @Test

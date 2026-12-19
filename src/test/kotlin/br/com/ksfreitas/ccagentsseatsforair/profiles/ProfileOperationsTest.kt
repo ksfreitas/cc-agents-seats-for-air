@@ -1,6 +1,7 @@
 package br.com.ksfreitas.ccagentsseatsforair.profiles
 
 import br.com.ksfreitas.ccagentsseatsforair.shared.CcAgentsSeatsForAirPaths
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
 import org.junit.Assert.assertArrayEquals
@@ -217,6 +218,30 @@ class ProfileOperationsTest {
 
         assertEquals(false, counting.load().find(id)?.useTerminalMcp)
         assertEquals(0, syncCalls)
+    }
+
+    @Test
+    fun setIconColorsPersistsTheValuesAndSyncsTheAirAgents() {
+        var syncCalls = 0
+        val counting = ProfileOperations(
+            paths = { paths },
+            defaultName = { "Pessoal" },
+            locateClaude = { fakeClaude },
+            logout = { _, profile -> loggedOut.add(profile.id) },
+            sync = {
+                syncCalls++
+                null
+            },
+            onAgentsChanged = {},
+            onDataNotDeleted = { notDeleted.add(it) },
+        )
+        val id = counting.add("KSFREITAS").first.id
+        syncCalls = 0
+
+        counting.setIconColors(mapOf(id to MascotColor.BLUE))
+
+        assertEquals(MascotColor.BLUE, counting.load().find(id)?.iconColor)
+        assertEquals(1, syncCalls)
     }
 
     @Test

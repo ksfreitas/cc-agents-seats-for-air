@@ -170,6 +170,8 @@ JetBrains does not document `air.acp.registry.path`. It may change or disappear 
   - the settings in `~/.claude/settings.json`, including enabled plugins. Every account gets them through `--settings ~/.claude/settings.json` each time claude starts for a chat, when that file exists; the account's own folder does not get a copy.
 - A chat uses the account of its agent unless you switch it with the **Account** selector.
 
+**Account colors.** Each account has a mascot color, chosen in the **Icon color** column of the accounts table and saved with **OK** or **Apply**. The color shows on the mascot in Air's agent picker, on the tabs of the account's chats and in the usage widget. The six colors (**Orange**, **Blue**, **Green**, **Purple**, **Rose** and **Gray**) are picked to stay visible on light and dark themes and to stay apart for common color blindness. Existing accounts stay orange, a new account gets the first color that no other account uses, and the agent picker may update a changed color only after it is reopened.
+
 ## Terminal MCP servers
 
 Your accounts can also use the MCP servers you added in the terminal with `claude mcp add`. Each account has a **Terminal MCP** column in the accounts table, at **Settings > AI > Air > CC Agents Seats for Air**. It is on for every account by default. Change it for an account, then click **OK** or **Apply**: new chats use the change, and an open chat uses it the next time its Claude Code process restarts. Adding, renaming, removing and reordering accounts also wait for **OK** or **Apply**, and **Cancel** discards them; **Sign In…**, **Sign Out**, **Refresh Status** and **Repair Sharing** act at once.

@@ -129,6 +129,7 @@
     <notificationGroup id="CC Agents Seats for Air" displayType="BALLOON" key="notification.group.name"/>
     <applicationConfigurable parentId="com.intellij.air.settings" id="br.com.ksfreitas.ccagentsseatsforair.settings" instance="br.com.ksfreitas.ccagentsseatsforair.settings.CcAgentsSeatsForAirConfigurable" key="settings.displayName"/>
     <statusBarWidgetFactory id="CcAgentsSeatsForAirUsage" implementation="br.com.ksfreitas.ccagentsseatsforair.usage.UsageStatusBarWidgetFactory" order="after positionWidget"/>
+    <fileIconPatcher implementation="br.com.ksfreitas.ccagentsseatsforair.icons.ChatTabIconPatcher"/>
   </extensions>
   <applicationListeners>
     <listener class="br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogAppListener" topic="com.intellij.ide.AppLifecycleListener"/>

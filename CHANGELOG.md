@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Each account can have its own mascot color (Orange, Blue, Green, Purple, Rose or Gray), chosen in Settings in the new **Icon color** column. The color shows in Air's agent picker, on the chat tabs and in the usage widget; a chat tab follows the account a chat is switched to right away. The six colors were picked for contrast on light and dark themes and for color blindness. New accounts get the first unused color; existing accounts stay orange.
+
+### Changed
+
+- The orange of the mascot is slightly darker (`#D4704F` instead of `#D97757`) to keep enough contrast on the light status bar.
+
 ### Fixed
 
 - Claude Code's next-prompt suggestion now fills the input box of a chat started from Air's new-chat screen, and a suggestion that arrives up to 30 s after the reply is no longer dropped (#2).

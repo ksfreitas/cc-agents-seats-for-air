@@ -7,6 +7,7 @@ import br.com.ksfreitas.ccagentsseatsforair.air.FakeCatalog
 import br.com.ksfreitas.ccagentsseatsforair.air.FakeLocalIdentity
 import br.com.ksfreitas.ccagentsseatsforair.air.FakeSessionSummary
 import br.com.ksfreitas.ccagentsseatsforair.air.FakeSnapshot
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.UsageSnapshot
 import org.junit.Assert.assertEquals
@@ -17,6 +18,12 @@ class ChatUsageResolverTest {
     private val profiles = listOf(
         Profile("default", "Default", null, ""),
         Profile("work", "Work", null, ""),
+    )
+
+    /** The same two accounts with colors other than the default orange, so a test can tell which color was used. */
+    private val coloredProfiles = listOf(
+        Profile("default", "Default", null, "", iconColor = MascotColor.GREEN),
+        Profile("work", "Work", null, "", iconColor = MascotColor.BLUE),
     )
 
     /** A session with no switched account. */
@@ -67,8 +74,36 @@ class ChatUsageResolverTest {
         val usageOf: (String) -> UsageSnapshot? = { profileId -> if (profileId == "work") workUsage else null }
 
         assertEquals(
-            ChatUsage.Shown(workUsage, "Work"),
+            ChatUsage.Shown(workUsage, "Work", MascotColor.ORANGE),
             ChatUsageResolver.resolve(tab, profiles, noSwitch, usageOf),
+        )
+    }
+
+    @Test
+    fun `a chat of a profile shows the color of that profile`() {
+        val workUsage = snapshot("work")
+        val tab = AirChatTab(sessionId = null, agentId = "cc-agents-seats-work")
+        val usageOf: (String) -> UsageSnapshot? = { profileId -> if (profileId == "work") workUsage else null }
+
+        assertEquals(
+            ChatUsage.Shown(workUsage, "Work", MascotColor.BLUE),
+            ChatUsageResolver.resolve(tab, coloredProfiles, noSwitch, usageOf),
+        )
+    }
+
+    @Test
+    fun `a switched chat shows the color of the switched profile, not the color of the agent`() {
+        val defaultUsage = snapshot("default")
+        // The agent belongs to Work (blue); the chat was switched to Default (green), so green is expected.
+        val tab = AirChatTab(sessionId = "s1", agentId = "cc-agents-seats-work")
+        val switchedToDefault: (String) -> List<String> = { sessionId ->
+            if (sessionId == "s1") listOf("default") else emptyList()
+        }
+        val usageOf: (String) -> UsageSnapshot? = { profileId -> if (profileId == "default") defaultUsage else null }
+
+        assertEquals(
+            ChatUsage.Shown(defaultUsage, "Default", MascotColor.GREEN),
+            ChatUsageResolver.resolve(tab, coloredProfiles, switchedToDefault, usageOf),
         )
     }
 
@@ -82,7 +117,7 @@ class ChatUsageResolverTest {
         val usageOf: (String) -> UsageSnapshot? = { profileId -> if (profileId == "default") defaultUsage else null }
 
         assertEquals(
-            ChatUsage.Shown(defaultUsage, "Default"),
+            ChatUsage.Shown(defaultUsage, "Default", MascotColor.ORANGE),
             ChatUsageResolver.resolve(tab, profiles, switchedToDefault, usageOf),
         )
     }
@@ -95,7 +130,7 @@ class ChatUsageResolverTest {
         val usageOf: (String) -> UsageSnapshot? = { profileId -> if (profileId == "work") workUsage else null }
 
         assertEquals(
-            ChatUsage.Shown(workUsage, "Work"),
+            ChatUsage.Shown(workUsage, "Work", MascotColor.ORANGE),
             ChatUsageResolver.resolve(tab, profiles, switchedToGhost, usageOf),
         )
     }
@@ -124,7 +159,7 @@ class ChatUsageResolverTest {
         }
 
         assertEquals(
-            ChatUsage.Shown(workUsage, "Work"),
+            ChatUsage.Shown(workUsage, "Work", MascotColor.ORANGE),
             ChatUsageResolver.resolve(tab, profiles, switchedToWork, usageOf),
         )
     }
@@ -133,7 +168,10 @@ class ChatUsageResolverTest {
     fun `a profile without usage yet is shown with no snapshot under its name`() {
         val tab = AirChatTab(sessionId = null, agentId = "cc-agents-seats-work")
 
-        assertEquals(ChatUsage.Shown(null, "Work"), ChatUsageResolver.resolve(tab, profiles, noSwitch, noUsage))
+        assertEquals(
+            ChatUsage.Shown(null, "Work", MascotColor.ORANGE),
+            ChatUsageResolver.resolve(tab, profiles, noSwitch, noUsage),
+        )
     }
 
     @Test
@@ -168,7 +206,7 @@ class ChatUsageResolverTest {
         val usageOf: (String) -> UsageSnapshot? = { profileId -> if (profileId == "work") workUsage else null }
 
         assertEquals(
-            ChatUsage.Shown(workUsage, "Work"),
+            ChatUsage.Shown(workUsage, "Work", MascotColor.ORANGE),
             ChatUsageResolver.resolve(tab, profiles, noSwitch, usageOf),
         )
     }

@@ -561,6 +561,86 @@ class ProfileStoreTest {
     }
 
     @Test
+    fun `a profiles file written before iconColor loads every profile as orange and is not rewritten`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val defaultFolder = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir("default"))
+        val workFolder = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir("work-1234"))
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"claudePath":null,"promptSuggestions":false,"profiles":[{"id":"default","name":"Pessoal","configDir":"$defaultFolder","createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":true},{"id":"work-1234","name":"Trabalho","configDir":"$workFolder","createdAt":"2026-12-14T09:00:00Z","useTerminalMcp":false}]}""",
+        )
+        val before = Files.readAllBytes(paths.profilesFile)
+
+        val loaded = storeIn(paths).load()
+
+        assertEquals(listOf(MascotColor.ORANGE, MascotColor.ORANGE), loaded.profiles.map { it.iconColor })
+        assertTrue(Files.readAllBytes(paths.profilesFile).contentEquals(before))
+    }
+
+    @Test
+    fun `an unknown or non-string iconColor loads as orange`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val defaultFolder = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir("default"))
+        // Each value is written fresh, because a load can rewrite the file.
+        for (value in listOf("\"pink\"", "\"Blue\"", "1", "true", "{\"key\":\"blue\"}", "[\"blue\"]", "null")) {
+            Files.writeString(
+                paths.profilesFile,
+                """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":"$defaultFolder","createdAt":"2026-12-13T12:00:00Z","iconColor":$value}]}""",
+            )
+
+            assertEquals(MascotColor.ORANGE, storeIn(paths).load().find("default")?.iconColor, "iconColor $value")
+        }
+    }
+
+    @Test
+    fun `add gives the first color no account uses`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val store = storeIn(paths)
+        store.load("Pessoal")
+
+        val blue = store.add("Trabalho")
+        val green = store.add("Casa")
+
+        assertEquals(MascotColor.BLUE, blue.iconColor)
+        assertEquals(MascotColor.GREEN, green.iconColor)
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("\"orange\"", written["profiles"]?.jsonArray?.get(0)?.jsonObject?.get("iconColor").toString())
+        assertEquals("\"blue\"", written["profiles"]?.jsonArray?.get(1)?.jsonObject?.get("iconColor").toString())
+        assertEquals("\"green\"", written["profiles"]?.jsonArray?.get(2)?.jsonObject?.get("iconColor").toString())
+    }
+
+    @Test
+    fun `setIconColors changes only the given ids and keeps other fields and unknown fields`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val defaultFolder = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir("default"))
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"claudePath":"/opt/claude","promptSuggestions":true,"x-extra":{"keep":true},"profiles":[{"id":"default","name":"Pessoal","configDir":"$defaultFolder","createdAt":"2026-12-13T12:00:00Z","iconColor":"gray"},{"id":"work","name":"Trabalho","configDir":null,"createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":false,"iconColor":"blue","extra":1},{"id":"home","name":"Casa","configDir":null,"createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
+        val before = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+
+        storeIn(paths).setIconColors(mapOf("work" to MascotColor.ROSE, "missing" to MascotColor.GRAY))
+
+        val after = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        val beforeProfiles = before["profiles"]?.jsonArray
+        val afterProfiles = after["profiles"]?.jsonArray
+        // The given id gets the new color; its other fields, including the unknown one, are unchanged.
+        assertEquals("\"rose\"", afterProfiles?.get(1)?.jsonObject?.get("iconColor").toString())
+        assertEquals(
+            beforeProfiles?.get(1)?.jsonObject?.filterKeys { it != "iconColor" },
+            afterProfiles?.get(1)?.jsonObject?.filterKeys { it != "iconColor" },
+        )
+        assertEquals("1", afterProfiles?.get(1)?.jsonObject?.get("extra").toString())
+        // Ids that were not given keep their profile objects as they were, including the missing iconColor.
+        assertEquals(beforeProfiles?.get(0), afterProfiles?.get(0))
+        assertEquals("\"gray\"", afterProfiles?.get(0)?.jsonObject?.get("iconColor").toString())
+        assertEquals(beforeProfiles?.get(2), afterProfiles?.get(2))
+        assertNull(afterProfiles?.get(2)?.jsonObject?.get("iconColor"))
+        // The top-level fields stay as they were.
+        assertEquals(before.filterKeys { it != "profiles" }, after.filterKeys { it != "profiles" })
+    }
+
+    @Test
     fun `slugify removes accents and symbols and falls back to profile`() {
         assertEquals("acao-co", ProfileStore.slugify("Ação & Co"))
         assertEquals("profile", ProfileStore.slugify("***"))

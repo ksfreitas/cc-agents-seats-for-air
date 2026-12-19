@@ -1,6 +1,7 @@
 package br.com.ksfreitas.ccagentsseatsforair.catalog
 
 import br.com.ksfreitas.ccagentsseatsforair.acp.AcpJsonSync
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -10,8 +11,11 @@ import kotlinx.serialization.json.buildJsonObject
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
-/** An account that becomes one agent of the merged catalog. */
-data class CatalogAccount(val profileId: String, val name: String)
+/**
+ * An account that becomes one agent of the merged catalog. [color] is the color of its icon; orange keeps the plugin
+ * version and `icon.svg`, any other color gets its own version and icon file.
+ */
+data class CatalogAccount(val profileId: String, val name: String, val color: MascotColor = MascotColor.ORANGE)
 
 /** Everything [CatalogComposer.compose] needs besides the official catalog and the accounts. */
 data class CatalogSetup(
@@ -19,7 +23,7 @@ data class CatalogSetup(
     val platformKey: String,
     /** Loopback port of the local catalog server. */
     val port: Int,
-    /** Plugin version, used in the server URLs and in every entry. */
+    /** Plugin version, used in the server URLs and in the entries (a non-orange entry adds a color suffix). */
     val version: String,
     /** Absolute path of the IDE java executable, used as `cmd`. */
     val javaPath: String,
@@ -122,15 +126,22 @@ object CatalogComposer {
     private fun agentEntry(account: CatalogAccount, taken: MutableSet<String>, setup: CatalogSetup): JsonObject {
         val origin = "http://127.0.0.1:${setup.port}/cc-agents-seats/${setup.version}"
         val args = AcpJsonSync.bridgeArgs(account.profileId, setup.bridgeJar, setup.localeTag)
+        // Air caches icons by agent id and version, so only a new version makes it fetch a recolored
+        // icon. Orange keeps the plugin version and `icon.svg`; any other color gets `<version>+<key>`
+        // and `icon-<key>.svg`.
+        val orange = account.color == MascotColor.ORANGE
+        val version = if (orange) setup.version else "${setup.version}+${account.color.key}"
+        val iconFile = if (orange) "icon.svg" else "icon-${account.color.key}.svg"
+        val iconOrigin = "http://127.0.0.1:${setup.port}/cc-agents-seats/$version"
         return buildJsonObject {
             put("id", JsonPrimitive(agentId(account.profileId, taken)))
             put("name", JsonPrimitive(AcpJsonSync.NAME_PREFIX + account.name))
-            put("version", JsonPrimitive(setup.version))
+            put("version", JsonPrimitive(version))
             put("description", JsonPrimitive(setup.description(account.name)))
             put("authors", buildJsonArray { add(JsonPrimitive(AUTHOR)) })
             put("license", JsonPrimitive(LICENSE))
             put("website", JsonPrimitive(WEBSITE))
-            put("icon", JsonPrimitive("$origin/icon.svg"))
+            put("icon", JsonPrimitive("$iconOrigin/$iconFile"))
             put(
                 "distribution",
                 buildJsonObject {

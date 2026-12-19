@@ -3,6 +3,7 @@ package br.com.ksfreitas.ccagentsseatsforair.catalog
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirBundle
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
 import br.com.ksfreitas.ccagentsseatsforair.notifications.CcAgentsSeatsForAirNotifier
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
 import kotlinx.serialization.json.JsonObject
 import java.nio.file.Path
@@ -30,8 +31,8 @@ interface CatalogServer {
     /** Binds to loopback, on [preferredPort] when free, and returns the bound port. */
     fun start(preferredPort: Int?): Int
 
-    /** Replaces what the server serves. */
-    fun publish(version: String, zip: ByteArray, icon: ByteArray)
+    /** Replaces what the server serves: the archive of [version] and one icon per palette color. */
+    fun publish(version: String, zip: ByteArray, icons: Map<MascotColor, ByteArray>)
 
     /** Stops the server. Does nothing when it is not running. */
     fun stop()
@@ -41,7 +42,8 @@ interface CatalogServer {
 class LoopbackCatalogServer(private val delegate: LocalCatalogServer = LocalCatalogServer()) : CatalogServer {
     override fun start(preferredPort: Int?): Int = delegate.start(preferredPort)
 
-    override fun publish(version: String, zip: ByteArray, icon: ByteArray) = delegate.publish(version, zip, icon)
+    override fun publish(version: String, zip: ByteArray, icons: Map<MascotColor, ByteArray>) =
+        delegate.publish(version, zip, icons)
 
     override fun stop() = delegate.stop()
 }
@@ -108,7 +110,7 @@ class ProductionCatalogDeps : CatalogDeps {
     // The default profile gets its display name from the profile.default.name bundle key, as everywhere else.
     override fun accounts(): List<CatalogAccount> =
         ProfileStore(paths).load(CcAgentsSeatsForAirBundle.message("profile.default.name")).profiles
-            .map { CatalogAccount(it.id, it.name) }
+            .map { CatalogAccount(it.id, it.name, it.iconColor) }
 
     override fun platformKey(): String? = CatalogPlatform.current()
 

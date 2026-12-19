@@ -1,5 +1,6 @@
 package br.com.ksfreitas.ccagentsseatsforair.catalog
 
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -542,10 +543,13 @@ class AgentCatalogServiceTest {
             return boundPort
         }
 
-        override fun publish(version: String, zip: ByteArray, icon: ByteArray) {
+        override fun publish(version: String, zip: ByteArray, icons: Map<MascotColor, ByteArray>) {
             assertTrue(running)
             assertEquals("1.2.3", version)
-            assertTrue(zip.isNotEmpty() && icon.isNotEmpty())
+            assertTrue(zip.isNotEmpty())
+            // One icon per palette color, each non-empty, so every account color can be served.
+            assertEquals(MascotColor.entries.toSet(), icons.keys)
+            assertTrue(icons.values.all { it.isNotEmpty() })
         }
 
         override fun stop() {

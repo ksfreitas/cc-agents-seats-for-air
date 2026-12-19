@@ -5,10 +5,12 @@ import br.com.ksfreitas.ccagentsseatsforair.air.PromptSuggestionWatcher
 import br.com.ksfreitas.ccagentsseatsforair.catalog.AgentCatalogService
 import br.com.ksfreitas.ccagentsseatsforair.catalog.CatalogTexts
 import br.com.ksfreitas.ccagentsseatsforair.claude.ClaudeCli
+import br.com.ksfreitas.ccagentsseatsforair.icons.MascotIcons
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
 import br.com.ksfreitas.ccagentsseatsforair.shared.ClaudeLocator
 import br.com.ksfreitas.ccagentsseatsforair.shared.CorruptJsonException
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.shared.NameError
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
@@ -46,17 +48,25 @@ import com.intellij.util.ui.ListTableModel
 import java.awt.Component
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import javax.swing.DefaultCellEditor
+import javax.swing.DefaultListCellRenderer
 import javax.swing.Icon
+import javax.swing.JComboBox
 import javax.swing.JComponent
+import javax.swing.JLabel
+import javax.swing.JList
 import javax.swing.ListSelectionModel
+import javax.swing.table.TableCellEditor
+import javax.swing.table.TableCellRenderer
 
 /**
  * Settings > AI > Air > CC Agents Seats for Air: the Claude accounts (add, rename, remove, reorder, sign in,
- * sign out, refresh, repair sharing), the claude executable path, the prompt suggestions option and the Terminal
- * MCP column. Sign In and Sign Out are enabled by the state of the selected account.
+ * sign out, refresh, repair sharing), the claude executable path, the prompt suggestions option, the Terminal
+ * MCP column and the icon color column. Sign In and Sign Out are enabled by the state of the selected account.
  *
- * All edits (accounts: add, rename, remove, reorder; claude path; prompt suggestions; Terminal MCP column) are saved
- * only with OK or Apply, and dropped by Cancel. Sign In, Sign Out, Refresh Status and Repair Sharing act at once.
+ * All edits (accounts: add, rename, remove, reorder; claude path; prompt suggestions; Terminal MCP column; icon
+ * color) are saved only with OK or Apply, and dropped by Cancel. Sign In, Sign Out, Refresh Status and Repair
+ * Sharing act at once.
  * Service, process and locator calls run on pooled threads; the UI is updated on the EDT.
  */
 class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBundle.message("settings.displayName")) {
@@ -77,6 +87,40 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         override fun valueOf(item: Row): String = item.profile.name
     }
 
+    /**
+     * The icon color of each account, shown as the mascot in that color with its name. Editing it only records the
+     * pick, and Apply saves it. An account added in this dialog shows the color it will get, see [shownIconColors].
+     */
+    private val iconColorColumn = object : ColumnInfo<Row, MascotColor>(CcAgentsSeatsForAirBundle.message("settings.column.iconColor")) {
+        /** The drop-down that draws the cells; it is reused for every cell, so it is set to the cell's color each time. */
+        private val cellCombo = colorComboBox()
+
+        override fun valueOf(item: Row): MascotColor = shownIconColors()[item.profile.id] ?: MascotColor.ORANGE
+
+        override fun setValue(item: Row, value: MascotColor) {
+            pendingColors[item.profile.id] = value
+            // Makes the Settings dialog ask isModified() again, so that Apply is enabled.
+            ActivityTracker.getInstance().inc()
+        }
+
+        override fun isCellEditable(item: Row): Boolean = true
+
+        override fun getColumnClass(): Class<*> = MascotColor::class.java
+
+        // The cells and the editor are both drop-downs of the palette, so a cell looks like the editor it opens.
+        override fun getRenderer(item: Row): TableCellRenderer = TableCellRenderer { cellTable, value, isSelected, _, _, _ ->
+            cellCombo.apply {
+                selectedItem = value
+                background = if (isSelected) cellTable.selectionBackground else cellTable.background
+                foreground = if (isSelected) cellTable.selectionForeground else cellTable.foreground
+            }
+        }
+
+        override fun getEditor(item: Row): TableCellEditor = DefaultCellEditor(colorComboBox())
+
+        override fun getTooltipText(): String = CcAgentsSeatsForAirBundle.message("settings.column.iconColor.tooltip")
+    }
+
     private val stateColumn = object : ColumnInfo<Row, String>(CcAgentsSeatsForAirBundle.message("settings.column.state")) {
         override fun valueOf(item: Row): String = item.state
     }
@@ -93,6 +137,15 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
      * status check replaces the rows while the user is editing them.
      */
     private val pendingTerminalMcp: MutableMap<String, Boolean> = mutableMapOf()
+
+    /** Icon color of each account, keyed by profile id: what profiles.json has. Filled by [updateIconColors]. */
+    private val savedColors: MutableMap<String, MascotColor> = mutableMapOf()
+
+    /**
+     * Icon color picks not applied yet, keyed by profile id. Like [pendingTerminalMcp], they live outside [Row], because
+     * a status check replaces the rows while the user is editing them.
+     */
+    private val pendingColors: MutableMap<String, MascotColor> = mutableMapOf()
 
     /**
      * The Terminal MCP checkbox of each account. It shows the pending edit, else the saved value, else the profile's
@@ -115,7 +168,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         override fun getTooltipText(): String = CcAgentsSeatsForAirBundle.message("settings.column.terminalMcp.tooltip")
     }
 
-    private val tableModel = ListTableModel<Row>(nameColumn, stateColumn, methodColumn, terminalMcpColumn)
+    private val tableModel = ListTableModel<Row>(nameColumn, iconColorColumn, stateColumn, methodColumn, terminalMcpColumn)
     private val table = JBTable(tableModel).apply {
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         // The Terminal MCP column is narrow: its preferred and maximum width are its header text plus some padding.
@@ -124,6 +177,16 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         columnModel.getColumn(tableModel.columnCount - 1).apply {
             preferredWidth = columnWidth
             maxWidth = columnWidth
+        }
+        // The icon color column is the second one. It fits its header or its widest color (icon, gap and name), plus
+        // some padding for the drop-down arrow.
+        val metrics = header.getFontMetrics(header.font)
+        val widestColor = MascotColor.entries.maxOf { metrics.stringWidth(CcAgentsSeatsForAirBundle.message(it.bundleKey)) }
+        val colorContentWidth = MascotIcons.of(MascotColor.ORANGE).iconWidth + JBUI.scale(4) + widestColor
+        val colorColumnWidth = maxOf(metrics.stringWidth(iconColorColumn.name), colorContentWidth) + JBUI.scale(24)
+        columnModel.getColumn(1).apply {
+            preferredWidth = colorColumnWidth
+            maxWidth = colorColumnWidth
         }
     }
 
@@ -241,8 +304,9 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** Reloads the bound values and the accounts; the framework calls this when the page opens. */
     override fun reset() {
         super.reset()
-        // Reset drops the account and Terminal MCP edits at once, so they are gone even if the reload below fails.
+        // Reset drops the account, Terminal MCP and icon color edits at once, so they are gone even if the reload below fails.
         pendingTerminalMcp.clear()
+        pendingColors.clear()
         draft = AccountDraft()
         updateCatalogStatus()
         reload(bindValues = true)
@@ -256,20 +320,22 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
 
     /**
      * The DSL bindings compare the controls with the bound values, so the base check covers the executable path
-     * and the prompt suggestion option. The Terminal MCP column is not bound to the DSL, so its pending edits are
-     * checked here, and so are the account edits of the draft.
+     * and the prompt suggestion option. The Terminal MCP and icon color columns are not bound to the DSL, so their
+     * pending edits are checked here, and so are the account edits of the draft.
      */
     override fun isModified(): Boolean =
         super.isModified() ||
             terminalMcpChanges(savedTerminalMcp, pendingTerminalMcp).isNotEmpty() ||
+            colorChanges(savedColors, pendingColors).isNotEmpty() ||
             draft.isModified(savedProfiles)
 
     /**
-     * Saves every pending edit: the account draft, the changed executable path, prompt suggestion option and Terminal
-     * MCP column. The draft is planned on the EDT, then written on [reorderExecutor] in this order, each write in its
-     * own [runSave]: account removals, renames, additions, the account order (only when every addition and removal
-     * succeeded, since its ids must all exist), the Terminal MCP values (edits of a draft account are sent under its
-     * real id), the claude path, and the prompt suggestion option; the prompt suggestion watcher follows the option.
+     * Saves every pending edit: the account draft, the changed executable path, prompt suggestion option, Terminal
+     * MCP column and icon color column. The draft is planned on the EDT, then written on [reorderExecutor] in this
+     * order, each write in its own [runSave]: account removals, renames, additions, the account order (only when every
+     * addition and removal succeeded, since its ids must all exist), the Terminal MCP values (edits of a draft account
+     * are sent under its real id), the icon colors (every added account, and the changed saved ones), the claude path,
+     * and the prompt suggestion option; the prompt suggestion watcher follows the option.
      * On the EDT afterwards, the draft drops what was saved, the saved fields move for the saves that succeeded, a
      * failure and the items that could not be shared are reported, and the accounts reload from the file.
      */
@@ -278,10 +344,14 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         val path = claudePathText.trim()
         val suggestions = promptSuggestionsValue
         val terminalChanges = terminalMcpChanges(savedTerminalMcp, pendingTerminalMcp)
+        val iconColorChanges = colorChanges(savedColors, pendingColors)
         val pathChanged = path != savedClaudePath
         val suggestionsChanged = suggestions != savedPromptSuggestions
         val plan = draft.plan(savedProfiles)
-        if (!pathChanged && !suggestionsChanged && terminalChanges.isEmpty() && plan.isEmpty) return
+        // Each added account is sent with the color it shows in the table, so it always gets an explicit color.
+        val shownColors = shownIconColors()
+        val addedColors = plan.additions.associate { it.id to (shownColors[it.id] ?: MascotColor.ORANGE) }
+        if (!pathChanged && !suggestionsChanged && terminalChanges.isEmpty() && iconColorChanges.isEmpty() && plan.isEmpty) return
 
         val app = ApplicationManager.getApplication()
         reorderExecutor.execute {
@@ -324,6 +394,16 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 }
             }
             val terminalSaved = values.isNotEmpty() && runSave(failures) { service.setUseTerminalMcp(values) }
+            // Icon colors follow the same rules: every added account is sent with its shown color under its real id, and a
+            // saved account only when its color was changed. The colors of a removed account are dropped.
+            val colorValues = mutableMapOf<String, MascotColor>()
+            for ((draftId, color) in addedColors) {
+                added[draftId]?.let { colorValues[it] = color }
+            }
+            for ((id, color) in iconColorChanges) {
+                if (id !in removedPlanned) colorValues[id] = color
+            }
+            val colorsSaved = colorValues.isNotEmpty() && runSave(failures) { service.setIconColors(colorValues) }
             val pathSaved = pathChanged && runSave(failures) { service.setClaudePath(path.takeIf { it.isNotEmpty() }) }
             val suggestionsSaved = suggestionsChanged && runSave(failures) { service.setPromptSuggestions(suggestions) }
             if (suggestionsSaved) PromptSuggestionWatcher.getInstance().apply(suggestions)
@@ -344,10 +424,18 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                     replaceContents(savedTerminalMcp, newSaved)
                     replaceContents(pendingTerminalMcp, newPending)
                 }
+                if (colorsSaved) {
+                    // An edit made while the save ran holds another color and stays pending.
+                    val (newSaved, newPending) = colorsAfterSave(savedColors, pendingColors, colorValues)
+                    replaceContents(savedColors, newSaved)
+                    replaceContents(pendingColors, newPending)
+                }
                 // A draft account that was added now has a real id: its draft entries are no longer needed.
                 for (draftId in added.keys) {
                     savedTerminalMcp.remove(draftId)
                     pendingTerminalMcp.remove(draftId)
+                    savedColors.remove(draftId)
+                    pendingColors.remove(draftId)
                 }
                 if (suggestionsSaved) savedPromptSuggestions = suggestions
                 if (failures.isNotEmpty()) {
@@ -430,6 +518,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         if (!dialog.showAndGet()) return
         draft = draft.remove(profile.id, dialog.deleteData)
         pendingTerminalMcp.remove(profile.id)
+        pendingColors.remove(profile.id)
         refreshTable()
     }
 
@@ -625,6 +714,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         val view = draft.view(config.profiles)
         profiles = view
         updateTerminalMcp(ProfilesConfig(claudePath = null, profiles = view), bindValues)
+        updateIconColors(view, bindValues)
         // The account selected before the reload stays selected; on page open with no selection, the first row is selected.
         val selectedId = selectedRow()?.profile?.id
         tableModel.items = view.map { draftOrCheckingRow(it) }
@@ -653,6 +743,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         val selectedIndex = table.selectedRow
         val selectedId = selectedRow()?.profile?.id
         updateTerminalMcp(ProfilesConfig(claudePath = null, profiles = view), bindValues = false)
+        updateIconColors(view, bindValues = false)
         val existing = tableModel.items.associateBy { it.profile.id }
         tableModel.items = view.map { p -> existing[p.id]?.copy(profile = p) ?: draftOrCheckingRow(p) }
         val index = if (selectedId == null) -1 else tableModel.items.indexOfFirst { it.profile.id == selectedId }
@@ -691,9 +782,47 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     }
 
     /** Makes [target] hold exactly the entries of [source]. The map object itself is kept, so the fields keep their identity. */
-    private fun replaceContents(target: MutableMap<String, Boolean>, source: Map<String, Boolean>) {
+    private fun <V> replaceContents(target: MutableMap<String, V>, source: Map<String, V>) {
         target.clear()
         target.putAll(source)
+    }
+
+    /**
+     * EDT: takes the icon color of each saved account from the loaded accounts, as [updateTerminalMcp] does for the
+     * Terminal MCP values. Draft accounts are left out of [savedColors], so the colors they will get do not count as
+     * used. With [bindValues] (page open and reset) the pending picks are dropped; otherwise they are kept, and only the
+     * accounts without a pending pick take the file's color. Accounts that no longer exist are dropped from both maps.
+     */
+    private fun updateIconColors(accounts: List<Profile>, bindValues: Boolean) {
+        val ids = accounts.map { it.id }.toSet()
+        val keptPending: Map<String, MascotColor> = if (bindValues) emptyMap() else pendingColors.filterKeys { it in ids }
+        val newSaved = savedColors.filterKeys { it in ids }.toMutableMap()
+        for (profile in accounts) {
+            if (!AccountDraft.isDraftId(profile.id) && profile.id !in keptPending) newSaved[profile.id] = profile.iconColor
+        }
+        replaceContents(savedColors, newSaved)
+        replaceContents(pendingColors, keptPending)
+    }
+
+    /**
+     * EDT: the icon color each account of the table shows, keyed by profile id, in table order. A pending pick wins over
+     * the saved color. An account that is not saved yet, without a pending pick, shows the first color not used by the
+     * saved accounts or by the draft accounts above it.
+     */
+    private fun shownIconColors(): Map<String, MascotColor> {
+        val shown = mutableMapOf<String, MascotColor>()
+        val draftColorsAbove = mutableListOf<MascotColor>()
+        for (row in tableModel.items) {
+            val id = row.profile.id
+            if (AccountDraft.isDraftId(id)) {
+                val color = colorValue(id, pendingColors, savedColors, draftColor(savedColors.values, draftColorsAbove))
+                draftColorsAbove.add(color)
+                shown[id] = color
+            } else {
+                shown[id] = colorValue(id, pendingColors, savedColors, MascotColor.ORANGE)
+            }
+        }
+        return shown
     }
 
     /** Refreshes the line under the path field from the path typed there. The check runs off the EDT. */
@@ -796,5 +925,28 @@ private class RemoveAccountDialog(parent: Component, accountName: String) : Dial
     override fun createCenterPanel(): JComponent = panel {
         row { text(question) }
         row { cell(deleteDataBox) }
+    }
+}
+
+/** A drop-down of the palette colors, each one drawn as its mascot icon and its name. Used by the icon color column. */
+private fun colorComboBox(): JComboBox<MascotColor> =
+    JComboBox(MascotColor.entries.toTypedArray()).apply {
+        renderer = MascotColorRenderer()
+    }
+
+/** Draws a palette color as its mascot icon and its name. */
+private class MascotColorRenderer : DefaultListCellRenderer() {
+    override fun getListCellRendererComponent(
+        list: JList<*>?,
+        value: Any?,
+        index: Int,
+        isSelected: Boolean,
+        cellHasFocus: Boolean,
+    ): Component {
+        val label = super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus) as JLabel
+        val color = value as? MascotColor
+        label.icon = color?.let { MascotIcons.of(it) }
+        label.text = color?.let { CcAgentsSeatsForAirBundle.message(it.bundleKey) } ?: ""
+        return label
     }
 }

@@ -1,6 +1,7 @@
 package br.com.ksfreitas.ccagentsseatsforair.settings
 
 import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -177,6 +178,86 @@ class AccountTableRulesTest {
         // Without either, the profile's value is used.
         assertTrue(terminalMcpValue("a", pending = emptyMap(), saved = emptyMap(), fallback = true))
         assertFalse(terminalMcpValue("a", pending = emptyMap(), saved = emptyMap(), fallback = false))
+    }
+
+    @Test
+    fun equalColorMapsGiveNoColorChanges() {
+        val saved = mapOf("a" to MascotColor.ORANGE, "b" to MascotColor.BLUE)
+
+        assertEquals(emptyMap<String, MascotColor>(), colorChanges(saved, saved))
+    }
+
+    @Test
+    fun onlyDifferingKnownColorsAreColorChanges() {
+        val saved = mapOf("a" to MascotColor.ORANGE, "b" to MascotColor.BLUE)
+
+        assertEquals(mapOf("a" to MascotColor.GREEN), colorChanges(saved, mapOf("a" to MascotColor.GREEN, "b" to MascotColor.BLUE)))
+        // A pending color of an id that is not saved is ignored, and so is an id that is only saved.
+        assertEquals(emptyMap<String, MascotColor>(), colorChanges(saved, mapOf("x" to MascotColor.ROSE)))
+        assertEquals(emptyMap<String, MascotColor>(), colorChanges(saved, emptyMap()))
+    }
+
+    @Test
+    fun afterASaveAColorEditMadeMeanwhileWithAnotherColorStaysPending() {
+        // The user picked blue and Apply saves it; meanwhile the user picked orange again.
+        val (newSaved, newPending) = colorsAfterSave(
+            saved = mapOf("a" to MascotColor.ORANGE),
+            pending = mapOf("a" to MascotColor.ORANGE),
+            changes = mapOf("a" to MascotColor.BLUE),
+        )
+
+        assertEquals(mapOf("a" to MascotColor.BLUE), newSaved)
+        assertEquals(mapOf("a" to MascotColor.ORANGE), newPending)
+    }
+
+    @Test
+    fun afterASavePendingColorEqualToTheSavedColorIsRemoved() {
+        val (newSaved, newPending) = colorsAfterSave(
+            saved = mapOf("a" to MascotColor.ORANGE),
+            pending = mapOf("a" to MascotColor.BLUE),
+            changes = mapOf("a" to MascotColor.BLUE),
+        )
+
+        assertEquals(mapOf("a" to MascotColor.BLUE), newSaved)
+        assertEquals(emptyMap<String, MascotColor>(), newPending)
+    }
+
+    @Test
+    fun aPendingColorWithoutAChangeStaysPending() {
+        val (newSaved, newPending) = colorsAfterSave(
+            saved = mapOf("a" to MascotColor.ORANGE, "b" to MascotColor.GREEN),
+            pending = mapOf("b" to MascotColor.ROSE),
+            changes = mapOf("a" to MascotColor.BLUE),
+        )
+
+        assertEquals(mapOf("a" to MascotColor.BLUE, "b" to MascotColor.GREEN), newSaved)
+        assertEquals(mapOf("b" to MascotColor.ROSE), newPending)
+    }
+
+    @Test
+    fun colorValuePrecedenceIsPendingThenSavedThenFallback() {
+        // A pending pick wins over the saved color.
+        assertEquals(
+            MascotColor.BLUE,
+            colorValue("a", pending = mapOf("a" to MascotColor.BLUE), saved = mapOf("a" to MascotColor.ORANGE), fallback = MascotColor.GREEN),
+        )
+        // Without a pending pick, the saved color wins over the fallback.
+        assertEquals(
+            MascotColor.ORANGE,
+            colorValue("a", pending = emptyMap(), saved = mapOf("a" to MascotColor.ORANGE), fallback = MascotColor.GREEN),
+        )
+        // Without either, the fallback is used.
+        assertEquals(MascotColor.GREEN, colorValue("a", pending = emptyMap(), saved = emptyMap(), fallback = MascotColor.GREEN))
+    }
+
+    @Test
+    fun draftColorIsTheFirstColorNotUsedBySavedOrEarlierDraftAccounts() {
+        assertEquals(MascotColor.ORANGE, draftColor(emptyList(), emptyList()))
+        assertEquals(MascotColor.BLUE, draftColor(listOf(MascotColor.ORANGE), emptyList()))
+        // Saved orange and blue, and an earlier draft that took green: the next one is purple.
+        assertEquals(MascotColor.PURPLE, draftColor(listOf(MascotColor.ORANGE, MascotColor.BLUE), listOf(MascotColor.GREEN)))
+        // Every color is used: orange again.
+        assertEquals(MascotColor.ORANGE, draftColor(MascotColor.entries, emptyList()))
     }
 
     // Saved accounts of the AccountDraft tests, in file order.

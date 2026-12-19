@@ -1,5 +1,6 @@
 package br.com.ksfreitas.ccagentsseatsforair.catalog
 
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -123,7 +124,7 @@ class LinkageFailureTest {
     private class NoopServer : CatalogServer {
         override fun start(preferredPort: Int?): Int = 40000
 
-        override fun publish(version: String, zip: ByteArray, icon: ByteArray) = Unit
+        override fun publish(version: String, zip: ByteArray, icons: Map<MascotColor, ByteArray>) = Unit
 
         override fun stop() = Unit
     }

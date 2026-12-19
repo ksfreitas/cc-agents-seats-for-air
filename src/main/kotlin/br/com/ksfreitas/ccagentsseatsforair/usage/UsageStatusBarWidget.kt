@@ -6,6 +6,7 @@ import br.com.ksfreitas.ccagentsseatsforair.air.AirChatTab
 import br.com.ksfreitas.ccagentsseatsforair.air.AirPromptInput
 import br.com.ksfreitas.ccagentsseatsforair.profiles.ProfileService
 import br.com.ksfreitas.ccagentsseatsforair.settings.CcAgentsSeatsForAirConfigurable
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.shared.SessionAccountLookup
 import br.com.ksfreitas.ccagentsseatsforair.shared.UsageStore
 import com.intellij.openapi.application.ApplicationManager
@@ -174,7 +175,7 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
                 is ChatUsage.Shown -> {
                     val bars = UsageBars.model(result.snapshot)
                     val tooltip = UsageText.tooltipHtml(result.snapshot, result.accountName, ::bundleText)
-                    publish(seq, bars to tooltip)
+                    publish(seq, Triple(bars, tooltip, result.color))
                 }
             }
         } catch (e: Exception) {
@@ -189,16 +190,17 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
 
     /**
      * Any thread: hands the result to the EDT, where it is applied only if [seq] is still the latest request. A null
-     * [content] hides the widget; otherwise it is the bars and the tooltip to show.
+     * [content] hides the widget; otherwise it is the bars, the tooltip and the mascot color to show.
      */
-    private fun publish(seq: Long, content: Pair<UsageBarsModel, String>?) {
+    private fun publish(seq: Long, content: Triple<UsageBarsModel, String, MascotColor>?) {
         ApplicationManager.getApplication().invokeLater(
             {
                 if (seq == sequence.get()) {
                     if (content == null) {
                         component.isVisible = false
                     } else {
-                        component.show(content.first, content.second)
+                        val (bars, tooltip, color) = content
+                        component.show(bars, tooltip, color)
                         component.isVisible = true
                     }
                     (component.parent as? JComponent)?.revalidate()

@@ -215,7 +215,7 @@ class AgentCatalogEngine(
         val port = deps.server.start(saved.long("port")?.toInt())
         val version = deps.pluginVersion()
         val zip = AgentArchive.build(AgentAssets.readme())
-        deps.server.publish(version, zip, AgentAssets.icon())
+        deps.server.publish(version, zip, AgentAssets.icons())
         val started = Session(
             platformKey = ready.platformKey,
             port = port,

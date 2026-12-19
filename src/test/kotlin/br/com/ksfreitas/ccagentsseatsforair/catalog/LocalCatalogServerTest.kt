@@ -1,5 +1,6 @@
 package br.com.ksfreitas.ccagentsseatsforair.catalog
 
+import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -28,6 +29,7 @@ class LocalCatalogServerTest {
     private val zipBytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00, 0xFF.toByte(), 0x80.toByte(), 0x7F)
     private val iconBytes = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"/>"
         .toByteArray(Charsets.UTF_8)
+    private val icons = mapOf(MascotColor.ORANGE to iconBytes)
 
     private lateinit var server: LocalCatalogServer
 
@@ -44,7 +46,7 @@ class LocalCatalogServerTest {
     @Test
     fun servesArchiveAndIconForPublishedVersion() {
         val port = server.start(null)
-        server.publish("1.2.3", zipBytes, iconBytes)
+        server.publish("1.2.3", zipBytes, icons)
 
         val zip = send(port, "/cc-agents-seats/1.2.3/agent.zip")
         assertEquals(200, zip.statusCode())
@@ -69,7 +71,7 @@ class LocalCatalogServerTest {
     @Test
     fun returnsNotFoundForWrongPath() {
         val port = server.start(null)
-        server.publish("1.2.3", zipBytes, iconBytes)
+        server.publish("1.2.3", zipBytes, icons)
 
         val response = send(port, "/cc-agents-seats/1.2.3/other.zip")
         assertEquals(404, response.statusCode())
@@ -79,7 +81,7 @@ class LocalCatalogServerTest {
     @Test
     fun returnsNotFoundForArchiveOfAnotherVersion() {
         val port = server.start(null)
-        server.publish("1.2.3", zipBytes, iconBytes)
+        server.publish("1.2.3", zipBytes, icons)
 
         assertEquals(404, send(port, "/cc-agents-seats/9.9.9/agent.zip").statusCode())
     }
@@ -87,7 +89,7 @@ class LocalCatalogServerTest {
     @Test
     fun servesIconForAnyVersion() {
         val port = server.start(null)
-        server.publish("1.2.3", zipBytes, iconBytes)
+        server.publish("1.2.3", zipBytes, icons)
 
         for (version in listOf("1.2.2", "0.1.30")) {
             val icon = send(port, "/cc-agents-seats/$version/icon.svg")
@@ -100,7 +102,7 @@ class LocalCatalogServerTest {
     @Test
     fun returnsNotFoundForIconWithMalformedVersion() {
         val port = server.start(null)
-        server.publish("1.2.3", zipBytes, iconBytes)
+        server.publish("1.2.3", zipBytes, icons)
 
         val paths = listOf(
             "/cc-agents-seats//icon.svg",
@@ -118,7 +120,7 @@ class LocalCatalogServerTest {
     @Test
     fun returnsNotFoundForPathWithDotDot() {
         val port = server.start(null)
-        server.publish("1.2.3", zipBytes, iconBytes)
+        server.publish("1.2.3", zipBytes, icons)
 
         val response = send(port, "/cc-agents-seats/1.2.3/../agent.zip")
         assertEquals(404, response.statusCode())
@@ -128,7 +130,7 @@ class LocalCatalogServerTest {
     @Test
     fun returnsNotFoundForRoot() {
         val port = server.start(null)
-        server.publish("1.2.3", zipBytes, iconBytes)
+        server.publish("1.2.3", zipBytes, icons)
 
         val response = send(port, "/")
         assertEquals(404, response.statusCode())
@@ -138,7 +140,7 @@ class LocalCatalogServerTest {
     @Test
     fun returnsMethodNotAllowedForPost() {
         val port = server.start(null)
-        server.publish("1.2.3", zipBytes, iconBytes)
+        server.publish("1.2.3", zipBytes, icons)
 
         val request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port/cc-agents-seats/1.2.3/agent.zip"))
             .POST(HttpRequest.BodyPublishers.ofString("payload"))
@@ -173,7 +175,7 @@ class LocalCatalogServerTest {
     @Test
     fun stopClosesThePort() {
         val port = server.start(null)
-        server.publish("1.2.3", zipBytes, iconBytes)
+        server.publish("1.2.3", zipBytes, icons)
 
         server.stop()
         assertFalse(server.isRunning)
@@ -187,8 +189,66 @@ class LocalCatalogServerTest {
     }
 
     @Test
+    fun servesEveryPaletteIconInItsOwnColorForAnyVersion() {
+        val port = server.start(null)
+        server.publish("1.2.3", zipBytes, AgentAssets.icons())
+
+        // A plain version, and a version with the color suffix of the catalog: the `+` must reach the server as it is.
+        for (version in listOf("1.2.3", "0.1.42+blue")) {
+            for (color in MascotColor.entries) {
+                val label = "$version ${color.key}"
+                val response = send(port, "/cc-agents-seats/$version/icon-${color.key}.svg")
+                assertEquals(label, 200, response.statusCode())
+                assertEquals(label, "image/svg+xml", response.headers().firstValue("Content-Type").orElse(null))
+                val svg = String(response.body(), Charsets.UTF_8)
+                assertTrue(label, svg.contains(color.hex))
+                for (other in MascotColor.entries.filterNot { it == color }) {
+                    assertFalse(label, svg.contains(other.hex))
+                }
+                assertWellFormedIcon(response.body())
+            }
+        }
+    }
+
+    @Test
+    fun iconSvgStaysOrangeForAnyVersion() {
+        val port = server.start(null)
+        val palette = AgentAssets.icons()
+        server.publish("1.2.3", zipBytes, palette)
+
+        for (version in listOf("1.2.3", "0.1.42+blue")) {
+            val response = send(port, "/cc-agents-seats/$version/icon.svg")
+            assertEquals(version, 200, response.statusCode())
+            assertEquals("image/svg+xml", response.headers().firstValue("Content-Type").orElse(null))
+            assertArrayEquals(palette.getValue(MascotColor.ORANGE), response.body())
+            assertTrue(String(response.body(), Charsets.UTF_8).contains(MascotColor.ORANGE.hex))
+        }
+    }
+
+    @Test
+    fun returnsNotFoundForUnknownIconKey() {
+        val port = server.start(null)
+        server.publish("1.2.3", zipBytes, AgentAssets.icons())
+
+        val paths = listOf(
+            "/cc-agents-seats/1.2.3/icon-unknown.svg",
+            "/cc-agents-seats/0.1.42+blue/icon-BLUE.svg",
+            "/cc-agents-seats/1.2.3/icon-.svg",
+        )
+        for (path in paths) {
+            val response = send(port, path)
+            assertEquals(path, 404, response.statusCode())
+            assertEquals(0, response.body().size)
+        }
+    }
+
+    @Test
     fun agentAssetsIconIsAWellFormedSvg() {
-        val bytes = AgentAssets.icon()
+        assertWellFormedIcon(AgentAssets.icon())
+    }
+
+    /** The well-formed checks of an icon served to the IDE. Every palette variant must pass them. */
+    private fun assertWellFormedIcon(bytes: ByteArray) {
         val svg = String(bytes, Charsets.UTF_8)
 
         assertTrue(svg.isNotEmpty())

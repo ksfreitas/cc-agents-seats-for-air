@@ -51,6 +51,7 @@ class ProfileStore(
                 name = trimmed,
                 configDir = CcAgentsSeatsForAirPaths.toPortable(paths.profileConfigDir(id)),
                 createdAt = clock().toString(),
+                iconColor = MascotColor.firstUnused(existing.map { it.iconColor }),
             )
             created = profile
             val raw = rawProfiles(root)
@@ -130,6 +131,21 @@ class ProfileStore(
                 val profile = element as? JsonObject ?: return@map element
                 val value = profile.string("id")?.let { values[it] } ?: return@map element
                 JsonObject(profile + ("useTerminalMcp" to JsonPrimitive(value)))
+            }
+            withProfiles(root, raw)
+        }
+    }
+
+    /**
+     * Sets, for each profile id in [values], the color of that account's mascot icon. Ids that are not in the file are
+     * ignored; unknown fields of the profile objects are kept.
+     */
+    fun setIconColors(values: Map<String, MascotColor>) {
+        mutate { root ->
+            val raw = rawProfiles(root).map { element ->
+                val profile = element as? JsonObject ?: return@map element
+                val value = profile.string("id")?.let { values[it] } ?: return@map element
+                JsonObject(profile + ("iconColor" to JsonPrimitive(value.key)))
             }
             withProfiles(root, raw)
         }

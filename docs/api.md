@@ -97,3 +97,53 @@ With the option on, the bridge starts `claude` with the flag `--prompt-suggestio
 - **Profile key.** `useTerminalMcp` in `profiles.json` (see "Files in the data folder"): `true` by default, per account.
 - **Command line of `claude`.** For an account with a `configDir` and `useTerminalMcp` on, the bridge runs `claude … --mcp-config <user home>/.claude.json <run folder>/<session>-mcp.json --permission-prompt-tool mcp__cc-agents-seats-for-air__approve`. Both paths are absolute. The generated file comes last, so on a clash of server names its server wins. Without the value, the file or a `configDir`, the first path is left out.
 - **Failure handling.** A `claude` that refuses that file exits 1 before any output. The bridge then restarts the same turn once without it and remembers the rejection until the file's size or mtime changes. The plugin and the bridge never open `~/.claude.json`.
+
+## profile-icon-color
+
+### profiles.json
+
+Field `iconColor` of each object in `profiles`:
+
+| Field | Type | Rule |
+|---|---|---|
+| `iconColor` | string | One of `orange`, `blue`, `green`, `purple`, `rose`, `gray`. Missing, null, non-string or unknown values read as `orange`; the file is not rewritten just to add it. |
+
+- Default: `orange`. A new account gets the first key that no other account uses, or `orange` when all six are taken. Two accounts may share a key.
+- Unknown fields are kept as they are, and plugin 0.1.42 and older ignore `iconColor`. Example profile object:
+
+    ```json
+    {"id": "codebit-3fa1", "name": "Codebit", "configDir": "~/.cc-agents-seats-for-air/profiles/codebit-3fa1/claude", "createdAt": "2026-12-14T09:00:00Z", "useTerminalMcp": true, "iconColor": "blue"}
+    ```
+
+Palette keys and the hex each one is drawn with:
+
+| Key | Hex |
+|---|---|
+| `orange` | `#D4704F` |
+| `blue` | `#2F80ED` |
+| `green` | `#2B8C1A` |
+| `purple` | `#B852A8` |
+| `rose` | `#D63E6E` |
+| `gray` | `#8C8C8C` |
+
+### Local catalog icon routes
+
+Served on 127.0.0.1 by the local catalog server:
+
+- `GET /cc-agents-seats/<version>/icon.svg` returns the orange mascot. `GET /cc-agents-seats/<version>/icon-<key>.svg` returns the mascot with its single fill set to the key's hex. Both answer `200` with `Content-Type: image/svg+xml`.
+- `<version>` matches `[0-9A-Za-z][0-9A-Za-z._+-]*`, so any version segment works, including `<pluginVersion>+<key>`.
+- An unknown key answers `404`, and so does a request before any icon is published. A method other than GET answers `405`.
+- Every variant passes the SVG checks of the server: root `svg`, `xmlns`, `viewBox`, and no comment, script, `onload` or DOCTYPE.
+
+### Catalog entry
+
+Entries of `agents[]` in `registry-<hash>.json`, by account color:
+
+| Account color | `version` | `icon` |
+|---|---|---|
+| `orange` | `<pluginVersion>` (unchanged) | `http://127.0.0.1:<port>/cc-agents-seats/<pluginVersion>/icon.svg` (unchanged) |
+| other `<key>` | `<pluginVersion>+<key>` | `http://127.0.0.1:<port>/cc-agents-seats/<pluginVersion>+<key>/icon-<key>.svg` |
+
+- `distribution.binary.<platform>.archive` keeps the plugin-version URL.
+- An all-orange account list produces the same bytes, and so the same file name, as plugin 0.1.42.
+- Air compares versions without the part after the first `+`, so the suffix does not count as a new release. This was checked by static analysis of Air's jars on 2026-12-19; it is not yet seen in a running Air.

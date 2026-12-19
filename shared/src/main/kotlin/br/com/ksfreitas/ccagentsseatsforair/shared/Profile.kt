@@ -17,6 +17,8 @@ data class Profile(
     val createdAt: String,
     /** Whether this account's chats also get the terminal's user-scope MCP servers from ~/.claude.json. */
     val useTerminalMcp: Boolean = true,
+    /** Color of this account's mascot icon. Stored by key; a missing or unknown key reads as orange. */
+    val iconColor: MascotColor = MascotColor.ORANGE,
 ) {
     /** True for the built-in profile, the one that cannot be removed. */
     val isDefault: Boolean get() = id == DEFAULT_ID
@@ -29,6 +31,7 @@ data class Profile(
             "configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull),
             "createdAt" to JsonPrimitive(createdAt),
             "useTerminalMcp" to JsonPrimitive(useTerminalMcp),
+            "iconColor" to JsonPrimitive(iconColor.key),
         )
     )
 
@@ -46,6 +49,7 @@ data class Profile(
                 configDir = o.string("configDir"),
                 createdAt = o.string("createdAt").orEmpty(),
                 useTerminalMcp = o.bool("useTerminalMcp") ?: true,
+                iconColor = MascotColor.fromKey(o.string("iconColor")) ?: MascotColor.ORANGE,
             )
         }
     }
