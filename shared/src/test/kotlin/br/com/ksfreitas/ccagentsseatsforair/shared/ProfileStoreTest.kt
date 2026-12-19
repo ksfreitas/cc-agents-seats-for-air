@@ -111,6 +111,24 @@ class ProfileStoreTest {
     }
 
     @Test
+    fun `rename keeps useTerminalMcp false`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"work","name":"Trabalho","configDir":null,"createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":false}]}""",
+        )
+
+        val renamed = storeIn(paths).rename("work", "Novo")
+
+        assertEquals("Novo", renamed.name)
+        assertFalse(renamed.useTerminalMcp)
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("\"Novo\"", written["profiles"]?.jsonArray?.get(1)?.jsonObject?.get("name").toString())
+        assertEquals("false", written["profiles"]?.jsonArray?.get(1)?.jsonObject?.get("useTerminalMcp").toString())
+        assertFalse(checkNotNull(storeIn(paths).load().find("work")).useTerminalMcp)
+    }
+
+    @Test
     fun `rename throws for an unknown id`(@TempDir dir: Path) {
         val store = storeIn(pathsIn(dir))
         store.load("Pessoal")
@@ -269,19 +287,19 @@ class ProfileStoreTest {
         val paths = pathsIn(dir)
         Files.writeString(
             paths.profilesFile,
-            """{"version":1,"defaultProfileId":"work","profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"}]}""",
+            """{"version":1,"defaultProfileId":"work","useIdeMcp":false,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"}]}""",
         )
         val store = storeIn(paths)
 
         val loaded = store.load()
         assertEquals(listOf("default"), loaded.profiles.map { it.id })
-        assertTrue(loaded.useIdeMcp)
 
-        store.setUseIdeMcp(false)
+        store.setPromptSuggestions(true)
 
         val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
         assertEquals("\"work\"", written["defaultProfileId"].toString())
-        assertFalse(store.load().useIdeMcp)
+        assertEquals("false", written["useIdeMcp"].toString())
+        assertEquals(listOf("default"), store.load().profiles.map { it.id })
     }
 
     @Test
@@ -313,6 +331,141 @@ class ProfileStoreTest {
             """{"version":1,"promptSuggestions":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"}]}""",
         )
         assertFalse(storeIn(paths).load().promptSuggestions)
+    }
+
+    @Test
+    fun `a profile without useTerminalMcp loads as on`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"work","name":"Trabalho","configDir":null,"createdAt":"2026-12-13T12:00:00Z"}]}""",
+        )
+
+        val work = storeIn(paths).load().find("work") ?: error("work is missing")
+
+        assertTrue(work.useTerminalMcp)
+    }
+
+    @Test
+    fun `a non-boolean useTerminalMcp value loads as on`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"work","name":"Trabalho","configDir":null,"createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":"x"}]}""",
+        )
+
+        val work = storeIn(paths).load().find("work") ?: error("work is missing")
+
+        assertTrue(work.useTerminalMcp)
+    }
+
+    @Test
+    fun `add writes useTerminalMcp true on the new profile`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val store = storeIn(paths)
+        store.load("Pessoal")
+
+        val added = store.add("Trabalho")
+
+        assertTrue(added.useTerminalMcp)
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        assertEquals("true", written["profiles"]?.jsonArray?.get(1)?.jsonObject?.get("useTerminalMcp").toString())
+    }
+
+    @Test
+    fun `setUseTerminalMcp changes only the given profile and keeps its unknown fields`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"work","name":"Trabalho","configDir":null,"createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":true,"extra":1},{"id":"home","name":"Casa","configDir":null,"createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":false}]}""",
+        )
+
+        storeIn(paths).setUseTerminalMcp(mapOf("work" to false))
+
+        val loaded = storeIn(paths).load()
+        assertFalse(checkNotNull(loaded.find("work")).useTerminalMcp)
+        assertFalse(checkNotNull(loaded.find("home")).useTerminalMcp)
+        assertTrue(checkNotNull(loaded.find("default")).useTerminalMcp)
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        val profiles = written["profiles"]?.jsonArray
+        assertEquals("false", profiles?.get(1)?.jsonObject?.get("useTerminalMcp").toString())
+        assertEquals("1", profiles?.get(1)?.jsonObject?.get("extra").toString())
+        assertEquals("false", profiles?.get(2)?.jsonObject?.get("useTerminalMcp").toString())
+    }
+
+    @Test
+    fun `setUseTerminalMcp ignores an unknown id`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        val store = storeIn(paths)
+        store.load("Pessoal")
+        val work = store.add("Trabalho")
+        val before = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject["profiles"]
+
+        store.setUseTerminalMcp(mapOf("missing" to false))
+
+        val after = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject["profiles"]
+        assertEquals(before, after)
+        assertTrue(checkNotNull(store.load().find(work.id)).useTerminalMcp)
+    }
+
+    @Test
+    fun `setUseTerminalMcp changes several ids in one write`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"claudePath":"/opt/claude","promptSuggestions":true,"x-extra":{"keep":true},"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z"},{"id":"work","name":"Trabalho","configDir":null,"createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":true},{"id":"home","name":"Casa","configDir":null,"createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":false}]}""",
+        )
+        val before = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+
+        storeIn(paths).setUseTerminalMcp(mapOf("work" to false, "home" to true, "missing" to false))
+
+        val loaded = storeIn(paths).load()
+        assertEquals(listOf("default", "work", "home"), loaded.profiles.map { it.id })
+        assertTrue(checkNotNull(loaded.find("default")).useTerminalMcp)
+        assertFalse(checkNotNull(loaded.find("work")).useTerminalMcp)
+        assertTrue(checkNotNull(loaded.find("home")).useTerminalMcp)
+        val after = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        // Only the profiles list may change; the other top-level keys stay as they were.
+        assertEquals(before.filterKeys { it != "profiles" }, after.filterKeys { it != "profiles" })
+    }
+
+    @Test
+    fun `setUseTerminalMcp skips a profiles entry that is not an object`(@TempDir dir: Path) {
+        val paths = pathsIn(dir)
+        Files.writeString(
+            paths.profilesFile,
+            """{"version":1,"profiles":[{"id":"default","name":"Pessoal","configDir":null,"createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":true},"not-an-object",{"id":"work","name":"Trabalho","configDir":null,"createdAt":"2026-12-13T12:00:00Z","useTerminalMcp":true}]}""",
+        )
+
+        storeIn(paths).setUseTerminalMcp(mapOf("default" to false, "work" to false))
+
+        val written = Json.parseToJsonElement(Files.readString(paths.profilesFile)).jsonObject
+        val profiles = written["profiles"]?.jsonArray
+        // The non-object element stays in place and unchanged; the valid profiles are updated.
+        assertEquals("\"not-an-object\"", profiles?.get(1).toString())
+        assertEquals("false", profiles?.get(0)?.jsonObject?.get("useTerminalMcp").toString())
+        assertEquals("false", profiles?.get(2)?.jsonObject?.get("useTerminalMcp").toString())
+        val loaded = storeIn(paths).load()
+        assertFalse(checkNotNull(loaded.find("default")).useTerminalMcp)
+        assertFalse(checkNotNull(loaded.find("work")).useTerminalMcp)
+    }
+
+    @Test
+    fun `Profile toJson and fromJson round trip with useTerminalMcp false`() {
+        val profile = Profile(
+            id = "work",
+            name = "Trabalho",
+            configDir = "/opt/profiles/work/claude",
+            createdAt = "2026-12-13T12:00:00Z",
+            useTerminalMcp = false,
+        )
+
+        val text = profile.toJson().toString()
+        val reparsed = Profile.fromJson(Json.parseToJsonElement(text).jsonObject)
+
+        assertEquals("false", Json.parseToJsonElement(text).jsonObject["useTerminalMcp"].toString())
+        assertEquals(profile, reparsed)
+        assertFalse(checkNotNull(reparsed).useTerminalMcp)
     }
 
     @Test

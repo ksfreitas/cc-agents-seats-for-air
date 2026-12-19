@@ -40,7 +40,7 @@ The default account now has its own Claude Code folder, `~/.cc-agents-seats-for-
 
 1. In **Settings > AI > Air > CC Agents Seats for Air**, click **Sign In…** on the default account, **Personal**, once. A notification on the first start asks for this.
 2. Your chats in `~/.claude` stay listed under the default agent. Opening one copies it to the new folder, and the next message continues it there. The copy in `~/.claude` is kept.
-3. The MCP servers and the per-project trust in `~/.claude.json` no longer apply to the default account, as they already do not for the other accounts.
+3. The terminal’s user-scope MCP servers in `~/.claude.json` now reach the default account while its **Terminal MCP** column is on, which is the default. Servers kept per project in that file, and the per-project trust, are still not shared. See [Terminal MCP servers](#terminal-mcp-servers).
 4. The terminal keeps using `~/.claude`, with the sign-in and the history that are there.
 
 ## Upgrading from Air Claude Accounts
@@ -168,12 +168,22 @@ JetBrains does not document `air.acp.registry.path`. It may change or disappear 
   - **Sign Out** signs out that account. The other accounts are not affected. It is enabled only for a signed-in account.
   - **Refresh Status** updates the status shown in the table.
   - **Repair Sharing** links the shared items again and reports any item that could not be shared.
-- The option **Give the agent the IDE’s MCP tools** applies to new chats after the IDE restarts.
 - Shared by every account, with no extra step. Items already in `~/.claude` are shared when the account is added. Items added to `~/.claude` later are linked at the next IDE start, or right away with **Repair Sharing**. The shared items are:
   - your global `CLAUDE.md`, imported from `~/.claude/CLAUDE.md`;
   - the `skills/`, `agents/`, `commands/` and `plugins/` folders, linked from `~/.claude` (junctions on Windows, symlinks on macOS and Linux);
   - the settings in `~/.claude/settings.json`, including enabled plugins. Every account gets them through `--settings ~/.claude/settings.json` each time claude starts for a chat, when that file exists; the account's own folder does not get a copy.
 - A chat uses the account of its agent unless you switch it with the **Account** selector.
+
+## Terminal MCP servers
+
+Your accounts can also use the MCP servers you added in the terminal with `claude mcp add`. Each account has a **Terminal MCP** column in the accounts table, at **Settings > AI > Air > CC Agents Seats for Air**. It is on for every account by default. Change it for an account, then click **Apply**: new chats use the change, and an open chat uses it the next time its Claude Code process restarts.
+
+- Only user-scope servers are shared, under the names they have in the terminal, so their tools keep names such as `mcp__<server>__…`. Servers kept per project in `~/.claude.json`, and the per-project trust, are not shared.
+- A server that signs in with OAuth asks for a sign-in once per account, because its tokens are kept per account.
+- If two servers have the same name, the plugin’s and Air’s servers win over the terminal’s, and the terminal’s win over the account’s own servers.
+- The IDE’s tools can appear twice if the terminal has an IDE server of its own, for example `rider`. The agent then sees both sets, which uses more context. To keep one set, turn the column off for that account.
+- If `claude` refuses the file, for example because it has no `mcpServers` key yet, the same message is sent again without the terminal’s servers, with no notice in the chat. The bridge log in `~/.cc-agents-seats-for-air/logs` gets one line.
+- The plugin never opens `~/.claude.json`. It only gives the file’s path to `claude`, so the API keys and tokens in that file are never read.
 
 ## Known limitations
 
@@ -267,7 +277,7 @@ A conta padrão agora tem a própria pasta do Claude Code, `~/.cc-agents-seats-f
 
 1. Em **Configurações > AI > Air > CC Agents Seats for Air**, clique em **Entrar…** na conta padrão, **Pessoal**, uma vez. Uma notificação na primeira inicialização pede isso.
 2. Seus chats em `~/.claude` continuam listados sob o agente padrão. Ao abrir um deles, ele é copiado para a pasta nova, e a próxima mensagem continua ali. A cópia em `~/.claude` é mantida.
-3. Os servidores MCP e a confiança por projeto definidos em `~/.claude.json` deixam de valer para a conta padrão, como já não valem para as outras contas.
+3. Os servidores MCP de escopo de usuário definidos no terminal, em `~/.claude.json`, passam a valer para a conta padrão enquanto a coluna **MCP do terminal** estiver marcada, que é o padrão. Os servidores guardados por projeto nesse arquivo, e a confiança por projeto, continuam sem ser compartilhados. Veja [Servidores MCP do terminal](#servidores-mcp-do-terminal).
 4. O terminal continua usando `~/.claude`, com o login e o histórico que estão ali.
 
 ## Atualizando a partir do Air Claude Accounts
@@ -395,12 +405,22 @@ A JetBrains não documenta o `air.acp.registry.path`. Ele pode mudar ou sumir nu
   - **Sair** desconecta essa conta. As outras contas não são afetadas. Fica habilitado somente para uma conta conectada.
   - **Atualizar estado** atualiza o estado mostrado na tabela.
   - **Reparar compartilhamento** liga novamente os itens compartilhados e mostra os que não puderam ser compartilhados.
-- A opção **Dar ao agente as ferramentas MCP da IDE** vale para novos chats depois de reiniciar a IDE.
 - Compartilhados por todas as contas, sem nenhum passo extra. Os itens que já estão em `~/.claude` são compartilhados ao adicionar a conta. Os itens adicionados depois em `~/.claude` são ligados no próximo início da IDE, ou na hora com **Reparar compartilhamento**. Os itens compartilhados são:
   - seu `CLAUDE.md` global, importado de `~/.claude/CLAUDE.md`;
   - as pastas `skills/`, `agents/`, `commands/` e `plugins/`, ligadas a partir de `~/.claude` (junções no Windows, links simbólicos no macOS e no Linux);
   - as configurações de `~/.claude/settings.json`, incluindo os plugins habilitados. Todas as contas as recebem por `--settings ~/.claude/settings.json` sempre que o claude é iniciado para um chat, quando o arquivo existe; a pasta da conta não recebe uma cópia.
 - Um chat usa a conta do seu agente, a menos que você troque pelo seletor **Conta**.
+
+## Servidores MCP do terminal
+
+Suas contas também podem usar os servidores MCP que você adicionou no terminal com `claude mcp add`. Cada conta tem uma coluna **MCP do terminal** na tabela de contas, em **Configurações > AI > Air > CC Agents Seats for Air**. Ela vem marcada para todas as contas por padrão. Altere-a para uma conta e clique em **Aplicar**: os chats novos usam a mudança, e um chat aberto a usa na próxima vez que o processo do Claude Code dele reiniciar.
+
+- Só os servidores de escopo de usuário são compartilhados, com os nomes que têm no terminal, então as ferramentas mantêm nomes como `mcp__<servidor>__…`. Os servidores guardados por projeto no `~/.claude.json`, e a confiança por projeto, não são compartilhados.
+- Um servidor que faz login por OAuth pede o login uma vez em cada conta, porque os tokens dele ficam guardados por conta.
+- Se dois servidores tiverem o mesmo nome, os servidores do plugin e do Air têm prioridade sobre os do terminal, e os do terminal têm prioridade sobre os da própria conta.
+- As ferramentas da IDE podem aparecer duas vezes se o terminal tiver um servidor de IDE próprio, por exemplo o `rider`. Assim o agente vê os dois conjuntos, o que consome mais contexto. Para ficar com um só, desmarque a coluna dessa conta.
+- Se o `claude` recusar o arquivo, por exemplo porque ele ainda não tem a chave `mcpServers`, a mesma mensagem é enviada de novo sem os servidores do terminal, sem aviso no chat. O log do bridge em `~/.cc-agents-seats-for-air/logs` recebe uma linha.
+- O plugin nunca abre o `~/.claude.json`. Ele só passa o caminho do arquivo ao `claude`, então as chaves de API e os tokens que estiverem nele nunca são lidos.
 
 ## Limitações conhecidas
 

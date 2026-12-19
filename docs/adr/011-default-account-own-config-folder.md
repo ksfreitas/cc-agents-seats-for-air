@@ -32,7 +32,7 @@ Deleting the second row deleted the transcript that both rows used. The next pro
 ## Consequences
 
 - The default account needs one **Sign In…** after the upgrade.
-- `~/.claude.json` no longer applies to the default account, as it already does not for the other accounts. That includes user-scope MCP servers and per-project trust.
+- `~/.claude.json` no longer applies to the default account, as it already does not for the other accounts. That includes user-scope MCP servers and per-project trust. (Since [ADR-022](022-terminal-mcp-servers-per-account.md), the user-scope MCP servers reach each account again, through `--mcp-config`; per-project trust still doesn't.)
 - A chat opened from `~/.claude` continues only in the new folder. Its copy in `~/.claude` is kept and not updated, so the two copies diverge.
 - Sign Out of the default account no longer signs out the terminal `claude`. The terminal and Claude Desktop keep using `~/.claude`.
 - The native row of a chat created before the upgrade stays until it is deleted. After the chat is opened in the plugin, deleting that row removes only the old copy in `~/.claude`.

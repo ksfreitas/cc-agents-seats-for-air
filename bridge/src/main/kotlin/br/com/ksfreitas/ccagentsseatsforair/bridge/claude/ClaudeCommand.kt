@@ -71,6 +71,7 @@ object ClaudeCommand {
         maxBudget: String = "none",
         promptSuggestions: Boolean = false,
         mcpConfig: Path,
+        terminalMcpConfig: Path? = null,
         configDir: String?,
         userHome: Path,
         cwd: Path,
@@ -109,8 +110,12 @@ object ClaudeCommand {
         if (chrome == "off") args += "--no-chrome"
         if (safeMode == "on") args += "--safe-mode"
         if (maxBudget != "none") args += listOf("--max-budget-usd", maxBudget)
+        args += "--mcp-config"
+        // The terminal's ~/.claude.json goes first and the generated file last. claude keeps the last definition
+        // of a server name, so a terminal server can't shadow the permission server or a server Air sent.
+        if (terminalMcpConfig != null) args += terminalMcpConfig.toAbsolutePath().toString()
         args += listOf(
-            "--mcp-config", mcpConfig.toAbsolutePath().toString(),
+            mcpConfig.toAbsolutePath().toString(),
             "--permission-prompt-tool", PERMISSION_TOOL,
         )
         args += userSettingsArgs(configDir, userHome)

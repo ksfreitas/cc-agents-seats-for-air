@@ -75,7 +75,7 @@ class ProfileStore(
             // Keep unknown fields of the profile object; only the name changes.
             val original = raw[index] as JsonObject
             raw[index] = JsonObject(original + ("name" to JsonPrimitive(trimmed)))
-            renamed = Profile(target.id, trimmed, target.configDir, target.createdAt)
+            renamed = target.copy(name = trimmed)
             withProfiles(root, raw)
         }
         return checkNotNull(renamed) { "profile was not renamed" }
@@ -114,14 +114,25 @@ class ProfileStore(
         mutate { root -> JsonObject(root + ("claudePath" to jsonString(value))) }
     }
 
-    /** Sets whether the agent receives the IDE's MCP tools. */
-    fun setUseIdeMcp(value: Boolean) {
-        mutate { root -> JsonObject(root + ("useIdeMcp" to JsonPrimitive(value))) }
-    }
-
     /** Sets whether claude runs with prompt suggestions, and the plugin fills Air's chat input with the suggestion. */
     fun setPromptSuggestions(value: Boolean) {
         mutate { root -> JsonObject(root + ("promptSuggestions" to JsonPrimitive(value))) }
+    }
+
+    /**
+     * Sets, for each profile id in [values], whether that account's chats also get the terminal's user-scope MCP
+     * servers from ~/.claude.json. Ids that are not in the file are ignored; unknown fields of the profile objects
+     * are kept.
+     */
+    fun setUseTerminalMcp(values: Map<String, Boolean>) {
+        mutate { root ->
+            val raw = rawProfiles(root).map { element ->
+                val profile = element as? JsonObject ?: return@map element
+                val value = profile.string("id")?.let { values[it] } ?: return@map element
+                JsonObject(profile + ("useTerminalMcp" to JsonPrimitive(value)))
+            }
+            withProfiles(root, raw)
+        }
     }
 
     /** Applies [transform] to the normalized file content and persists the result under the file lock. */
@@ -199,7 +210,6 @@ class ProfileStore(
         root + mapOf(
             "version" to JsonPrimitive(1),
             "claudePath" to jsonString(root.string("claudePath")),
-            "useIdeMcp" to JsonPrimitive(root.bool("useIdeMcp") ?: true),
             "promptSuggestions" to JsonPrimitive(root.bool("promptSuggestions") ?: false),
             "profiles" to JsonArray(raw),
         )
@@ -220,7 +230,6 @@ class ProfileStore(
 
     private fun parse(root: JsonObject): ProfilesConfig = ProfilesConfig(
         claudePath =root.string("claudePath")?.takeIf { it.isNotBlank() },
-        useIdeMcp = root.bool("useIdeMcp") ?: true,
         promptSuggestions = root.bool("promptSuggestions") ?: false,
         profiles = profilesOf(root),
     )

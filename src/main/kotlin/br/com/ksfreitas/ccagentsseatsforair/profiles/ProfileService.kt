@@ -60,9 +60,12 @@ class ProfileService {
         ops.setClaudePath(path)
     }
 
-    /** Sets whether the agent receives the IDE's MCP tools. */
-    fun setUseIdeMcp(value: Boolean) {
-        ops.setUseIdeMcp(value)
+    /**
+     * Sets, for each profile id in [values], whether that account's chats also get the terminal's user-scope MCP
+     * servers. The bridge rereads profiles.json on each turn, so the Air agents are not synced.
+     */
+    fun setUseTerminalMcp(values: Map<String, Boolean>) {
+        ops.setUseTerminalMcp(values)
     }
 
     /** Sets whether Claude Code's next-prompt suggestions are shown in the chat input. */

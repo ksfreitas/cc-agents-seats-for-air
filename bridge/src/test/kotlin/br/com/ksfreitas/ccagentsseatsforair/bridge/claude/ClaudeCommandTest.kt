@@ -69,6 +69,29 @@ class ClaudeCommandTest {
     }
 
     @Test
+    fun terminalMcpConfigComesBeforeGeneratedConfigWhenSet() {
+        val terminal = tmp.resolve("terminal").resolve(".claude.json")
+        val argv = launch(terminalMcpConfig = terminal).command
+        val index = argv.indexOf("--mcp-config")
+        assertEquals(
+            listOf(
+                "--mcp-config",
+                terminal.toAbsolutePath().toString(),
+                tmp.resolve("mcp.json").toAbsolutePath().toString(),
+                "--permission-prompt-tool",
+            ),
+            argv.subList(index, index + 4),
+        )
+    }
+
+    @Test
+    fun nullTerminalMcpConfigAddsNoPathAndMatchesDefault() {
+        val argv = launch(terminalMcpConfig = null).command
+        assertEquals(launch().command, argv)
+        assertEquals(1, argv.count { it == "--mcp-config" })
+    }
+
+    @Test
     fun knownPermissionModesArePassedThrough() {
         for (mode in listOf("default", "acceptEdits", "auto", "dontAsk", "plan", "bypassPermissions")) {
             val argv = launch(mode = mode).command
@@ -408,6 +431,7 @@ class ClaudeCommandTest {
         safeMode: String = "off",
         maxBudget: String = "none",
         promptSuggestions: Boolean = false,
+        terminalMcpConfig: Path? = null,
         configDir: String? = null,
         baseEnv: Map<String, String> = emptyMap(),
     ): ClaudeLaunch = ClaudeCommand.build(
@@ -424,6 +448,7 @@ class ClaudeCommandTest {
         maxBudget = maxBudget,
         promptSuggestions = promptSuggestions,
         mcpConfig = tmp.resolve("mcp.json"),
+        terminalMcpConfig = terminalMcpConfig,
         configDir = configDir,
         userHome = userHome(),
         cwd = tmp,

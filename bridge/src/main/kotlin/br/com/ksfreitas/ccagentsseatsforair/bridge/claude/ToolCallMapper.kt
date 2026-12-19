@@ -24,6 +24,9 @@ private const val MAX_DIFF_BYTES = 1_000_000L
 /** Claude Code credentials file name; its content is never read, not even for a diff. */
 private const val CREDENTIALS_FILE = ".credentials.json"
 
+/** The terminal claude's state file in the user home. It can hold an API key and server secrets. */
+private const val CLAUDE_STATE_FILE = ".claude.json"
+
 /** Bash titles are cut so that the cut text, ellipsis included, stays within this many characters. */
 private const val MAX_TITLE_CHARS = 120
 
@@ -210,8 +213,8 @@ class ToolCallMapper(
      * Only files under [cwd] are read. A path is refused without any file system call when it is a UNC or device
      * path, drive-relative, or names a Windows device; otherwise it is refused when it resolves outside [cwd], and
      * when its real path (through links) lies outside the real path of [cwd].
-     * Claude credential files are never read, also when reached through a link: the requested
-     * path and the resolved target are both checked by name, so they always yield null.
+     * Claude credential files and the `.claude.json` state file are never read, also when reached through a link: the
+     * requested path and the resolved target are both checked by name, so they always yield null.
      * Nothing is read at all when [readFiles] is false.
      */
     private fun existingText(file: String): String? {
@@ -221,12 +224,12 @@ class ToolCallMapper(
             val base = cwd.toAbsolutePath().normalize()
             val path = base.resolve(file).normalize()
             if (!path.startsWith(base)) return null
-            // Never read Claude credential files, even to show a diff.
-            if (isCredentialsName(path.fileName?.toString())) return null
+            // Never read Claude credential files or ~/.claude.json, even to show a diff.
+            if (isRefusedName(path.fileName?.toString())) return null
             if (!Files.exists(path)) return null
             val real = path.toRealPath()
             if (!real.startsWith(base.toRealPath())) return null
-            if (isCredentialsName(real.fileName?.toString())) return null
+            if (isRefusedName(real.fileName?.toString())) return null
             if (Files.size(real) >= MAX_DIFF_BYTES) return null
             Files.readString(real, StandardCharsets.UTF_8)
         } catch (_: IOException) {
@@ -270,6 +273,13 @@ private fun truncateTitle(text: String): String =
  */
 private fun isCredentialsName(name: String?): Boolean =
     name?.trimEnd('.', ' ')?.equals(CREDENTIALS_FILE, ignoreCase = true) == true
+
+/** True when [name] is the `.claude.json` state file name, with the same case and trailing dot or space handling. */
+private fun isClaudeStateName(name: String?): Boolean =
+    name?.trimEnd('.', ' ')?.equals(CLAUDE_STATE_FILE, ignoreCase = true) == true
+
+/** True for a file name whose content the diff preview must never read. */
+private fun isRefusedName(name: String?): Boolean = isCredentialsName(name) || isClaudeStateName(name)
 
 /** Windows device names, refused as the file name of a path with or without an extension. */
 private val WINDOWS_DEVICE_NAMES =

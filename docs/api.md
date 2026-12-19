@@ -21,10 +21,17 @@ java -Dfile.encoding=UTF-8 -jar cc-agents-seats-for-air-bridge.jar --profile <ac
 
 ### Files in the data folder (`~/.cc-agents-seats-for-air/`)
 
-- `profiles.json`: `version`, `claudePath` (`null` means locate `claude` automatically), `useIdeMcp`, `promptSuggestions` and `profiles`, a list of `{id, name, configDir, createdAt}`.
+- `profiles.json`: `version`, `claudePath` (`null` means locate `claude` automatically), `promptSuggestions` and `profiles`, a list of `{id, name, configDir, createdAt, useTerminalMcp}`.
   - `id`: `^[a-z0-9-]{1,48}$`, never changes. The profile `default` always exists and cannot be removed.
   - `name`: trimmed, 1 to 40 characters, without `·`, unique ignoring case.
   - `configDir`: the account's config folder, `<data folder>/profiles/<id>/claude`, the default account included (ADR-011). An older file with `null` for the default account is migrated to that folder on load. A `null` on another profile is not migrated and means `~/.claude`. `~/.claude` is the legacy folder of the default account: its chats are listed and copied when opened, and the copy there is deleted with the chat.
+  - `useTerminalMcp`: `true` or `false`, `true` when the key is missing or is not a boolean. `true` means that this account's chats also get the MCP servers of the terminal's user scope, which are stored in `~/.claude.json`. The bridge passes that file to `claude` as an MCP config, before its own generated file, and only for an account with a `configDir`. The bridge rereads `profiles.json` on every turn, so a change applies to the account's next `claude` start (a new chat, or a chat that restarts `claude`). The plugin never opens `~/.claude.json`. Example profile object:
+
+    ```json
+    {"id": "work-1a2b", "name": "Work", "configDir": "/Users/u/.cc-agents-seats-for-air/profiles/work-1a2b/claude", "createdAt": "2026-12-16T09:00:00Z", "useTerminalMcp": false}
+    ```
+
+  - `useIdeMcp` is no longer written or read. A file that still has it loads without error, and the key is left in the file untouched.
 - `state.json`: `acpKeys`, the `agent_servers` keys the plugin created.
   - `legacyAgents` (the 14-day window of earlier versions) is no longer written, and it is removed on the next sync.
 - Files are written atomically under a `<file>.lock`, and fields the plugin does not know are kept.
@@ -83,4 +90,10 @@ With the option on, the bridge starts `claude` with the flag `--prompt-suggestio
 
 ### profiles.json
 
-`promptSuggestions` is a top-level field of `profiles.json`, next to `useIdeMcp`: `true` or `false`, `false` by default. It is global, not per account.
+`promptSuggestions` is a top-level field of `profiles.json`: `true` or `false`, `false` by default. It is global, not per account.
+
+## share-user-mcp-servers
+
+- **Profile key.** `useTerminalMcp` in `profiles.json` (see "Files in the data folder"): `true` by default, per account.
+- **Command line of `claude`.** For an account with a `configDir` and `useTerminalMcp` on, the bridge runs `claude … --mcp-config <user home>/.claude.json <run folder>/<session>-mcp.json --permission-prompt-tool mcp__cc-agents-seats-for-air__approve`. Both paths are absolute. The generated file comes last, so on a clash of server names its server wins. Without the value, the file or a `configDir`, the first path is left out.
+- **Failure handling.** A `claude` that refuses that file exits 1 before any output. The bridge then restarts the same turn once without it and remembers the rejection until the file's size or mtime changes. The plugin and the bridge never open `~/.claude.json`.

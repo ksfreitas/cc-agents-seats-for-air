@@ -42,6 +42,7 @@ import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.table.JBTable
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.ui.ColumnInfo
+import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.ListTableModel
 import java.awt.Component
 import java.nio.file.Path
@@ -52,11 +53,11 @@ import javax.swing.ListSelectionModel
 
 /**
  * Settings > AI > Air > CC Agents Seats for Air: the Claude accounts (add, rename, remove, reorder, sign in,
- * sign out, refresh, repair sharing), the claude executable path and the IDE MCP option. Sign In and Sign Out
- * are enabled by the state of the selected account.
+ * sign out, refresh, repair sharing), the claude executable path, the prompt suggestions option and the Terminal
+ * MCP column. Sign In and Sign Out are enabled by the state of the selected account.
  *
- * Account actions take effect at once. The executable path and the MCP option are saved with Apply. Service, process and locator calls run on pooled threads; the UI
- * is updated on the EDT.
+ * Account actions take effect at once, while the executable path, prompt suggestions and the Terminal MCP column
+ * are saved with Apply. Service, process and locator calls run on pooled threads; the UI is updated on the EDT.
  */
 class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBundle.message("settings.displayName")) {
     /**
@@ -84,8 +85,47 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         override fun valueOf(item: Row): String = item.method
     }
 
-    private val tableModel = ListTableModel<Row>(nameColumn, stateColumn, methodColumn)
-    private val table = JBTable(tableModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION) }
+    /** Terminal MCP value of each account, keyed by profile id: what profiles.json has. Filled by [updateTerminalMcp]. */
+    private val savedTerminalMcp: MutableMap<String, Boolean> = mutableMapOf()
+
+    /**
+     * Terminal MCP edits not applied yet, keyed by profile id. They live in these maps, not in [Row], because a
+     * status check replaces the rows while the user is editing them.
+     */
+    private val pendingTerminalMcp: MutableMap<String, Boolean> = mutableMapOf()
+
+    /**
+     * The Terminal MCP checkbox of each account. It shows the pending edit, else the saved value, else the profile's
+     * own value. Editing it only records the edit; Apply saves it.
+     */
+    private val terminalMcpColumn = object : ColumnInfo<Row, Boolean>(CcAgentsSeatsForAirBundle.message("settings.column.terminalMcp")) {
+        override fun valueOf(item: Row): Boolean =
+            terminalMcpValue(item.profile.id, pendingTerminalMcp, savedTerminalMcp, item.profile.useTerminalMcp)
+
+        override fun setValue(item: Row, value: Boolean) {
+            pendingTerminalMcp[item.profile.id] = value
+            // Makes the Settings dialog ask isModified() again, so that Apply is enabled.
+            ActivityTracker.getInstance().inc()
+        }
+
+        override fun isCellEditable(item: Row): Boolean = true
+
+        override fun getColumnClass(): Class<*> = Boolean::class.javaObjectType
+
+        override fun getTooltipText(): String = CcAgentsSeatsForAirBundle.message("settings.column.terminalMcp.tooltip")
+    }
+
+    private val tableModel = ListTableModel<Row>(nameColumn, stateColumn, methodColumn, terminalMcpColumn)
+    private val table = JBTable(tableModel).apply {
+        setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
+        // The Terminal MCP column is narrow: its preferred and maximum width are its header text plus some padding.
+        val header = tableHeader
+        val columnWidth = header.getFontMetrics(header.font).stringWidth(terminalMcpColumn.name) + JBUI.scale(16)
+        columnModel.getColumn(tableModel.columnCount - 1).apply {
+            preferredWidth = columnWidth
+            maxWidth = columnWidth
+        }
+    }
 
     /** Profiles of the last load; used by the name check. */
     private var profiles: List<Profile> = emptyList()
@@ -109,10 +149,8 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     // Values bound to the page controls. They change only on reset (taken from profiles.json) and
     // on apply (taken from the controls); the saved* fields hold what profiles.json has.
     private var claudePathText = ""
-    private var useIdeMcpValue = true
     private var promptSuggestionsValue = false
     private var savedClaudePath = ""
-    private var savedUseIdeMcp = true
     private var savedPromptSuggestions = false
 
     /**
@@ -190,11 +228,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             }
             row { cell(claudeInfo) }
             row {
-                checkBox(CcAgentsSeatsForAirBundle.message("settings.useIdeMcp"))
-                    .comment(CcAgentsSeatsForAirBundle.message("settings.useIdeMcp.comment"))
-                    .bindSelected({ useIdeMcpValue }, { useIdeMcpValue = it })
-            }
-            row {
                 checkBox(CcAgentsSeatsForAirBundle.message("settings.promptSuggestions"))
                     .comment(CcAgentsSeatsForAirBundle.message("settings.promptSuggestions.comment"))
                     .bindSelected({ promptSuggestionsValue }, { promptSuggestionsValue = it })
@@ -212,6 +245,8 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** Reloads the bound values and the accounts; the framework calls this when the page opens. */
     override fun reset() {
         super.reset()
+        // Reset drops the Terminal MCP edits at once, so they are gone even if the reload below fails.
+        pendingTerminalMcp.clear()
         updateCatalogStatus()
         reload(bindValues = true)
     }
@@ -223,38 +258,43 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     }
 
     /**
-     * The DSL bindings compare the controls with the bound values, so the base check covers the
-     * executable path and the MCP option.
+     * The DSL bindings compare the controls with the bound values, so the base check covers the executable path
+     * and the prompt suggestion option. The Terminal MCP column is not bound to the DSL, so its pending edits are
+     * checked here.
      */
-    override fun isModified(): Boolean = super.isModified()
+    override fun isModified(): Boolean = super.isModified() || terminalMcpChanges(savedTerminalMcp, pendingTerminalMcp).isNotEmpty()
 
     /**
-     * Saves the changed executable path, MCP option and prompt suggestion option. Each changed save has its own
-     * runCatching, all on one pooled thread task, so the writes keep their order. The saved* fields move on the
+     * Saves the changed executable path, prompt suggestion option and Terminal MCP column. Each changed save has its
+     * own runCatching, all on one pooled thread task, so the writes keep their order. The saved* fields move on the
      * EDT only for the saves that succeeded; a failed save is reported. The prompt suggestion watcher is started
      * or stopped on the same pooled thread, after its option was saved.
      */
     override fun apply() {
         super.apply()
         val path = claudePathText.trim()
-        val mcp = useIdeMcpValue
         val suggestions = promptSuggestionsValue
+        val terminalChanges = terminalMcpChanges(savedTerminalMcp, pendingTerminalMcp)
         val pathChanged = path != savedClaudePath
-        val mcpChanged = mcp != savedUseIdeMcp
         val suggestionsChanged = suggestions != savedPromptSuggestions
-        if (!pathChanged && !mcpChanged && !suggestionsChanged) return
+        if (!pathChanged && !suggestionsChanged && terminalChanges.isEmpty()) return
 
         val app = ApplicationManager.getApplication()
         app.executeOnPooledThread {
             val service = ProfileService.getInstance()
             val failures = mutableListOf<String>()
             val pathSaved = pathChanged && runSave(failures) { service.setClaudePath(path.takeIf { it.isNotEmpty() }) }
-            val mcpSaved = mcpChanged && runSave(failures) { service.setUseIdeMcp(mcp) }
+            val terminalSaved = terminalChanges.isNotEmpty() && runSave(failures) { service.setUseTerminalMcp(terminalChanges) }
             val suggestionsSaved = suggestionsChanged && runSave(failures) { service.setPromptSuggestions(suggestions) }
             if (suggestionsSaved) PromptSuggestionWatcher.getInstance().apply(suggestions)
             app.invokeLater({
                 if (pathSaved) savedClaudePath = path
-                if (mcpSaved) savedUseIdeMcp = mcp
+                if (terminalSaved) {
+                    // An edit made while the save ran holds a different value and stays pending.
+                    val (newSaved, newPending) = terminalMcpAfterSave(savedTerminalMcp, pendingTerminalMcp, terminalChanges)
+                    replaceContents(savedTerminalMcp, newSaved)
+                    replaceContents(pendingTerminalMcp, newPending)
+                }
                 if (suggestionsSaved) savedPromptSuggestions = suggestions
                 if (failures.isNotEmpty()) {
                     Messages.showErrorDialog(
@@ -571,12 +611,11 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     private fun showChecking(config: ProfilesConfig, bindValues: Boolean) {
         if (bindValues) {
             claudePathText = config.claudePath.orEmpty()
-            useIdeMcpValue = config.useIdeMcp
             promptSuggestionsValue = config.promptSuggestions
             savedClaudePath = claudePathText
-            savedUseIdeMcp = useIdeMcpValue
             savedPromptSuggestions = promptSuggestionsValue
         }
+        updateTerminalMcp(config, bindValues)
         profiles = config.profiles
         // The account selected before the reload stays selected; on page open with no selection, the first row is selected.
         val selectedId = selectedRow()?.profile?.id
@@ -592,6 +631,24 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             refreshClaudeInfo()
         }
         ActivityTracker.getInstance().inc()
+    }
+
+    /**
+     * EDT: takes the Terminal MCP value of each account from the loaded profiles. With [bindValues] (page open and
+     * reset) the pending edits are dropped. Otherwise they are kept, and only the accounts without a pending edit
+     * take the file's value. Accounts that no longer exist are dropped from both maps, so their stale edits cannot
+     * keep Apply enabled.
+     */
+    private fun updateTerminalMcp(config: ProfilesConfig, bindValues: Boolean) {
+        val (newSaved, newPending) = reconcileTerminalMcp(savedTerminalMcp, pendingTerminalMcp, config.profiles, bindValues)
+        replaceContents(savedTerminalMcp, newSaved)
+        replaceContents(pendingTerminalMcp, newPending)
+    }
+
+    /** Makes [target] hold exactly the entries of [source]. The map object itself is kept, so the fields keep their identity. */
+    private fun replaceContents(target: MutableMap<String, Boolean>, source: Map<String, Boolean>) {
+        target.clear()
+        target.putAll(source)
     }
 
     /** Refreshes the line under the path field from the path typed there. The check runs off the EDT. */

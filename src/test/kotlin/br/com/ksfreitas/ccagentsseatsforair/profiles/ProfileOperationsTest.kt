@@ -196,6 +196,30 @@ class ProfileOperationsTest {
     }
 
     @Test
+    fun setUseTerminalMcpPersistsTheValueWithoutSyncingTheAirAgents() {
+        var syncCalls = 0
+        val counting = ProfileOperations(
+            paths = { paths },
+            defaultName = { "Pessoal" },
+            locateClaude = { fakeClaude },
+            logout = { _, profile -> loggedOut.add(profile.id) },
+            sync = {
+                syncCalls++
+                null
+            },
+            onAgentsChanged = {},
+            onDataNotDeleted = { notDeleted.add(it) },
+        )
+        val id = counting.add("KSFREITAS").first.id
+        syncCalls = 0
+
+        counting.setUseTerminalMcp(mapOf(id to false))
+
+        assertEquals(false, counting.load().find(id)?.useTerminalMcp)
+        assertEquals(0, syncCalls)
+    }
+
+    @Test
     fun repairSharingPreparesTheDefaultProfileFolderToo() {
         val defaultDir = paths.profileConfigDir(Profile.DEFAULT_ID)
         val configDir = CcAgentsSeatsForAirPaths.toPortable(defaultDir)

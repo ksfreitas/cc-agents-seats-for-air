@@ -9,6 +9,7 @@ import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeProcess
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeRunnerFactory
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.CommandProbe
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.SkillCatalog
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TerminalMcpGate
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptIndex
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptReplay
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptSummary
@@ -59,6 +60,7 @@ class SessionManager(
     private val idleMillis: Long = 30 * 60 * 1000L,
     private val clock: () -> Long = System::currentTimeMillis,
     private val commandProbe: CommandProbe = CommandProbe.DEFAULT,
+    private val terminalMcpGate: TerminalMcpGate = TerminalMcpGate(),
 ) {
     // Guards the session map only; each Session has its own lock.
     private val lock = Any()
@@ -299,6 +301,7 @@ class SessionManager(
             env = env,
             checks = checks,
             accounts = accounts,
+            terminalMcpGate = terminalMcpGate,
             clock = clock,
             resumed = resumed,
             initialDefaults = defaults,

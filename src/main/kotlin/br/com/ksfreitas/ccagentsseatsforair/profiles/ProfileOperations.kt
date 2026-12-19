@@ -95,10 +95,12 @@ internal class ProfileOperations(
         syncAgents()
     }
 
-    /** Sets whether the agent receives the IDE's MCP tools. */
-    fun setUseIdeMcp(value: Boolean) {
-        store().setUseIdeMcp(value)
-        syncAgents()
+    /**
+     * Sets, for each profile id in [values], whether that account's chats also get the terminal's user-scope MCP
+     * servers. The bridge rereads profiles.json on each turn, so the Air agents are not synced.
+     */
+    fun setUseTerminalMcp(values: Map<String, Boolean>) {
+        store().setUseTerminalMcp(values)
     }
 
     /**

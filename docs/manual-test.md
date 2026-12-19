@@ -434,6 +434,57 @@ Setup: two accounts signed in, **Personal** and **Codebit**, each with at least 
 10. If the widget stays hidden for a chat of this plugin, open `idea.log` and look for "Could not match the selected Air chat (agent id:" or "did not expose its session id or agent id": the real `getAgentId` value of a catalog agent, or a tool-window chat, may not match what ADR-021 assumes. From 0.1.35, the warning for a chat that matches no account includes the raw agent id, and it is logged once per agent id.
 11. In a chat, choose another account in the **Account** selector and restart the IDE before sending a message. Then open the chat. Expected: the selector and the widget show the chosen account, and the next message runs on it.
 
+### A31. Terminal MCP servers reach each account
+
+Setup: accounts A and B are signed in. The server is added with the `claude` of the terminal, not with the plugin.
+
+1. In a terminal, run `claude mcp add --scope user <name> -- <command> [args]` with a harmless stdio server. Use `--scope user`, because only user-scope servers are shared. Expected: `claude mcp list` in the terminal shows `<name>`.
+2. Start a new chat with **Claude Code · A** and another new chat with **Claude Code · B**. In each, ask Claude which MCP servers are connected. Expected: both chats list the server under the name given in step 1.
+
+### A32. Terminal MCP servers turned off for one account
+
+Setup: the server of A31 is listed in the chats of A and B.
+
+1. In **Settings > AI > Air > CC Agents Seats for Air**, clear the **Terminal MCP** checkbox of account A. Expected: **Apply** becomes enabled, and the checkbox of account B stays checked.
+2. Click **Apply**, then close the page and open it again. Expected: the checkbox of account A is still cleared.
+3. Start a new chat with **Claude Code · A** and ask Claude which MCP servers are connected. Expected: the server from the terminal is absent.
+4. Start a new chat with **Claude Code · B** and ask the same question. Expected: the server is listed under its name.
+5. Set the checkbox of account A back on, and click **Apply**. Expected: the setting is saved.
+
+### A33. Chats without an mcpServers key in ~/.claude.json
+
+Setup: the bridge does not use the home that the IDE uses. Air starts each bridge with only `-Dfile.encoding=UTF-8`, and the bridge reads `user.home`, which the JVM takes from the account database, not from `HOME` or `USERPROFILE`. So `-Duser.home`, `HOME` and `USERPROFILE` in the IDE's VM options do not isolate the bridge. Unless one of the methods below is used, the bridge's home is the real home: it reads the real `~/.claude.json` (which may hold `mcpServers`, so nothing is rejected) and the real `~/.cc-agents-seats-for-air`. Choose one method, and in the home it gives the bridge, create `~/.claude.json` with the contents `{}`, so that the terminal config is passed and rejected.
+
+- **(a) A separate throwaway OS user account.** Log in as that account, run the IDE there with the plugin installed, and make the same user-installed `claude` reachable from it. Add accounts A and B and sign in to both there, as in SC-001 step 1. The bridge's home is that account's home. The real `~/.claude.json` is not touched.
+- **(b) The real home, with the owner's consent.** With no other `claude` running in a terminal, record the SHA-256 of the real `~/.claude.json`, move the file aside to `~/.claude.json.a33-backup`, and create `~/.claude.json` with `{}`. Use accounts A and B from A31, which are already signed in. After the case, delete the `{}` file, move the backup back, and check that the SHA-256 matches the recorded one. The bridge's home is the real home.
+- **(c) A shell with a throwaway folder.** Create a folder with `{}` in its `.claude.json`, and list the account `<id>` in `<folder>/.cc-agents-seats-for-air/profiles.json`. Sign that account in with `claude auth login` under `CLAUDE_CONFIG_DIR=<folder>/.cc-agents-seats-for-air/profiles/<id>/claude`. Then run `java -Duser.home=<folder> -jar cc-agents-seats-for-air-bridge.jar --profile <id>` from a shell, and send the prompts of steps 1 and 3 with an ACP client (`session/new`, then `session/prompt`) instead of chats. Never copy credential files from the real home. The bridge's home is `<folder>`.
+
+1. Start a new chat with **Claude Code · A**, and send a short prompt such as `hello`. Expected: the reply arrives. Note the time from sending the prompt to the first reply, because the rejected start adds a short extra start, measured in the manual run.
+2. Open `<home>/.cc-agents-seats-for-air/logs/bridge-<profile>.log`, where `<home>` is the bridge's home of the method you chose. Expected: among the lines written during this run, exactly one has `terminal MCP config rejected`, and that line holds only the exit code and the path of `.claude.json`.
+3. Start another new chat with **Claude Code · A** and send a prompt. Expected: the reply arrives, and no second `terminal MCP config rejected` line appears, because the file has not changed.
+
+### A34. Terminal MCP column tooltip in English and Portuguese
+
+1. With the IDE in English, open **Settings > AI > Air > CC Agents Seats for Air** and hover over the **Terminal MCP** column header. Expected: a tooltip says that the account's chats also get the MCP servers added in the terminal (user scope, `~/.claude.json`), that project servers are always loaded, that a server with OAuth asks for a sign-in once per account, and that Apply saves the value.
+2. Switch the IDE to Português (Brasil) as in A6, and restart it. Open the same page and hover over the header **MCP do terminal**. Expected: the same points in Portuguese, and the last one says the value is saved with **Aplicar**.
+3. Expected: neither language shows a raw key such as `settings.column.terminalMcp.tooltip`, and no tooltip is empty.
+
+### A35. A profiles.json from 0.1.40 loads with every account on
+
+Setup: close the IDE and back up `~/.cc-agents-seats-for-air/profiles.json` outside the project. Replace it with a copy of a 0.1.40 file, or delete the `useTerminalMcp` key from every profile object by hand. A 0.1.40 file may still have `useIdeMcp`; leave that key as it is.
+
+1. Start the IDE. Expected: no error notification about `profiles.json`, and the **Settings** page lists every account with **Terminal MCP** checked.
+2. Start a new chat with **Claude Code · A** and another with **Claude Code · B**, and ask which MCP servers are connected. Expected: both chats list the terminal's server, as in A31.
+3. Close the IDE and restore the backup of `profiles.json`. Expected: the restored file is the one you backed up.
+
+### A36. The bridge log holds no content of ~/.claude.json
+
+Setup: the chats of A31 to A35 have run, so the bridge logs exist. Do not copy any match that shows a secret into the test notes. If a match shows one, stop and tell the owner.
+
+1. Search the bridge logs for `primaryApiKey`, for `sk-ant-` and for the command of the test server of A31: `grep -n -F -e primaryApiKey -e sk-ant- -e '<command>' ~/.cc-agents-seats-for-air/logs/bridge-*.log`. Expected: no line matches.
+2. Search the bridge logs for the path: `grep -n -F '.claude.json' ~/.cc-agents-seats-for-air/logs/bridge-*.log`. Expected: each match shows only the path of `~/.claude.json`, for example in the `terminal MCP config rejected` line, and never its content.
+3. In the terminal, remove the test server with `claude mcp remove --scope user <name>`. Expected: `claude mcp list` no longer shows `<name>`.
+
 ## Before publishing
 
 - [ ] `README.md` and the `plugin.xml` description contain the disclaimer: the plugin is not official and is not endorsed by Anthropic or JetBrains, and each person uses their own account under Anthropic's terms.

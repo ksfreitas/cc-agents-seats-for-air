@@ -170,6 +170,44 @@ class ToolCallMapperTest {
     }
 
     @Test
+    fun writeToClaudeStateFileNeverReadsOldContent() {
+        val file = cwd.resolve(".claude.json")
+        Files.writeString(file, "state-secret")
+
+        val tc = toolCall("Write", buildJsonObject {
+            put("file_path", file.toString())
+            put("content", "new")
+        })
+
+        val diff = tc.blocks().single()
+        assertEquals(JsonNull, diff.getValue("oldText"))
+        assertFalse(tc.toString().contains("state-secret"))
+    }
+
+    @Test
+    fun writeToSymlinkPointingAtClaudeStateFileInsideCwdNeverReadsIt() {
+        Files.writeString(cwd.resolve(".claude.json"), "state-secret")
+        try {
+            Files.createSymbolicLink(cwd.resolve("notes.txt"), cwd.resolve(".claude.json"))
+        } catch (_: IOException) {
+            Assumptions.assumeTrue(false, "symbolic links are not available")
+        } catch (_: UnsupportedOperationException) {
+            Assumptions.assumeTrue(false, "symbolic links are not supported")
+        } catch (_: SecurityException) {
+            Assumptions.assumeTrue(false, "symbolic links are not permitted")
+        }
+
+        val tc = toolCall("Write", buildJsonObject {
+            put("file_path", "notes.txt")
+            put("content", "new")
+        })
+
+        val diff = tc.blocks().single()
+        assertEquals(JsonNull, diff.getValue("oldText"))
+        assertFalse(tc.toString().contains("state-secret"))
+    }
+
+    @Test
     fun writeToSymlinkPointingAtCredentialsNeverReadsIt(@TempDir otherDir: Path) {
         val credentials = otherDir.resolve(".credentials.json")
         Files.writeString(credentials, "secret")

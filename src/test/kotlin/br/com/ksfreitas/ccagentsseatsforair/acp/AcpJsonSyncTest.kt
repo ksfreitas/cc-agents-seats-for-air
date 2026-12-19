@@ -5,7 +5,6 @@ import br.com.ksfreitas.ccagentsseatsforair.shared.JsonFiles
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
 import br.com.ksfreitas.ccagentsseatsforair.shared.arr
-import br.com.ksfreitas.ccagentsseatsforair.shared.bool
 import br.com.ksfreitas.ccagentsseatsforair.shared.long
 import br.com.ksfreitas.ccagentsseatsforair.shared.obj
 import br.com.ksfreitas.ccagentsseatsforair.shared.string
@@ -41,9 +40,8 @@ class AcpJsonSyncTest {
     private val empresaProfile = Profile("trabalho-7c1e", "Empresa", null, "2026-01-01T00:00:00Z")
     private val novoProfile = Profile("novo-9b3c", "Novo", null, "2026-01-01T00:00:00Z")
 
-    private fun config(vararg profiles: Profile, useIdeMcp: Boolean = true) = ProfilesConfig(
+    private fun config(vararg profiles: Profile) = ProfilesConfig(
         claudePath = null,
-        useIdeMcp = useIdeMcp,
         profiles = profiles.toList(),
     )
 
@@ -53,7 +51,6 @@ class AcpJsonSyncTest {
             key = AcpJsonSync.NAME_PREFIX + profile.name,
             command = javaPath,
             args = AcpJsonSync.bridgeArgs(profile.id, bridgeJar, "pt-BR"),
-            useIdeMcp = config.useIdeMcp,
         )
     }
 
@@ -271,18 +268,6 @@ class AcpJsonSyncTest {
         assertEquals(original, Files.readString(paths.acpJsonFile))
         assertFalse(Files.exists(backup()))
         assertFalse(Files.exists(paths.stateFile))
-    }
-
-    @Test
-    fun useIdeMcpFollowsTheProfilesFlag() {
-        val entries = desiredEntries(
-            config(Profile("ksfreitas-4f2a", "KSFREITAS", null, "2026-01-01T00:00:00Z"), useIdeMcp = false),
-        )
-
-        AcpJsonSync(paths).sync(entries)
-
-        val servers = readJson(paths.acpJsonFile).obj("agent_servers")!!
-        assertEquals(false, servers.obj(ksfreitas)!!.bool("use_idea_mcp"))
     }
 
     @Test

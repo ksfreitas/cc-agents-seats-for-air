@@ -96,6 +96,7 @@ class SessionManagerTest {
 
     @AfterEach
     fun tearDown() {
+        Session.exitSettleMillis = DEFAULT_EXIT_SETTLE_MILLIS
         managers.forEach { it.shutdown() }
     }
 
@@ -2552,6 +2553,447 @@ class SessionManagerTest {
     /** The number stored under [key]. */
     private fun JsonObject.number(key: String): Double = (this[key] as JsonPrimitive).content.toDouble()
 
+    @Test
+    fun `a launch with the value on passes the terminal config right after --mcp-config`() {
+        terminalConfig()
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        val command = factory.launches.single().command
+        assertEquals(terminalConfigPath(), command.valueAfter("--mcp-config"))
+        assertEquals(
+            paths.runDir.resolve("$sessionId-mcp.json").toAbsolutePath().toString(),
+            command[command.indexOf("--mcp-config") + 2],
+        )
+    }
+
+    @Test
+    fun `a launch with the value off in profiles json passes no terminal config`() {
+        terminalConfig()
+        setUseTerminalMcp(false)
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertFalse(factory.launches.single().command.contains(terminalConfigPath()))
+    }
+
+    @Test
+    fun `a claude that dies at launch with the terminal config is restarted once without it and the turn goes on`() {
+        terminalConfig()
+        factory.scriptLaunches(LaunchScript(exitAtStart = 1 to listOf("Invalid MCP configuration")))
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        assertTrue(factory.launches[0].command.contains(terminalConfigPath()))
+        assertFalse(factory.launches[1].command.contains(terminalConfigPath()))
+        assertEquals(1, factory.written.size, "the dead process got no line, the retry got one")
+        assertTrue(client.chunks().contains("ok"), "chunks were ${client.chunks()}")
+        assertNoProcessExitedChunk()
+    }
+
+    @Test
+    fun `a claude that exits after the prompt line with no output is restarted once without the terminal config`() {
+        terminalConfig()
+        factory.script(TurnScript(emptyList(), exit = 1 to listOf("Invalid MCP configuration")), turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        assertTrue(factory.launches[0].command.contains(terminalConfigPath()))
+        assertFalse(factory.launches[1].command.contains(terminalConfigPath()))
+        assertEquals(2, factory.written.size)
+        assertEquals(factory.written[0], factory.written[1], "the retry must write the same prompt line")
+        assertTrue(client.chunks().contains("ok"), "chunks were ${client.chunks()}")
+        assertNoProcessExitedChunk()
+    }
+
+    @Test
+    fun `after a rejection a new session skips the terminal config while the file is unchanged`() {
+        terminalConfig()
+        factory.scriptLaunches(LaunchScript(exitAtStart = 1 to listOf("Invalid MCP configuration")))
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val first = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(first, textPrompt("a")).stopReason)
+        assertEquals(2, factory.launches.size)
+
+        val second = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(second, textPrompt("b")).stopReason)
+
+        assertEquals(3, factory.launches.size)
+        assertFalse(factory.launches[2].command.contains(terminalConfigPath()))
+    }
+
+    @Test
+    fun `after a rejection a changed file gets the terminal config again`() {
+        val file = terminalConfig()
+        factory.scriptLaunches(LaunchScript(exitAtStart = 1 to listOf("Invalid MCP configuration")))
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        assertEquals("end_turn", manager.prompt(newSessionId(manager), textPrompt("a")).stopReason)
+        Files.setLastModifiedTime(file, FileTime.from(Files.getLastModifiedTime(file).toInstant().plusSeconds(60)))
+
+        assertEquals("end_turn", manager.prompt(newSessionId(manager), textPrompt("b")).stopReason)
+
+        assertEquals(3, factory.launches.size)
+        assertTrue(factory.launches[2].command.contains(terminalConfigPath()))
+    }
+
+    @Test
+    fun `when the retry also exits early the exit is reported once and the next launch tries the terminal config again`() {
+        terminalConfig()
+        factory.scriptLaunches(
+            LaunchScript(exitAtStart = 1 to listOf("first")),
+            LaunchScript(exitAtStart = 1 to listOf("second")),
+        )
+        factory.script(turn("later"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        assertEquals(listOf(notice(messages.get("process.exited", 1, "second"))), exitedChunks())
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("again")).stopReason)
+        assertEquals(3, factory.launches.size)
+        assertTrue(factory.launches[2].command.contains(terminalConfigPath()), "the gate must be cleared")
+    }
+
+    @Test
+    fun `an exit after output is not retried and is reported as before`() {
+        terminalConfig()
+        factory.script(TurnScript(listOf(MESSAGE_START), exit = 1 to listOf("boom")))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("x")).stopReason)
+
+        assertEquals(1, factory.launches.size)
+        assertTrue(factory.launches[0].command.contains(terminalConfigPath()))
+        assertEquals(listOf(notice(messages.get("process.exited", 1, "boom"))), exitedChunks())
+    }
+
+    @Test
+    fun `an early exit of a launch without the terminal config is not retried`() {
+        terminalConfig()
+        setUseTerminalMcp(false)
+        factory.script(TurnScript(emptyList(), exit = 1 to listOf("boom")), turn("never"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("x")).stopReason)
+
+        assertEquals(1, factory.launches.size)
+        assertFalse(factory.launches[0].command.contains(terminalConfigPath()))
+        assertEquals(listOf(notice(messages.get("process.exited", 1, "boom"))), exitedChunks())
+    }
+
+    @Test
+    fun `a cancelled turn is not retried without the terminal config`() {
+        terminalConfig()
+        factory.script(TurnScript(emptyList()), turn("never"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        val running = CompletableFuture.supplyAsync { manager.prompt(sessionId, textPrompt("long")).stopReason }
+        assertTrue(factory.writeSignal.tryAcquire(5, TimeUnit.SECONDS), "turn did not start")
+
+        manager.cancel(sessionId)
+
+        assertEquals("cancelled", running.get(5, TimeUnit.SECONDS))
+        assertEquals(1, factory.launches.size)
+        assertNoProcessExitedChunk()
+        // The Stop is not a rejection of the file: a later chat still gets the terminal config.
+        val later = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(later, textPrompt("again")).stopReason)
+        assertEquals(2, factory.launches.size)
+        assertTrue(factory.launches[1].command.contains(terminalConfigPath()), "the gate was poisoned by a Stop")
+    }
+
+    @Test
+    fun `a stop during the restart ends the turn as cancelled with no process exited text`() {
+        terminalConfig()
+        factory.scriptLaunches(LaunchScript(exitAtStart = 1 to listOf("Invalid MCP configuration")))
+        factory.script(turn("never"), turn("later"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        // The Stop arrives while the second claude is being created, after the first one was rejected.
+        factory.onCreate = { launch ->
+            if (factory.launches.size == 2) {
+                assertFalse(launch.command.contains(terminalConfigPath()))
+                manager.cancel(sessionId)
+            }
+        }
+
+        assertEquals("cancelled", manager.prompt(sessionId, textPrompt("long")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        assertNoProcessExitedChunk()
+        assertTrue(factory.written.isEmpty(), "the prompt line must not reach a cancelled restart: ${factory.written}")
+        // The first early exit already rejected the unchanged file, so a later chat does not get it.
+        factory.onCreate = {}
+        val later = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(later, textPrompt("again")).stopReason)
+        assertEquals(3, factory.launches.size)
+        assertFalse(factory.launches[2].command.contains(terminalConfigPath()))
+    }
+
+    @Test
+    fun `turning the value off keeps the running process and the next launch passes no terminal config`() {
+        terminalConfig()
+        factory.script(turn("one"), turn("two"), turn("three"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("a")).stopReason)
+        assertTrue(factory.launches[0].command.contains(terminalConfigPath()))
+
+        setUseTerminalMcp(false)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("b")).stopReason)
+        assertEquals(1, factory.launches.size, "the running process must not restart")
+
+        manager.setOption(sessionId, "model", "opus")
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("c")).stopReason)
+        assertEquals(2, factory.launches.size)
+        assertFalse(factory.launches[1].command.contains(terminalConfigPath()))
+    }
+
+    @Test
+    fun `a start that throws leaves no current runner and the next prompt launches again`() {
+        factory.scriptLaunches(LaunchScript(throwAtStart = true))
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertThrows(IOException::class.java) { manager.prompt(sessionId, textPrompt("hi")) }
+
+        assertEquals(1, factory.launches.size)
+        // No runner may stay current: a stop or a cancel must not reach a process that never started.
+        manager.cancel(sessionId)
+        assertEquals(1L, factory.runners[0].stopEntered.count, "the runner that failed to start was stopped")
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("again")).stopReason)
+        assertEquals(2, factory.launches.size)
+        assertEquals(1L, factory.runners[0].stopEntered.count, "the runner that failed to start was stopped")
+        assertTrue(client.chunks().contains("ok"), "chunks were ${client.chunks()}")
+        assertEquals(1, factory.written.size)
+    }
+
+    @Test
+    fun `a write that fails before the exit callback runs waits for the exit and retries`() {
+        terminalConfig()
+        Session.exitSettleMillis = 2_000L
+        factory.scriptLaunches(
+            LaunchScript(writeFailure = WriteFailure(exitAfterMillis = 50L, exit = 1 to listOf("Invalid MCP configuration"))),
+        )
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        assertTrue(factory.launches[0].command.contains(terminalConfigPath()))
+        assertFalse(factory.launches[1].command.contains(terminalConfigPath()))
+        assertTrue(client.chunks().contains("ok"), "chunks were ${client.chunks()}")
+        assertNoProcessExitedChunk()
+    }
+
+    @Test
+    fun `a write that fails and never gets an exit callback rethrows after the settle wait`() {
+        Session.exitSettleMillis = 150L
+        factory.scriptLaunches(LaunchScript(writeFailure = WriteFailure(exitAfterMillis = null)))
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        val started = System.nanoTime()
+        assertThrows(IllegalStateException::class.java) { manager.prompt(sessionId, textPrompt("hi")) }
+        val waitedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+
+        assertTrue(waitedMillis >= 100L, "the failure was rethrown after only $waitedMillis ms")
+        // The turn was cleared, so the next prompt is not refused as busy; the process is still there and takes the line.
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("again")).stopReason)
+        assertEquals(1, factory.launches.size)
+    }
+
+    @Test
+    fun `a claude that is gone before the turn thread looks still reports its exit before the turn ends`() {
+        val gapEntered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        factory.scriptLaunches(
+            LaunchScript(asyncExit = AsyncExit(listOf(bashToolUseLine("toolu_gap")), 1 to listOf("boom"), gapEntered)),
+        )
+        // The exit callback is held between clearing the runner and completing the turn, by its failed tool call update.
+        client.onUpdate = { update ->
+            if (update.string("sessionUpdate") == "tool_call_update" && update.string("status") == "failed") {
+                gapEntered.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            }
+        }
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        Thread {
+            Thread.sleep(300)
+            release.countDown()
+        }.apply { isDaemon = true }.start()
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertEquals(
+            listOf(notice(messages.get("process.exited", 1, "boom"))),
+            exitedChunks(),
+            "the turn ended before the exit was reported",
+        )
+    }
+
+    @Test
+    fun `a rejected terminal config keeps the cached sign-in`() {
+        terminalConfig()
+        factory.scriptLaunches(LaunchScript(exitAtStart = 1 to listOf("Invalid MCP configuration")))
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("a")).stopReason)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("b")).stopReason)
+
+        assertEquals(1, env.authCalls.get(), "the rejection cleared the cached sign-in")
+    }
+
+    @Test
+    fun `an exit that is not a rejection still clears the cached sign-in`() {
+        terminalConfig()
+        setUseTerminalMcp(false)
+        factory.scriptLaunches(LaunchScript(exitAtStart = 1 to listOf("boom")))
+        factory.script(turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("a")).stopReason)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("b")).stopReason)
+
+        assertEquals(2, env.authCalls.get())
+    }
+
+    @Test
+    fun `with two accounts only the one turned off gets no terminal config`() {
+        terminalConfig()
+        val work = ProfileStore(paths).add("Work")
+        setUseTerminalMcp(false, work.id)
+        factory.script(turn("one"), turn("two"))
+        val defaultManager = manager()
+        val workManager = manager(work.id)
+
+        assertEquals("end_turn", defaultManager.prompt(newSessionId(defaultManager), textPrompt("a")).stopReason)
+        assertEquals("end_turn", workManager.prompt(newSessionId(workManager), textPrompt("b")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        assertTrue(factory.launches[0].command.contains(terminalConfigPath()))
+        assertEquals(work.configDir, factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertFalse(factory.launches[1].command.contains(terminalConfigPath()))
+    }
+
+    @Test
+    fun `with two accounts the one turned on keeps the terminal config when the other one is off`() {
+        terminalConfig()
+        val work = ProfileStore(paths).add("Work")
+        setUseTerminalMcp(false)
+        setUseTerminalMcp(true, work.id)
+        factory.script(turn("one"), turn("two"))
+        val defaultManager = manager()
+        val workManager = manager(work.id)
+
+        assertEquals("end_turn", defaultManager.prompt(newSessionId(defaultManager), textPrompt("a")).stopReason)
+        assertEquals("end_turn", workManager.prompt(newSessionId(workManager), textPrompt("b")).stopReason)
+
+        assertFalse(factory.launches[0].command.contains(terminalConfigPath()))
+        assertTrue(factory.launches[1].command.contains(terminalConfigPath()))
+    }
+
+    @Test
+    fun `an account added after the last preflight falls back to the value it had when chosen`() {
+        terminalConfig()
+        factory.script(turn("one"), turn("two"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("a")).stopReason)
+        assertTrue(factory.launches[0].command.contains(terminalConfigPath()))
+        writeTranscriptIn(defaultDir(), sessionId, USER_PROMPT_LINE, ASSISTANT_HI_LINE)
+        // The account appears, with the value off, and the chat is switched to it after the second preflight read
+        // profiles.json, so the map of that preflight does not know it.
+        val added = AtomicReference<Profile>()
+        env.onLocate = {
+            env.onLocate = {}
+            val store = ProfileStore(paths)
+            val work = store.add("Work")
+            store.setUseTerminalMcp(mapOf(work.id to false))
+            added.set(work)
+            manager.setOption(sessionId, "account", work.id)
+        }
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("b")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        assertEquals(added.get().configDir, factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertFalse(factory.launches[1].command.contains(terminalConfigPath()))
+    }
+
+    @Test
+    fun `an account switch scheduled during the failed start applies to the restart`() {
+        terminalConfig()
+        val work = ProfileStore(paths).add("Work")
+        factory.scriptLaunches(LaunchScript(exitAtStart = 1 to listOf("Invalid MCP configuration")))
+        factory.script(turn("ok"))
+        val manager = manager()
+        val sessionId = newSessionId(manager)
+        factory.onCreate = {
+            if (factory.launches.size == 1) manager.setOption(sessionId, "account", work.id)
+        }
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+
+        assertEquals(2, factory.launches.size)
+        assertEquals(defaultDir().toString(), factory.launches[0].env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertTrue(factory.launches[0].command.contains(terminalConfigPath()))
+        assertEquals(work.configDir, factory.launches[1].env[ClaudeLocator.CONFIG_DIR_ENV])
+        assertFalse(factory.launches[1].command.contains(terminalConfigPath()))
+        assertEquals(1, Regex("terminal MCP config rejected").findAll(bridgeLogText()).count(), bridgeLogText())
+        assertNoProcessExitedChunk()
+    }
+
+    /** Creates the terminal's `.claude.json` in the temp user home with `{}` and returns it. */
+    private fun terminalConfig(): Path = Files.writeString(tmp.resolve(".claude.json"), "{}")
+
+    /** The absolute path the bridge passes to claude for the terminal's config. */
+    private fun terminalConfigPath(): String = tmp.resolve(".claude.json").toAbsolutePath().toString()
+
+    /** Writes `useTerminalMcp` of the profile [profileId] (the default profile when omitted) in profiles.json. */
+    private fun setUseTerminalMcp(value: Boolean, profileId: String = Profile.DEFAULT_ID) {
+        val store = ProfileStore(paths)
+        store.load(messages.get("profile.default.name"))
+        store.setUseTerminalMcp(mapOf(profileId to value))
+    }
+
+    /** Every chunk that is a process.exited notice, whatever its code and tail. */
+    private fun exitedChunks(): List<String> {
+        val prefix = messages.get("process.exited", 0, "").substringBefore("0")
+        return client.chunks().filter { it.contains(prefix) }
+    }
+
+    private fun assertNoProcessExitedChunk() {
+        assertTrue(exitedChunks().isEmpty(), "chunks were ${client.chunks()}")
+    }
+
     private fun manager(
         profile: String = "default",
         idleMillis: Long = 30 * 60 * 1000L,
@@ -2867,6 +3309,35 @@ private data class TurnScript(
 )
 
 /**
+ * What one launched fake claude does at start, consumed by successive [FakeFactory.create] calls. [exitAtStart] makes the
+ * process exit with (code, stderr tail) INSIDE start(), before any line is written to it, as a claude that dies at launch.
+ */
+private data class LaunchScript(
+    val exitAtStart: Pair<Int, List<String>>? = null,
+    /** Makes start() throw an IOException, as a launcher that cannot create the process. */
+    val throwAtStart: Boolean = false,
+    /** Makes the first line written to the process fail with an IllegalStateException. */
+    val writeFailure: WriteFailure? = null,
+    /** Makes the process print lines and exit on another thread while start() is still running. */
+    val asyncExit: AsyncExit? = null,
+)
+
+/**
+ * A write to the process that fails as if its stdin were closed. The process then exits with [exit] after
+ * [exitAfterMillis] on another thread, or never when that is null.
+ */
+private class WriteFailure(val exitAfterMillis: Long?, val exit: Pair<Int, List<String>> = 1 to emptyList())
+
+/**
+ * A process that prints [lines] and exits with [exit] on another thread. start() does not return until [gapEntered] is
+ * counted down, which the test does once the exit callback is held part-way, with the runner already cleared.
+ */
+private class AsyncExit(val lines: List<String>, val exit: Pair<Int, List<String>>, val gapEntered: CountDownLatch)
+
+/** The default wait of Session for the exit of a process that is gone; the tests that shorten it restore this. */
+private const val DEFAULT_EXIT_SETTLE_MILLIS = 5_000L
+
+/**
  * Records every sent update and permission request. Permission requests get the configured
  * outcome, or stay unanswered while [holdPermissions] is set.
  */
@@ -2884,8 +3355,13 @@ private class FakeClient : AcpClient {
     @Volatile
     var holdPermissions = false
 
+    /** Runs on the sending thread after each update is recorded; a test uses it to hold that thread. */
+    @Volatile
+    var onUpdate: (JsonObject) -> Unit = {}
+
     override fun sendUpdate(sessionId: String, update: JsonObject) {
         updates.add(sessionId to update)
+        onUpdate(update)
     }
 
     override fun sendAuthStatus(label: String) {
@@ -2931,7 +3407,14 @@ private class FakeEnv(
     /** Values of the environment variables the bridge reads; a name not in this map is unset. */
     var variables: Map<String, String> = emptyMap()
 
-    override fun locateClaude(configured: String?): Path? = claudePath
+    /** Runs on every locateClaude call, which the preflight makes right after it reads profiles.json. */
+    @Volatile
+    var onLocate: () -> Unit = {}
+
+    override fun locateClaude(configured: String?): Path? {
+        onLocate()
+        return claudePath
+    }
 
     override fun claudeVersion(claude: Path): String? = version
 
@@ -2959,9 +3442,15 @@ private class FakeFactory : ClaudeRunnerFactory {
     val writeSignal = Semaphore(0)
 
     private val turns = ConcurrentLinkedQueue<TurnScript>()
+    private val launchScripts = ConcurrentLinkedQueue<LaunchScript>()
 
     fun script(vararg scripted: TurnScript) {
         turns.addAll(scripted.toList())
+    }
+
+    /** Queues one [LaunchScript] per upcoming launch, in order; a launch with none left behaves normally. */
+    fun scriptLaunches(vararg scripted: LaunchScript) {
+        launchScripts.addAll(scripted.toList())
     }
 
     fun nextTurn(): TurnScript? = turns.poll()
@@ -2977,12 +3466,16 @@ private class FakeFactory : ClaudeRunnerFactory {
     override fun create(launch: ClaudeLaunch): ClaudeRunner {
         launches.add(launch)
         onCreate(launch)
-        return FakeRunner(this, launch).also { runners.add(it) }
+        return FakeRunner(this, launch, launchScripts.poll() ?: LaunchScript()).also { runners.add(it) }
     }
 }
 
 /** A claude stand-in. Its scripted stdout is replayed on a separate thread. */
-private class FakeRunner(private val factory: FakeFactory, private val launch: ClaudeLaunch) : ClaudeRunner {
+private class FakeRunner(
+    private val factory: FakeFactory,
+    private val launch: ClaudeLaunch,
+    private val launchScript: LaunchScript = LaunchScript(),
+) : ClaudeRunner {
     private val alive = AtomicBoolean(false)
 
     @Volatile
@@ -2991,14 +3484,36 @@ private class FakeRunner(private val factory: FakeFactory, private val launch: C
     @Volatile
     private var exitSink: ((Int, List<String>) -> Unit)? = null
 
+    private val writeFailed = AtomicBoolean(false)
+
     override fun start(onLine: (String) -> Unit, onExit: (exitCode: Int, stderrTail: List<String>) -> Unit) {
+        if (launchScript.throwAtStart) throw IOException("fake claude cannot be started")
         lineSink = onLine
         exitSink = onExit
         alive.set(true)
+        launchScript.asyncExit?.let { async ->
+            Thread {
+                async.lines.forEach { line -> lineSink?.invoke(line) }
+                finish(async.exit.first, async.exit.second)
+            }.apply { isDaemon = true }.start()
+            check(async.gapEntered.await(5, TimeUnit.SECONDS)) { "the exit callback never reached the gap" }
+        }
+        // A claude that dies at launch: its exit is reported before start() returns.
+        launchScript.exitAtStart?.let { (code, tail) -> finish(code, tail) }
     }
 
     override fun writeLine(line: String) {
         check(alive.get()) { "fake claude is not running" }
+        val failure = launchScript.writeFailure
+        if (failure != null && writeFailed.compareAndSet(false, true)) {
+            failure.exitAfterMillis?.let { delay ->
+                Thread {
+                    Thread.sleep(delay)
+                    finish(failure.exit.first, failure.exit.second)
+                }.apply { isDaemon = true }.start()
+            }
+            throw IllegalStateException("fake claude refused the line")
+        }
         factory.written.add(line)
         val turn = factory.nextTurn()
         if (turn?.records == true) recordPrompt()

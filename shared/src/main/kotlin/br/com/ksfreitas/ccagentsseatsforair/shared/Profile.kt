@@ -15,6 +15,8 @@ data class Profile(
      */
     val configDir: String?,
     val createdAt: String,
+    /** Whether this account's chats also get the terminal's user-scope MCP servers from ~/.claude.json. */
+    val useTerminalMcp: Boolean = true,
 ) {
     /** True for the built-in profile, the one that cannot be removed. */
     val isDefault: Boolean get() = id == DEFAULT_ID
@@ -26,6 +28,7 @@ data class Profile(
             "name" to JsonPrimitive(name),
             "configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull),
             "createdAt" to JsonPrimitive(createdAt),
+            "useTerminalMcp" to JsonPrimitive(useTerminalMcp),
         )
     )
 
@@ -42,6 +45,7 @@ data class Profile(
                 name = name,
                 configDir = o.string("configDir"),
                 createdAt = o.string("createdAt").orEmpty(),
+                useTerminalMcp = o.bool("useTerminalMcp") ?: true,
             )
         }
     }
@@ -50,7 +54,6 @@ data class Profile(
 /** Global settings and the profile list read from profiles.json. */
 data class ProfilesConfig(
     val claudePath: String?,
-    val useIdeMcp: Boolean,
     val profiles: List<Profile>,
     /**
      * Whether claude runs with `--prompt-suggestions` and the plugin fills Air's chat input with the suggestion.

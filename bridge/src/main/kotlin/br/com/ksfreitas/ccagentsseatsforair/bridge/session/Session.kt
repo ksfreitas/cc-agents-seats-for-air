@@ -9,6 +9,9 @@ import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeRunner
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ClaudeRunnerFactory
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.MapperOutput
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.StreamJsonMapper
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TerminalMcp
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TerminalMcpFingerprint
+import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TerminalMcpGate
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.ToolCallMapper
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptIndex
 import br.com.ksfreitas.ccagentsseatsforair.bridge.claude.TranscriptTransfer
@@ -38,6 +41,7 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -51,6 +55,40 @@ data class PromptOutcome(val stopReason: String, val usage: JsonObject?)
 
 /** Settles a turn that has no result of its own, so it has no usage. */
 private fun settled(stopReason: String): PromptOutcome = PromptOutcome(stopReason, null)
+
+/**
+ * Internal outcome of a turn whose claude exited at launch, with no output, while it carried the terminal's
+ * ~/.claude.json. It is never returned to the client: [Session.runTurn] restarts the turn without that file instead.
+ * Compared by identity.
+ */
+private val TERMINAL_MCP_RETRY = settled("terminal-mcp-retry")
+
+/**
+ * The early exit that made [TERMINAL_MCP_RETRY]: the terminal config [path] claude was given, the [fingerprint] that file
+ * had when the launch was started, and the exit [code].
+ */
+private class TerminalMcpRetry(val path: Path, val fingerprint: TerminalMcpFingerprint?, val code: Int)
+
+/**
+ * How the current claude process was launched: the terminal config it was given ([terminalPath], null when none) with the
+ * [terminalFingerprint] that file had when it was chosen, whether it is the restart that follows a rejection ([retry]),
+ * and whether it has printed a stdout line yet. Guarded by the session lock, like the runner it describes.
+ */
+private class LaunchInfo(val terminalPath: Path?, val terminalFingerprint: TerminalMcpFingerprint?, val retry: Boolean) {
+    var sawOutput = false
+}
+
+/** What [Session.onExit] reads under the lock when a process exits. */
+private class ExitState(
+    val turn: CompletableFuture<PromptOutcome>?,
+    val cancelled: Boolean,
+    /** The terminal config of an early exit that must be retried without it; null when the exit is not such a case. */
+    val rejectedPath: Path?,
+    /** The fingerprint of [rejectedPath] when its launch was started; null when the exit is not such a case. */
+    val rejectedFingerprint: TerminalMcpFingerprint?,
+    /** True when the restart without the terminal config also exited early with no output. */
+    val retryFailedEarly: Boolean,
+)
 
 /** A scheduled account switch as applyPendingAccount reads it, with the switch generation it was scheduled in. */
 private class PendingSwitch(val target: Profile, val source: Profile, val started: Boolean, val generation: Long)
@@ -153,6 +191,7 @@ internal class Session(
     private val env: BridgeEnvironment,
     private val checks: PreflightCache,
     private val accounts: SessionAccounts,
+    private val terminalMcpGate: TerminalMcpGate = TerminalMcpGate(),
     private val clock: () -> Long = System::currentTimeMillis,
     resumed: Boolean = false,
     initialDefaults: SettingsDefaults = SettingsDefaults(),
@@ -188,6 +227,15 @@ internal class Session(
     private var safeMode = "off"
     private var maxBudget = "none"
     private var runner: ClaudeRunner? = null
+
+    // How the current [runner] was launched (null when there is none). Guarded by lock.
+    private var runnerLaunch: LaunchInfo? = null
+
+    // The early exit that completed the turn with TERMINAL_MCP_RETRY, until runTurn takes it. Guarded by lock.
+    private var terminalMcpRetry: TerminalMcpRetry? = null
+
+    // The future of the restart that follows a rejected terminal config, so that prompt() can clear it. Guarded by lock.
+    private var retryTurn: CompletableFuture<PromptOutcome>? = null
     private var server: McpPermissionServer? = null
     /**
      * Set while [setAccount] stops a detached runner outside the lock; [ensureProcess] waits for it. Guarded by [lock].
@@ -217,6 +265,10 @@ internal class Session(
 
     // Whether the profile's promptSuggestions was on at the last preflight. Read by each new claude start.
     private var suggestionsWanted = false
+
+    // The useTerminalMcp of every profile in the profiles.json read at the last preflight. A profile that is not in it
+    // (a switch to an account added since) falls back to its own snapshot. Read by each new claude start.
+    private var terminalMcpByProfile: Map<String, Boolean> = emptyMap()
 
     // Whether the skip of prompt suggestions for an old or unknown claude version was logged. Guarded by lock.
     private var suggestionSkipLogged = false
@@ -271,7 +323,8 @@ internal class Session(
             return runTurn(current, prompt)
         } finally {
             synchronized(lock) {
-                if (turn === current) turn = null
+                if (turn === current || (retryTurn != null && turn === retryTurn)) turn = null
+                retryTurn = null
                 lastActivity = clock()
             }
         }
@@ -521,14 +574,50 @@ internal class Session(
         skillNames = names
     }
 
-    /** Prompt check, preflight, process start and prompt write, then waits until the turn settles. */
+    /**
+     * Prompt check, preflight, process start and prompt write, then waits until the turn settles. When claude was given
+     * the terminal's ~/.claude.json and exits at launch with no output, the turn is restarted once without that file and
+     * the same prompt line is written again; the user sees nothing of it.
+     */
     private fun runTurn(current: CompletableFuture<PromptOutcome>, prompt: JsonArray): PromptOutcome {
         // Checked first, so that an unusable prompt never starts claude.
         val line = promptLine(prompt)
         announceTitleOnce(prompt)
         val claude = runPreflight() ?: return settled(END_TURN)
         if (isCancelled()) return settled(CANCELLED)
-        ensureProcess(claude)
+        val first = startAndAwait(current, claude, line, retry = false)
+        if (first !== TERMINAL_MCP_RETRY) return first
+        val rejection = synchronized(lock) {
+            val taken = terminalMcpRetry
+            terminalMcpRetry = null
+            taken
+        } ?: return settled(END_TURN)
+        terminalMcpGate.reject(rejection.fingerprint)
+        log.info("terminal MCP config rejected by claude (exit ${rejection.code}); retrying without it: ${rejection.path}")
+        val again = CompletableFuture<PromptOutcome>()
+        val restart = synchronized(lock) {
+            if (cancelled) {
+                false
+            } else {
+                // The new future takes the place of the first one, which is already settled.
+                turn = again
+                retryTurn = again
+                lastActivity = clock()
+                true
+            }
+        }
+        if (!restart) return settled(CANCELLED)
+        val second = startAndAwait(again, claude, line, retry = true)
+        // The restart carries no terminal config, so it cannot ask for another retry; this only guards the invariant.
+        return if (second === TERMINAL_MCP_RETRY) settled(END_TURN) else second
+    }
+
+    /**
+     * Starts claude when needed, writes [line] and waits until the turn [current] settles. Returns [TERMINAL_MCP_RETRY]
+     * when claude exited at launch with the terminal config and no output. A [retry] start never passes that config.
+     */
+    private fun startAndAwait(current: CompletableFuture<PromptOutcome>, claude: Path, line: String, retry: Boolean): PromptOutcome {
+        ensureProcess(claude, withoutTerminalMcp = retry)
         val (started, abandoned, wasCancelled) = synchronized(lock) {
             if (cancelled) {
                 // Cancelled right after the start: the process just started is detached here and stopped below.
@@ -544,17 +633,32 @@ internal class Session(
             abandoned?.stop()
             return settled(CANCELLED)
         }
-        val target = started ?: return current.getNow(settled(END_TURN))
+        // No runner: the process exited before this line, and its exit callback is still on its way to settle the turn.
+        val target = started ?: return awaitSettled(current) ?: settled(END_TURN)
         val outcome = try {
             target.writeLine(line)
             current.get()
         } catch (e: IllegalStateException) {
-            // The process exited before the line was written; its exit has already settled the turn.
-            if (!current.isDone) throw e
-            current.get()
+            // The process exited before the line was written; its exit settles the turn. The exit callback may still be
+            // on its way when the write fails, so it gets a short while.
+            awaitExit(current, e)
         }
-        stopRunnerIfRestartRequested()
+        if (outcome !== TERMINAL_MCP_RETRY) stopRunnerIfRestartRequested()
         return outcome
+    }
+
+    /** The outcome of [current] once the exit callback of a dead process settles it; rethrows [failure] when it does not. */
+    private fun awaitExit(current: CompletableFuture<PromptOutcome>, failure: IllegalStateException): PromptOutcome =
+        awaitSettled(current) ?: throw failure
+
+    /** The outcome of [current], waiting at most [exitSettleMillis] for it; null when it is still not settled. */
+    private fun awaitSettled(current: CompletableFuture<PromptOutcome>): PromptOutcome? {
+        if (current.isDone) return current.get()
+        return try {
+            current.get(exitSettleMillis, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            null
+        }
     }
 
     /**
@@ -569,7 +673,10 @@ internal class Session(
             sendText(messages.get("profiles.corrupt", e.path.toString()))
             return null
         }
-        synchronized(lock) { suggestionsWanted = config.promptSuggestions }
+        synchronized(lock) {
+            suggestionsWanted = config.promptSuggestions
+            terminalMcpByProfile = config.profiles.associate { it.id to it.useTerminalMcp }
+        }
         val claude = env.locateClaude(config.claudePath)
         if (claude == null) {
             sendText(messages.get("claude.notFound"))
@@ -625,9 +732,10 @@ internal class Session(
     /**
      * Starts `claude` unless the current process is alive and no restart is pending.
      * A pending restart waits while a background task or an autonomous turn runs, so that work is not killed.
-     * A process that is replaced is detached first, so its late exit callback is ignored.
+     * A process that is replaced is detached first, so its late exit callback is ignored. The terminal's ~/.claude.json
+     * goes to claude when the account wants it and the gate allows it, except for a [withoutTerminalMcp] restart.
      */
-    private fun ensureProcess(claude: Path) {
+    private fun ensureProcess(claude: Path, withoutTerminalMcp: Boolean = false) {
         val stale = synchronized(lock) {
             val current = runner
             if (current != null && current.isAlive && (!restartRequested || backgroundBusyLocked())) return
@@ -663,6 +771,14 @@ internal class Session(
         }
         // claude resumes only a transcript that holds a conversation. A process stopped before it recorded the first
         // prompt (a Stop right after sending it) leaves none, and --resume would then fail on every later prompt.
+        val terminalWanted = synchronized(lock) { terminalMcpByProfile[account.id] } ?: account.useTerminalMcp
+        // The fingerprint is taken now, before claude can read the file, so a later rewrite is not blamed on this launch.
+        val terminalChoice = if (withoutTerminalMcp) {
+            null
+        } else {
+            TerminalMcp.choose(terminalWanted, account.configDir, paths.userHome, terminalMcpGate)
+        }
+        val terminalConfig = terminalChoice?.path
         val resume = wasStarted && TranscriptIndex(claudeDirOf(account, paths)).hasConversation(id)
         // The flag goes only to a claude that knows it: an older claude rejects the unknown option and cannot start.
         val suggests = synchronized(lock) { suggestionsWanted } && promptSuggestionsSupported(checks.version(claude))
@@ -680,17 +796,33 @@ internal class Session(
             maxBudget = settings.maxBudget,
             promptSuggestions = suggests,
             mcpConfig = configFile,
+            terminalMcpConfig = terminalConfig,
             configDir = account.configDir,
             userHome = paths.userHome,
             cwd = cwd,
         )
         val started = runnerFactory.create(launch)
-        started.start(
-            onLine = { line -> onLine(started, line) },
-            onExit = { code, tail -> onExit(started, code, tail) },
-        )
+        // The runner is current before start() returns: a claude that exits at launch must still be seen by onExit,
+        // which ignores the exit of any process that is not the current runner.
         synchronized(lock) {
             runner = started
+            runnerLaunch = LaunchInfo(terminalConfig, terminalChoice?.fingerprint, withoutTerminalMcp)
+        }
+        try {
+            started.start(
+                onLine = { line -> onLine(started, line) },
+                onExit = { code, tail -> onExit(started, code, tail) },
+            )
+        } catch (e: Throwable) {
+            synchronized(lock) {
+                if (runner === started) {
+                    runner = null
+                    runnerLaunch = null
+                }
+            }
+            throw e
+        }
+        synchronized(lock) {
             claudeStarted = true
             lastProcessCost = 0.0
         }
@@ -903,6 +1035,7 @@ internal class Session(
         var opened: JsonObject? = null
         val (outputs, current, wasCancelled) = synchronized(lock) {
             if (runner !== owner) return
+            runnerLaunch?.sawOutput = true
             lastActivity = clock()
             if (turn == null && autonomousId == null && mapper.opensTurn(line)) {
                 opened = openAutonomousLocked()
@@ -1039,23 +1172,46 @@ internal class Session(
     /**
      * Process-exit callback. It settles the running turn unless [owner] has already been replaced.
      * A non-zero exit clears the cached sign-in of the profile, so the next prompt checks it again.
+     * A non-zero exit with no stdout line, of a claude that was given the terminal's ~/.claude.json, while a prompt
+     * turn runs and is not cancelled, is not reported: the turn is completed with [TERMINAL_MCP_RETRY] and runTurn
+     * restarts it without that file. The stderr tail of that exit is never logged. When that restart also exits early
+     * with no output, the file was not the cause: the gate is cleared and the exit is reported as usual.
      */
     private fun onExit(owner: ClaudeRunner, code: Int, tail: List<String>) {
-        val (current, wasCancelled) = synchronized(lock) {
+        val exit = synchronized(lock) {
             if (runner !== owner) return
+            val launched = runnerLaunch
             runner = null
-            turn to cancelled
+            runnerLaunch = null
+            val early = launched != null && !launched.sawOutput && code != 0
+            ExitState(
+                turn = turn,
+                cancelled = cancelled,
+                rejectedPath = if (early) launched.terminalPath else null,
+                rejectedFingerprint = if (early) launched.terminalFingerprint else null,
+                retryFailedEarly = early && launched.retry,
+            )
         }
+        val current = exit.turn
         // The process that would answer the pending permissions and tool calls is gone.
         broker.cancelPending()
         failPendingToolCalls()
         settleBackgroundTasks()
-        if (code != 0) checks.invalidateLogin(currentProfile().id)
+        val rejected = exit.rejectedPath
+        val willRetry = rejected != null && current != null && !current.isDone && !exit.cancelled
+        // A rejected terminal config says nothing about the sign-in, so the cached login stays when the turn is restarted.
+        if (code != 0 && !willRetry) checks.invalidateLogin(currentProfile().id)
         if (current == null || current.isDone) return
-        if (wasCancelled) {
+        if (exit.cancelled) {
             current.complete(settled(CANCELLED))
             return
         }
+        if (rejected != null) {
+            synchronized(lock) { terminalMcpRetry = TerminalMcpRetry(rejected, exit.rejectedFingerprint, code) }
+            current.complete(TERMINAL_MCP_RETRY)
+            return
+        }
+        if (exit.retryFailedEarly) terminalMcpGate.clear()
         val stderr = BridgeLog.redact(tail.takeLast(TAIL_LINES).joinToString("\n"))
         sendText(messages.get("process.exited", code, stderr))
         current.complete(settled(END_TURN))
@@ -1266,6 +1422,13 @@ internal class Session(
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault())
 
         private const val TAIL_LINES = 20
+
+        /**
+         * Longest wait, in milliseconds, for the exit callback of a process that is gone: one whose stdin refused the
+         * prompt line, or that exited before the turn thread read it. Not a constant only so that a test can shorten it.
+         */
+        @Volatile
+        internal var exitSettleMillis = 5_000L
 
         /** Longest wait for a detached runner to stop; ClaudeProcess.stop takes at most about 6 s. */
         private const val STOPPING_WAIT_SECONDS = 10L

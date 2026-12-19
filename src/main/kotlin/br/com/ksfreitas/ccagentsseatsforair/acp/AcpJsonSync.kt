@@ -22,13 +22,11 @@ data class AcpAgentEntry(
     val key: String,
     val command: String,
     val args: List<String>,
-    val useIdeMcp: Boolean,
 ) {
     /** The fields this plugin owns in an `agent_servers` entry. */
     fun toJson(): JsonObject = jsonOf(
         "command" to command,
         "args" to args,
-        "use_idea_mcp" to useIdeMcp,
         "use_custom_mcp" to true,
     )
 }
