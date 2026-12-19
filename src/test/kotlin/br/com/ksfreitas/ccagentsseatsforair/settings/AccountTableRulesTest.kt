@@ -2,9 +2,9 @@ package br.com.ksfreitas.ccagentsseatsforair.settings
 
 import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
-import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,56 +61,6 @@ class AccountTableRulesTest {
         assertFalse(signOutEnabled(row(AuthState.EXPIRED, checked = true)))
         assertFalse(signOutEnabled(row(AuthState.UNKNOWN, checked = true)))
         assertFalse(signOutEnabled(row(null, checked = true)))
-    }
-
-    @Test
-    fun tableOrderReplacesFileOrder() {
-        val a = profile("a")
-        val b = profile("b")
-        val c = profile("c")
-        val config = ProfilesConfig(null, listOf(a, b, c))
-
-        val result = withCurrentOrder(config, listOf(c, a, b))
-
-        assertEquals(listOf(c, a, b), result.profiles)
-    }
-
-    @Test
-    fun accountMissingFromTableGoesLastInFileOrder() {
-        val a = profile("a")
-        val b = profile("b")
-        val c = profile("c")
-        val d = profile("d")
-        val config = ProfilesConfig(null, listOf(a, b, c, d))
-
-        // b and d are not in the table: they go last, in the order of the file.
-        val result = withCurrentOrder(config, listOf(c, a))
-
-        assertEquals(listOf(c, a, b, d), result.profiles)
-    }
-
-    @Test
-    fun tableIdMissingFromFileIsIgnored() {
-        val a = profile("a")
-        val b = profile("b")
-        val x = profile("x")
-        val config = ProfilesConfig(null, listOf(a, b))
-
-        val result = withCurrentOrder(config, listOf(x, b, a))
-
-        assertEquals(listOf(b, a), result.profiles)
-    }
-
-    @Test
-    fun claudePathIsPreserved() {
-        val a = profile("a")
-        val b = profile("b")
-        val config = ProfilesConfig("/opt/claude", listOf(a, b))
-
-        val result = withCurrentOrder(config, listOf(b, a))
-
-        assertEquals("/opt/claude", result.claudePath)
-        assertEquals(listOf(b, a), result.profiles)
     }
 
     @Test
@@ -227,5 +177,172 @@ class AccountTableRulesTest {
         // Without either, the profile's value is used.
         assertTrue(terminalMcpValue("a", pending = emptyMap(), saved = emptyMap(), fallback = true))
         assertFalse(terminalMcpValue("a", pending = emptyMap(), saved = emptyMap(), fallback = false))
+    }
+
+    // Saved accounts of the AccountDraft tests, in file order.
+    private val saved: List<Profile> = listOf(profile("a"), profile("b"), profile("c"))
+
+    @Test
+    fun viewShowsRenamedAddedAndMovedAccountsAndHidesRemovedOnes() {
+        val draft = AccountDraft()
+            .rename("a", "Alpha", saved)
+            .add("New")
+            .remove("c", deleteData = false)
+            .move("b", -1, saved)
+
+        val view = draft.view(saved)
+
+        assertEquals(listOf("b", "a", "new:0"), view.map { it.id })
+        assertEquals(listOf("Name b", "Alpha", "New"), view.map { it.name })
+    }
+
+    @Test
+    fun renamingASavedAccountBackToItsSavedNameLeavesNothingToApply() {
+        val draft = AccountDraft()
+            .rename("a", "Alpha", saved)
+            .rename("a", "  Name a  ", saved)
+
+        assertEquals(emptyMap<String, String>(), draft.renames)
+        assertFalse(draft.isModified(saved))
+        assertTrue(draft.plan(saved).isEmpty)
+    }
+
+    @Test
+    fun removingADraftAccountLeavesNothingToApply() {
+        val draft = AccountDraft().add("New").remove("new:0", deleteData = true)
+
+        assertEquals(emptyList<Profile>(), draft.added)
+        assertFalse(draft.isModified(saved))
+        assertTrue(draft.plan(saved).isEmpty)
+    }
+
+    @Test
+    fun removingARenamedAccountDropsTheRenameAndKeepsTheRemoval() {
+        val draft = AccountDraft()
+            .rename("b", "Beta", saved)
+            .remove("b", deleteData = true)
+
+        assertEquals(emptyMap<String, String>(), draft.renames)
+        val plan = draft.plan(saved)
+        assertEquals(listOf("b" to true), plan.removals)
+        assertTrue(plan.renames.isEmpty())
+        assertTrue(plan.additions.isEmpty())
+        assertFalse(plan.orderChanged)
+    }
+
+    @Test
+    fun planListsRemovalsRenamesAndAdditions() {
+        val draft = AccountDraft()
+            .rename("a", "Alpha", saved)
+            .remove("c", deleteData = false)
+            .add("  New  ")
+
+        val plan = draft.plan(saved)
+
+        assertEquals(listOf("c" to false), plan.removals)
+        assertEquals(listOf("a" to "Alpha"), plan.renames)
+        assertEquals(listOf("new:0"), plan.additions.map { it.id })
+        assertEquals(listOf("New"), plan.additions.map { it.name })
+        assertFalse(plan.orderChanged)
+        assertEquals(listOf("a", "b", "new:0"), plan.finalOrder)
+        assertFalse(plan.isEmpty)
+    }
+
+    @Test
+    fun renamesAloneDoNotChangeTheOrder() {
+        val draft = AccountDraft()
+            .rename("a", "Alpha", saved)
+            .rename("c", "Gamma", saved)
+
+        val plan = draft.plan(saved)
+
+        assertEquals(mapOf("a" to "Alpha", "c" to "Gamma"), plan.renames.toMap())
+        assertFalse(plan.orderChanged)
+    }
+
+    @Test
+    fun movingDownAndUndoingTheMoveLeavesTheOrderUnchanged() {
+        val draft = AccountDraft()
+            .move("a", 1, saved)
+            .move("a", -1, saved)
+
+        assertEquals(listOf("a", "b", "c"), draft.view(saved).map { it.id })
+        assertFalse(draft.plan(saved).orderChanged)
+        assertFalse(draft.isModified(saved))
+    }
+
+    @Test
+    fun draftIdsNeverMatchASavedIdAndAreRecognised() {
+        val draftIds = AccountDraft().add("New").add("Other").added.map { it.id }
+
+        assertEquals(listOf("new:0", "new:1"), draftIds)
+        assertTrue(draftIds.all { AccountDraft.isDraftId(it) })
+        assertTrue(draftIds.none { id -> saved.any { it.id == id } })
+        assertTrue(saved.none { AccountDraft.isDraftId(it.id) })
+    }
+
+    @Test
+    fun renamingADraftAccountChangesItsNameInPlace() {
+        val draft = AccountDraft().add("New").rename("new:0", "  Renamed  ", saved)
+
+        assertEquals(listOf("Renamed"), draft.added.map { it.name })
+        assertEquals(emptyMap<String, String>(), draft.renames)
+    }
+
+    @Test
+    fun afterApplyDropsTheSavedEditsButKeepsARenameChangedDuringTheSave() {
+        val draft = AccountDraft()
+            .rename("a", "Alpha", saved)
+            .rename("b", "Beta", saved)
+            .remove("c", deleteData = true)
+            .add("New")
+        val plan = draft.plan(saved)
+        // While the save ran, the user renamed a again, to another name.
+        val edited = draft.rename("a", "Alpha 2", saved)
+
+        val after = edited.afterApply(
+            plan,
+            AccountApplyResult(
+                removed = setOf("c"),
+                renamed = setOf("a", "b"),
+                added = mapOf("new:0" to "real-1"),
+            ),
+        )
+
+        assertEquals(mapOf("a" to "Alpha 2"), after.renames)
+        assertEquals(emptyMap<String, Boolean>(), after.removed)
+        assertTrue(after.added.isEmpty())
+        assertEquals(1, after.nextDraftId)
+    }
+
+    @Test
+    fun afterApplyReplacesADraftIdInTheOrderByItsRealIdWhenTheOrderWasNotSaved() {
+        val draft = AccountDraft().add("New").move("new:0", -1, saved)
+        val plan = draft.plan(saved)
+        assertTrue(plan.orderChanged)
+
+        val after = draft.afterApply(plan, AccountApplyResult(added = mapOf("new:0" to "real-1")))
+
+        assertEquals(listOf("a", "b", "real-1", "c"), after.order)
+        assertTrue(after.added.isEmpty())
+    }
+
+    @Test
+    fun afterApplyClearsTheOrderWhenTheOrderWasSaved() {
+        val draft = AccountDraft().move("a", 1, saved)
+        val plan = draft.plan(saved)
+
+        val after = draft.afterApply(plan, AccountApplyResult(orderSaved = true))
+
+        assertNull(after.order)
+    }
+
+    @Test
+    fun anEmptyDraftHasAnEmptyPlanAndShowsTheSavedAccounts() {
+        val draft = AccountDraft()
+
+        assertTrue(draft.plan(saved).isEmpty)
+        assertFalse(draft.isModified(saved))
+        assertEquals(saved, draft.view(saved))
     }
 }

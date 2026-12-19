@@ -12,7 +12,6 @@ import br.com.ksfreitas.ccagentsseatsforair.shared.CorruptJsonException
 import br.com.ksfreitas.ccagentsseatsforair.shared.NameError
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileStore
-import br.com.ksfreitas.ccagentsseatsforair.shared.ProfileValidationException
 import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
 import com.intellij.icons.AllIcons
 import com.intellij.ide.ActivityTracker
@@ -56,8 +55,9 @@ import javax.swing.ListSelectionModel
  * sign out, refresh, repair sharing), the claude executable path, the prompt suggestions option and the Terminal
  * MCP column. Sign In and Sign Out are enabled by the state of the selected account.
  *
- * Account actions take effect at once, while the executable path, prompt suggestions and the Terminal MCP column
- * are saved with Apply. Service, process and locator calls run on pooled threads; the UI is updated on the EDT.
+ * All edits (accounts: add, rename, remove, reorder; claude path; prompt suggestions; Terminal MCP column) are saved
+ * only with OK or Apply, and dropped by Cancel. Sign In, Sign Out, Refresh Status and Repair Sharing act at once.
+ * Service, process and locator calls run on pooled threads; the UI is updated on the EDT.
  */
 class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBundle.message("settings.displayName")) {
     /**
@@ -127,8 +127,17 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         }
     }
 
-    /** Profiles of the last load; used by the name check. */
+    /** The accounts as the table shows them (the draft over the saved ones); used by the name check. EDT only. */
     private var profiles: List<Profile> = emptyList()
+
+    /** The accounts as profiles.json had them at the last load. EDT only. */
+    private var savedProfiles: List<Profile> = emptyList()
+
+    /**
+     * The account edits not saved yet: renames, additions, removals and the order. Shown in the table, reported by
+     * [isModified], and written by [apply] only. EDT only.
+     */
+    private var draft = AccountDraft()
 
     private val claudeField = TextFieldWithBrowseButton().apply {
         addBrowseFolderListener(
@@ -160,27 +169,14 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     @Volatile
     private var reloadGeneration = 0
 
-    /**
-     * Counts the moves of the accounts table. A reload that started before a move shows the table order
-     * again, so the list it loaded before the move does not replace the new order.
-     */
-    @Volatile
-    private var moveEpoch = 0
-
     /** Runs the sign-in status checks, at most 4 at a time, so repeated reloads do not stack processes. */
     private val statusExecutor = AppExecutorUtil.createBoundedApplicationPoolExecutor("CC Agents Seats for Air status", 4)
 
     /**
-     * Serial queue (one thread) for the saves of the account order and the reload that follows them, so quick
-     * clicks are written in order and a reload does not read the file before a queued save.
+     * Serial queue (one thread) for the writes of [apply] and the reloads, so the writes keep their order and a
+     * reload does not read the file while a save is running.
      */
     private val reorderExecutor = AppExecutorUtil.createBoundedApplicationPoolExecutor("CC Agents Seats for Air reorder", 1)
-
-    /**
-     * Number of account order saves queued on [reorderExecutor] and not started yet. Counted on the EDT when a
-     * save is queued and decremented by the save; see [moveSelected] for how a save uses it.
-     */
-    private val pendingSaves = java.util.concurrent.atomic.AtomicInteger()
 
     private lateinit var dialogPanel: DialogPanel
 
@@ -245,8 +241,9 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /** Reloads the bound values and the accounts; the framework calls this when the page opens. */
     override fun reset() {
         super.reset()
-        // Reset drops the Terminal MCP edits at once, so they are gone even if the reload below fails.
+        // Reset drops the account and Terminal MCP edits at once, so they are gone even if the reload below fails.
         pendingTerminalMcp.clear()
+        draft = AccountDraft()
         updateCatalogStatus()
         reload(bindValues = true)
     }
@@ -260,15 +257,21 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     /**
      * The DSL bindings compare the controls with the bound values, so the base check covers the executable path
      * and the prompt suggestion option. The Terminal MCP column is not bound to the DSL, so its pending edits are
-     * checked here.
+     * checked here, and so are the account edits of the draft.
      */
-    override fun isModified(): Boolean = super.isModified() || terminalMcpChanges(savedTerminalMcp, pendingTerminalMcp).isNotEmpty()
+    override fun isModified(): Boolean =
+        super.isModified() ||
+            terminalMcpChanges(savedTerminalMcp, pendingTerminalMcp).isNotEmpty() ||
+            draft.isModified(savedProfiles)
 
     /**
-     * Saves the changed executable path, prompt suggestion option and Terminal MCP column. Each changed save has its
-     * own runCatching, all on one pooled thread task, so the writes keep their order. The saved* fields move on the
-     * EDT only for the saves that succeeded; a failed save is reported. The prompt suggestion watcher is started
-     * or stopped on the same pooled thread, after its option was saved.
+     * Saves every pending edit: the account draft, the changed executable path, prompt suggestion option and Terminal
+     * MCP column. The draft is planned on the EDT, then written on [reorderExecutor] in this order, each write in its
+     * own [runSave]: account removals, renames, additions, the account order (only when every addition and removal
+     * succeeded, since its ids must all exist), the Terminal MCP values (edits of a draft account are sent under its
+     * real id), the claude path, and the prompt suggestion option; the prompt suggestion watcher follows the option.
+     * On the EDT afterwards, the draft drops what was saved, the saved fields move for the saves that succeeded, a
+     * failure and the items that could not be shared are reported, and the accounts reload from the file.
      */
     override fun apply() {
         super.apply()
@@ -277,23 +280,74 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         val terminalChanges = terminalMcpChanges(savedTerminalMcp, pendingTerminalMcp)
         val pathChanged = path != savedClaudePath
         val suggestionsChanged = suggestions != savedPromptSuggestions
-        if (!pathChanged && !suggestionsChanged && terminalChanges.isEmpty()) return
+        val plan = draft.plan(savedProfiles)
+        if (!pathChanged && !suggestionsChanged && terminalChanges.isEmpty() && plan.isEmpty) return
 
         val app = ApplicationManager.getApplication()
-        app.executeOnPooledThread {
+        reorderExecutor.execute {
             val service = ProfileService.getInstance()
             val failures = mutableListOf<String>()
+            val removed = mutableSetOf<String>()
+            val renamed = mutableSetOf<String>()
+            // Draft id -> the real id that the service gave to the added account.
+            val added = mutableMapOf<String, String>()
+            val notShared = mutableListOf<String>()
+            for ((id, deleteData) in plan.removals) {
+                if (runSave(failures) { service.remove(id, deleteData) }) removed.add(id)
+            }
+            for ((id, name) in plan.renames) {
+                if (runSave(failures) { service.rename(id, name) }) renamed.add(id)
+            }
+            for ((draftId, draftName) in plan.additions) {
+                runSave(failures) {
+                    val (created, link) = service.add(draftName)
+                    added[draftId] = created.id
+                    notShared.addAll(link.notShared)
+                }
+            }
+            // The order names every account of the table, so it is written only when all the removals and additions
+            // succeeded; otherwise it stays in the draft.
+            var orderSaved = false
+            if (plan.orderChanged && removed.size == plan.removals.size && added.size == plan.additions.size) {
+                val order = plan.finalOrder.map { added[it] ?: it }
+                orderSaved = runSave(failures) { service.reorder(order) }
+            }
+            // Terminal MCP edits of removed accounts are dropped; edits of a draft account follow its real id, and are
+            // dropped when its addition failed.
+            val removedPlanned = plan.removals.map { it.first }.toSet()
+            val values = mutableMapOf<String, Boolean>()
+            for ((id, value) in terminalChanges) {
+                if (AccountDraft.isDraftId(id)) {
+                    added[id]?.let { values[it] = value }
+                } else if (id !in removedPlanned) {
+                    values[id] = value
+                }
+            }
+            val terminalSaved = values.isNotEmpty() && runSave(failures) { service.setUseTerminalMcp(values) }
             val pathSaved = pathChanged && runSave(failures) { service.setClaudePath(path.takeIf { it.isNotEmpty() }) }
-            val terminalSaved = terminalChanges.isNotEmpty() && runSave(failures) { service.setUseTerminalMcp(terminalChanges) }
             val suggestionsSaved = suggestionsChanged && runSave(failures) { service.setPromptSuggestions(suggestions) }
             if (suggestionsSaved) PromptSuggestionWatcher.getInstance().apply(suggestions)
             app.invokeLater({
+                draft = draft.afterApply(
+                    plan,
+                    AccountApplyResult(
+                        removed = removed,
+                        renamed = renamed,
+                        added = added,
+                        orderSaved = orderSaved,
+                    ),
+                )
                 if (pathSaved) savedClaudePath = path
                 if (terminalSaved) {
                     // An edit made while the save ran holds a different value and stays pending.
-                    val (newSaved, newPending) = terminalMcpAfterSave(savedTerminalMcp, pendingTerminalMcp, terminalChanges)
+                    val (newSaved, newPending) = terminalMcpAfterSave(savedTerminalMcp, pendingTerminalMcp, values)
                     replaceContents(savedTerminalMcp, newSaved)
                     replaceContents(pendingTerminalMcp, newPending)
+                }
+                // A draft account that was added now has a real id: its draft entries are no longer needed.
+                for (draftId in added.keys) {
+                    savedTerminalMcp.remove(draftId)
+                    pendingTerminalMcp.remove(draftId)
                 }
                 if (suggestionsSaved) savedPromptSuggestions = suggestions
                 if (failures.isNotEmpty()) {
@@ -302,6 +356,14 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                         CcAgentsSeatsForAirBundle.message("settings.displayName"),
                     )
                 }
+                if (notShared.isNotEmpty()) {
+                    Messages.showWarningDialog(
+                        CcAgentsSeatsForAirBundle.message("settings.notShared", notShared.joinToString(", ")),
+                        CcAgentsSeatsForAirBundle.message("settings.displayName"),
+                    )
+                }
+                // After OK the page is already disposed: skip the reload, so no claude status checks run for a closed page.
+                if (table.isShowing) reload(bindValues = false)
             }, ModalityState.any())
         }
         if (pathChanged) refreshClaudeInfo()
@@ -320,60 +382,41 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             .isSuccess
 
     /**
-     * EDT: moves the selected account by [delta] rows and keeps the selection on it. The table shows the new
-     * order at once; the whole id list is then saved on [reorderExecutor], off the EDT. Saves are coalesced:
-     * a save that finds a newer one still queued is skipped, because the newer one carries the latest id list.
-     * A failed save is shown and the accounts are reloaded from the file.
+     * EDT: moves the selected account by [delta] rows in the draft and keeps the selection on it. Nothing is saved
+     * here; [apply] writes the new order. The guard ignores a move past the first or the last row.
      */
     private fun moveSelected(delta: Int) {
-        ++moveEpoch
         val row = table.selectedRow
         val target = row + delta
         if (row < 0 || target < 0 || target >= tableModel.rowCount) return
-        tableModel.exchangeRows(row, target)
-        table.setRowSelectionInterval(target, target)
-        profiles = tableModel.items.map { it.profile }
-        val ids = profiles.map { it.id }
-        ActivityTracker.getInstance().inc()
-        val app = ApplicationManager.getApplication()
-        pendingSaves.incrementAndGet()
-        reorderExecutor.execute(Runnable {
-            // A newer save is queued and carries the whole id list, so this one is skipped.
-            if (pendingSaves.decrementAndGet() > 0) return@Runnable
-            try {
-                ProfileService.getInstance().reorder(ids)
-            } catch (e: Exception) {
-                thisLogger().warn("CC Agents Seats for Air reorder failed: ${e.javaClass.simpleName}")
-                app.invokeLater({
-                    Messages.showErrorDialog(
-                        CcAgentsSeatsForAirBundle.message("settings.saveFailed", e.message ?: e.javaClass.simpleName),
-                        CcAgentsSeatsForAirBundle.message("settings.displayName"),
-                    )
-                    reload(bindValues = false)
-                }, ModalityState.any())
-            }
-        })
+        draft = draft.move(tableModel.items[row].profile.id, delta, savedProfiles)
+        refreshTable()
     }
 
-    /** Adds an account after asking for its name. */
+    /**
+     * Adds an account after asking for its name. The account is a draft until [apply]; it is the last row of the
+     * table, and that row is selected.
+     */
     private fun addAccount() {
-        val title = CcAgentsSeatsForAirBundle.message("settings.add.title")
-        val name = askName(title, "", null) ?: return
-        runProfileChange(title) { it.add(name).second.notShared }
+        val name = askName(CcAgentsSeatsForAirBundle.message("settings.add.title"), "", null) ?: return
+        draft = draft.add(name)
+        refreshTable()
+        val last = tableModel.rowCount - 1
+        table.setRowSelectionInterval(last, last)
     }
 
-    /** Renames the selected account after asking for its new name. */
+    /** Renames the selected account after asking for its new name. The rename is a draft until [apply]. */
     private fun renameAccount() {
         val profile = selectedRow()?.profile ?: return
-        val title = CcAgentsSeatsForAirBundle.message("settings.rename.title")
-        val name = askName(title, profile.name, profile.id) ?: return
-        runProfileChange(title) {
-            it.rename(profile.id, name)
-            emptyList()
-        }
+        val name = askName(CcAgentsSeatsForAirBundle.message("settings.rename.title"), profile.name, profile.id) ?: return
+        draft = draft.rename(profile.id, name, savedProfiles)
+        refreshTable()
     }
 
-    /** Removes the selected account. The default account cannot be removed. */
+    /**
+     * Removes the selected account after the confirmation. The default account cannot be removed. The removal, and
+     * the choice to delete its data, are a draft until [apply].
+     */
     private fun removeAccount() {
         val profile = selectedRow()?.profile ?: return
         if (profile.isDefault) {
@@ -385,11 +428,9 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         }
         val dialog = RemoveAccountDialog(dialogPanel, profile.name)
         if (!dialog.showAndGet()) return
-        val deleteData = dialog.deleteData
-        runProfileChange(CcAgentsSeatsForAirBundle.message("settings.remove.title")) {
-            it.remove(profile.id, deleteData)
-            emptyList()
-        }
+        draft = draft.remove(profile.id, dialog.deleteData)
+        pendingTerminalMcp.remove(profile.id)
+        refreshTable()
     }
 
     /** Opens the sign-in dialog for the selected account. claude is located off the EDT. */
@@ -518,51 +559,16 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
     }
 
     /**
-     * Runs a profile change on a pooled thread, then reloads the accounts on the EDT. [work] returns
-     * the items that could not be shared (empty when none). A rejected name and a corrupt
-     * profiles.json are shown as their messages, any other failure as its message; the reload runs
-     * in every case. Items that could not be shared are shown as a warning.
-     */
-    private fun runProfileChange(errorTitle: String, work: (ProfileService) -> List<String>) {
-        val app = ApplicationManager.getApplication()
-        app.executeOnPooledThread {
-            var error: String? = null
-            var notShared: List<String> = emptyList()
-            try {
-                notShared = work(ProfileService.getInstance())
-            } catch (e: ProfileValidationException) {
-                error = nameErrorText(e.error)
-            } catch (e: CorruptJsonException) {
-                error = CcAgentsSeatsForAirBundle.message("profiles.corrupt", e.path.toString())
-            } catch (e: Exception) {
-                thisLogger().warn("CC Agents Seats for Air account change failed: ${e.javaClass.simpleName}")
-                error = e.message ?: e.javaClass.simpleName
-            }
-            app.invokeLater({
-                error?.let { Messages.showErrorDialog(it, errorTitle) }
-                if (notShared.isNotEmpty()) {
-                    Messages.showWarningDialog(
-                        CcAgentsSeatsForAirBundle.message("settings.notShared", notShared.joinToString(", ")),
-                        errorTitle,
-                    )
-                }
-                reload(bindValues = false)
-            }, ModalityState.any())
-        }
-    }
-
-    /**
      * Reloads the accounts and their status. The list is shown at once with the "checking" state,
      * then each status is checked on the bounded [statusExecutor] and its row is replaced as it
      * arrives. A corrupt profiles.json is shown as an error and stops the reload. With [bindValues]
-     * the bound values are also taken from profiles.json (page open and reset); otherwise unsaved
-     * edits are kept. The load runs on [reorderExecutor], after the account order saves already queued.
-     * The claude locate and the status checks run on other pooled threads, so a slow claude does not
-     * delay the order saves.
+     * the bound values are also taken from profiles.json (page open and reset); otherwise the unsaved
+     * edits of the draft and the Terminal MCP column are kept. The load runs on [reorderExecutor], after
+     * the writes of [apply] already queued. The claude locate and the status checks run on other pooled
+     * threads, so a slow claude does not delay the writes.
      */
     private fun reload(bindValues: Boolean) {
         val generation = ++reloadGeneration
-        val startEpoch = moveEpoch
         val app = ApplicationManager.getApplication()
         reorderExecutor.execute(Runnable {
             val config = try {
@@ -577,10 +583,7 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
                 return@Runnable
             }
             app.invokeLater({
-                if (generation == reloadGeneration) {
-                    // A move made while the file was being loaded keeps its order in the table.
-                    showChecking(if (moveEpoch != startEpoch) withCurrentOrder(config, profiles) else config, bindValues)
-                }
+                if (generation == reloadGeneration) showChecking(config, bindValues)
             }, ModalityState.any())
 
             app.executeOnPooledThread(Runnable {
@@ -600,10 +603,13 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         })
     }
 
-    /** EDT: replaces the row of the same profile id in the table; the rows of the other profiles are kept. */
+    /**
+     * EDT: replaces the row of the same profile id in the table; the rows of the other profiles are kept. The row keeps
+     * the profile it shows, so a pending rename of the account is not lost when its status arrives.
+     */
     private fun replaceRow(row: Row) {
         val index = tableModel.items.indexOfFirst { it.profile.id == row.profile.id }
-        if (index >= 0) tableModel.setItem(index, row)
+        if (index >= 0) tableModel.setItem(index, row.copy(profile = tableModel.items[index].profile))
         ActivityTracker.getInstance().inc()
     }
 
@@ -615,11 +621,13 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
             savedClaudePath = claudePathText
             savedPromptSuggestions = promptSuggestionsValue
         }
-        updateTerminalMcp(config, bindValues)
-        profiles = config.profiles
+        savedProfiles = config.profiles
+        val view = draft.view(config.profiles)
+        profiles = view
+        updateTerminalMcp(ProfilesConfig(claudePath = null, profiles = view), bindValues)
         // The account selected before the reload stays selected; on page open with no selection, the first row is selected.
         val selectedId = selectedRow()?.profile?.id
-        tableModel.items = config.profiles.map { Row(it, CcAgentsSeatsForAirBundle.message("settings.state.checking"), "") }
+        tableModel.items = view.map { draftOrCheckingRow(it) }
         if (selectedId != null) {
             val index = tableModel.items.indexOfFirst { it.profile.id == selectedId }
             if (index >= 0) table.setRowSelectionInterval(index, index)
@@ -632,6 +640,43 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         }
         ActivityTracker.getInstance().inc()
     }
+
+    /**
+     * EDT: rebuilds the accounts table from the draft over the saved accounts, without reading the file. Rows of
+     * saved accounts keep their status; rows of draft accounts show the pending state. The selection stays on the same
+     * account when it is still listed; if it vanished, the row at the same index is selected (clamped), or none when
+     * the table is empty. The Terminal MCP maps follow the shown accounts, so a removed account's edit is dropped.
+     */
+    private fun refreshTable() {
+        val view = draft.view(savedProfiles)
+        profiles = view
+        val selectedIndex = table.selectedRow
+        val selectedId = selectedRow()?.profile?.id
+        updateTerminalMcp(ProfilesConfig(claudePath = null, profiles = view), bindValues = false)
+        val existing = tableModel.items.associateBy { it.profile.id }
+        tableModel.items = view.map { p -> existing[p.id]?.copy(profile = p) ?: draftOrCheckingRow(p) }
+        val index = if (selectedId == null) -1 else tableModel.items.indexOfFirst { it.profile.id == selectedId }
+        when {
+            index >= 0 -> table.setRowSelectionInterval(index, index)
+            selectedIndex >= 0 && tableModel.rowCount > 0 -> {
+                val row = minOf(selectedIndex, tableModel.rowCount - 1)
+                table.setRowSelectionInterval(row, row)
+            }
+            else -> table.clearSelection()
+        }
+        ActivityTracker.getInstance().inc()
+    }
+
+    /**
+     * The row of [profile] before its status is known: "checking" for a saved account, which gets a status check,
+     * and "not saved yet" for a draft account, which does not (checked stays false, so Sign In and Sign Out stay off).
+     */
+    private fun draftOrCheckingRow(profile: Profile): Row =
+        if (AccountDraft.isDraftId(profile.id)) {
+            Row(profile, CcAgentsSeatsForAirBundle.message("settings.state.pending"), "—")
+        } else {
+            Row(profile, CcAgentsSeatsForAirBundle.message("settings.state.checking"), "")
+        }
 
     /**
      * EDT: takes the Terminal MCP value of each account from the loaded profiles. With [bindValues] (page open and

@@ -209,3 +209,11 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Removed.** The global `useIdeMcp` option (Settings, `ProfilesConfig`, `ProfileStore`, `AcpAgentEntry.use_idea_mcp`).
 - **Diff preview.** `ToolCallMapper.existingText` refuses a file named `.claude.json` as it does the credentials file.
 - Decision: [ADR-022](adr/022-terminal-mcp-servers-per-account.md).
+
+## settings-changes-only-on-ok-apply — 2026-12-19
+
+- **One saving rule on the settings page.** Add, rename, remove and reorder of accounts no longer write at once: `AccountDraft` (pure, in `AccountTableRules.kt`) holds them, `CcAgentsSeatsForAirConfigurable` shows `draft.view(savedProfiles)`, `isModified()` reports the draft and `apply()` writes it. Cancel and `reset()` drop it. This supersedes the per-click save and the `moveEpoch` of the settings-screen-polish section above.
+- **Write order of `apply()`**, on the one-thread `reorderExecutor`: removals, renames, additions, the account order (only if every removal and addition succeeded), Terminal MCP values (draft ids re-keyed to the real id), claude path, prompt suggestions. Failed items stay in the draft. Then the table reloads from the file if the page is still showing.
+- **Draft accounts** have ids `new:N`, show "Not saved yet" and are never `checked` (Sign In and Sign Out off). The name check runs against the draft view.
+- Sign In, Sign Out, Refresh Status, Repair Sharing, Detect and the catalog refresh stay immediate.
+- Decision: [ADR-023](adr/023-settings-changes-only-on-ok-apply.md).

@@ -176,7 +176,7 @@ JetBrains does not document `air.acp.registry.path`. It may change or disappear 
 
 ## Terminal MCP servers
 
-Your accounts can also use the MCP servers you added in the terminal with `claude mcp add`. Each account has a **Terminal MCP** column in the accounts table, at **Settings > AI > Air > CC Agents Seats for Air**. It is on for every account by default. Change it for an account, then click **Apply**: new chats use the change, and an open chat uses it the next time its Claude Code process restarts.
+Your accounts can also use the MCP servers you added in the terminal with `claude mcp add`. Each account has a **Terminal MCP** column in the accounts table, at **Settings > AI > Air > CC Agents Seats for Air**. It is on for every account by default. Change it for an account, then click **OK** or **Apply**: new chats use the change, and an open chat uses it the next time its Claude Code process restarts. Adding, renaming, removing and reordering accounts also wait for **OK** or **Apply**, and **Cancel** discards them; **Sign In…**, **Sign Out**, **Refresh Status** and **Repair Sharing** act at once.
 
 - Only user-scope servers are shared, under the names they have in the terminal, so their tools keep names such as `mcp__<server>__…`. Servers kept per project in `~/.claude.json`, and the per-project trust, are not shared.
 - A server that signs in with OAuth asks for a sign-in once per account, because its tokens are kept per account.
@@ -414,7 +414,7 @@ A JetBrains não documenta o `air.acp.registry.path`. Ele pode mudar ou sumir nu
 
 ## Servidores MCP do terminal
 
-Suas contas também podem usar os servidores MCP que você adicionou no terminal com `claude mcp add`. Cada conta tem uma coluna **MCP do terminal** na tabela de contas, em **Configurações > AI > Air > CC Agents Seats for Air**. Ela vem marcada para todas as contas por padrão. Altere-a para uma conta e clique em **Aplicar**: os chats novos usam a mudança, e um chat aberto a usa na próxima vez que o processo do Claude Code dele reiniciar.
+Suas contas também podem usar os servidores MCP que você adicionou no terminal com `claude mcp add`. Cada conta tem uma coluna **MCP do terminal** na tabela de contas, em **Configurações > AI > Air > CC Agents Seats for Air**. Ela vem marcada para todas as contas por padrão. Altere-a para uma conta e clique em **OK** ou **Aplicar**: os chats novos usam a mudança, e um chat aberto a usa na próxima vez que o processo do Claude Code dele reiniciar. Adicionar, renomear, remover e reordenar contas também esperam o **OK** ou o **Aplicar**, e **Cancelar** descarta essas mudanças; **Entrar…**, **Sair**, **Atualizar estado** e **Reparar compartilhamento** agem na hora.
 
 - Só os servidores de escopo de usuário são compartilhados, com os nomes que têm no terminal, então as ferramentas mantêm nomes como `mcp__<servidor>__…`. Os servidores guardados por projeto no `~/.claude.json`, e a confiança por projeto, não são compartilhados.
 - Um servidor que faz login por OAuth pede o login uma vez em cada conta, porque os tokens dele ficam guardados por conta.

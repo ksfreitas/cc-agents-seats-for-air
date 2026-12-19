@@ -2,7 +2,6 @@ package br.com.ksfreitas.ccagentsseatsforair.settings
 
 import br.com.ksfreitas.ccagentsseatsforair.shared.AuthState
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
-import br.com.ksfreitas.ccagentsseatsforair.shared.ProfilesConfig
 
 // Pure rules of the accounts table of the settings page, kept apart from the platform
 // classes so they can be unit tested.
@@ -25,17 +24,6 @@ internal fun signInEnabled(row: CcAgentsSeatsForAirConfigurable.Row?): Boolean =
  */
 internal fun signOutEnabled(row: CcAgentsSeatsForAirConfigurable.Row?): Boolean =
     row != null && row.checked && row.authState == AuthState.CONNECTED
-
-/**
- * Returns [config] with its accounts in the order of [current] (the order of the table). Accounts that are
- * not in [current] go to the end, in the order of the file; ids of [current] that are not in the file are
- * ignored. The claude path and the MCP option are kept. Pure, so it can run on the EDT.
- */
-internal fun withCurrentOrder(config: ProfilesConfig, current: List<Profile>): ProfilesConfig {
-    val rank = current.withIndex().associate { (index, profile) -> profile.id to index }
-    // sortedBy is stable, so accounts missing from the table keep their file order at the end.
-    return config.copy(profiles = config.profiles.sortedBy { rank[it.id] ?: Int.MAX_VALUE })
-}
 
 /**
  * Returns the Terminal MCP column edits that are not applied yet: the pending values that differ from the saved ones.
@@ -91,3 +79,155 @@ internal fun terminalMcpValue(
     saved: Map<String, Boolean>,
     fallback: Boolean,
 ): Boolean = pending[id] ?: saved[id] ?: fallback
+
+/**
+ * What Apply must write for the account list: the result of [AccountDraft.plan]. Ids of [additions] and in
+ * [finalOrder] may be draft ids.
+ */
+internal data class AccountPlan(
+    val removals: List<Pair<String, Boolean>>,   // saved id -> also delete data
+    val renames: List<Pair<String, String>>,      // saved id -> new (trimmed) name
+    val additions: List<Profile>,                 // draft profiles (temporary ids)
+    val orderChanged: Boolean,
+    val finalOrder: List<String>,                 // ids of the table in display order (draft ids for additions)
+) {
+    /** True when Apply has nothing to write for the account list. */
+    val isEmpty: Boolean get() = removals.isEmpty() && renames.isEmpty() && additions.isEmpty() && !orderChanged
+}
+
+/** What a finished Apply did, so [AccountDraft.afterApply] can drop the edits that were saved. */
+internal data class AccountApplyResult(
+    val removed: Set<String> = emptySet(),        // saved ids whose removal succeeded
+    val renamed: Set<String> = emptySet(),        // saved ids whose rename succeeded
+    val added: Map<String, String> = emptyMap(),  // draft id -> real id, for additions that succeeded
+    val orderSaved: Boolean = false,
+)
+
+/**
+ * Unsaved edits of the accounts table (add, rename, remove, order). Every operation returns a new draft; nothing is
+ * mutated. EDT use only.
+ */
+internal data class AccountDraft(
+    val renames: Map<String, String> = emptyMap(),   // saved id -> new name
+    val added: List<Profile> = emptyList(),          // draft profiles, id = DRAFT_PREFIX + counter, configDir null, createdAt "", useTerminalMcp true
+    val removed: Map<String, Boolean> = emptyMap(),  // saved id -> deleteData
+    val order: List<String>? = null,                 // ids in display order, null while the order was not touched
+    val nextDraftId: Int = 0,
+) {
+    companion object {
+        /**
+         * Prefix of the temporary ids of accounts that are not saved yet. Real ids are plain slugs, so they never
+         * contain ':'.
+         */
+        const val DRAFT_PREFIX = "new:"
+
+        /** True when [id] is the temporary id of an account that is not saved yet. */
+        fun isDraftId(id: String): Boolean = id.startsWith(DRAFT_PREFIX)
+    }
+
+    /**
+     * The accounts as the table shows them: [saved] without the removed ones, with the pending renames, then the added
+     * ones. With an [order], they are sorted by it; ids missing from it go to the end in their natural order.
+     */
+    fun view(saved: List<Profile>): List<Profile> {
+        val combined = saved
+            .filter { it.id !in removed }
+            .map { profile -> profile.copy(name = renames[profile.id] ?: profile.name) } + added
+        val current = order ?: return combined
+        val rank = current.withIndex().associate { (index, id) -> id to index }
+        // sortedBy is stable, so accounts missing from the order keep their natural order at the end.
+        return combined.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+    }
+
+    /** Returns a draft with a new account [name] (trimmed) appended to the added accounts, under a fresh draft id. */
+    fun add(name: String): AccountDraft {
+        val id = DRAFT_PREFIX + nextDraftId
+        val profile = Profile(id = id, name = name.trim(), configDir = null, createdAt = "", useTerminalMcp = true)
+        return copy(
+            added = added + profile,
+            order = order?.plus(id),
+            nextDraftId = nextDraftId + 1,
+        )
+    }
+
+    /**
+     * Returns a draft with [id] renamed to [newName] (trimmed). A draft account is renamed in place. A saved account
+     * takes the rename, unless the new name equals its saved name: then the pending rename is dropped.
+     */
+    fun rename(id: String, newName: String, saved: List<Profile>): AccountDraft {
+        val name = newName.trim()
+        if (isDraftId(id)) {
+            return copy(added = added.map { if (it.id == id) it.copy(name = name) else it })
+        }
+        val savedName = saved.find { it.id == id }?.name
+        val newRenames = if (name == savedName) renames - id else renames + (id to name)
+        return copy(renames = newRenames)
+    }
+
+    /**
+     * Returns a draft without the account [id]. A draft account is dropped. A saved account is marked as removed with
+     * [deleteData] ("also delete its data"), and its pending rename is dropped.
+     */
+    fun remove(id: String, deleteData: Boolean): AccountDraft =
+        if (isDraftId(id)) {
+            copy(added = added.filter { it.id != id }, order = order?.filter { it != id })
+        } else {
+            copy(
+                removed = removed + (id to deleteData),
+                renames = renames - id,
+                order = order?.filter { it != id },
+            )
+        }
+
+    /**
+     * Returns a draft with the account [id] moved by [delta] positions in the table, swapped with the account at the
+     * target position. Returns this draft when [id] is not in the table or the target position is out of range.
+     */
+    fun move(id: String, delta: Int, saved: List<Profile>): AccountDraft {
+        val ids = view(saved).map { it.id }
+        val from = ids.indexOf(id)
+        val to = from + delta
+        if (from < 0 || to !in ids.indices) return this
+        val swapped = ids.toMutableList()
+        swapped[from] = ids[to]
+        swapped[to] = ids[from]
+        return copy(order = swapped)
+    }
+
+    /**
+     * What Apply must write to bring [saved] to this draft: the removals, the renames of saved accounts that are not
+     * removed, the additions, and whether the table order differs from the saved order after removals and additions.
+     */
+    fun plan(saved: List<Profile>): AccountPlan {
+        val savedIds = saved.map { it.id }.toSet()
+        val removals = removed.filterKeys { it in savedIds }.map { (id, deleteData) -> id to deleteData }
+        val renamesToWrite = renames.filterKeys { it in savedIds && it !in removed }.map { (id, name) -> id to name }
+        val viewIds = view(saved).map { it.id }
+        val expected = saved.map { it.id }.filter { it !in removed } + added.map { it.id }
+        return AccountPlan(
+            removals = removals,
+            renames = renamesToWrite,
+            additions = added,
+            orderChanged = viewIds != expected,
+            finalOrder = viewIds,
+        )
+    }
+
+    /** True when Apply would write something for the account list. */
+    fun isModified(saved: List<Profile>): Boolean = !plan(saved).isEmpty
+
+    /**
+     * Returns the draft left after Apply wrote [plan] and reported [done]. The removals, the additions and the order
+     * that were saved are dropped (a draft id of an added account becomes its real id in [order] when the order was not
+     * saved). A rename is dropped only when its value is still the one that was saved, so an edit made while the save
+     * ran stays pending. [nextDraftId] is kept, so draft ids stay unique.
+     */
+    fun afterApply(plan: AccountPlan, done: AccountApplyResult): AccountDraft {
+        val plannedNames = plan.renames.toMap()
+        val keptRenames = renames.filterKeys { id -> !(id in done.renamed && renames[id] == plannedNames[id]) }
+        val keptAdded = added.filter { it.id !in done.added }
+        val keptRemoved = removed.filterKeys { it !in done.removed }
+        val keptOrder = if (done.orderSaved) null else order?.map { id -> done.added[id] ?: id }
+        return copy(renames = keptRenames, added = keptAdded, removed = keptRemoved, order = keptOrder)
+    }
+}
