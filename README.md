@@ -184,6 +184,7 @@ Your accounts can also use the MCP servers you added in the terminal with `claud
 - The IDE’s tools can appear twice if the terminal has an IDE server of its own, for example `rider`. The agent then sees both sets, which uses more context. To keep one set, turn the column off for that account.
 - If `claude` refuses the file, for example because it has no `mcpServers` key yet, the same message is sent again without the terminal’s servers, with no notice in the chat. The bridge log in `~/.cc-agents-seats-for-air/logs` gets one line.
 - The plugin never opens `~/.claude.json`. It only gives the file’s path to `claude`, so the API keys and tokens in that file are never read.
+- **Claude.ai connectors are not shared.** The `claude.ai …` entries in `claude mcp list` (for example a company connector such as an SGM one) belong to the claude.ai sign-in of each account. They are not stored in `~/.claude.json`, so this column cannot carry them: an account sees the connectors of the claude.ai account it is signed in with. To get one on another account, add it in that claude.ai account, or use an account that is already signed in to the account that has it.
 
 ## Known limitations
 
@@ -421,6 +422,7 @@ Suas contas também podem usar os servidores MCP que você adicionou no terminal
 - As ferramentas da IDE podem aparecer duas vezes se o terminal tiver um servidor de IDE próprio, por exemplo o `rider`. Assim o agente vê os dois conjuntos, o que consome mais contexto. Para ficar com um só, desmarque a coluna dessa conta.
 - Se o `claude` recusar o arquivo, por exemplo porque ele ainda não tem a chave `mcpServers`, a mesma mensagem é enviada de novo sem os servidores do terminal, sem aviso no chat. O log do bridge em `~/.cc-agents-seats-for-air/logs` recebe uma linha.
 - O plugin nunca abre o `~/.claude.json`. Ele só passa o caminho do arquivo ao `claude`, então as chaves de API e os tokens que estiverem nele nunca são lidos.
+- **Os conectores da claude.ai não são compartilhados.** As entradas `claude.ai …` do `claude mcp list` (por exemplo, um conector da empresa, como o do SGM) pertencem ao login da claude.ai de cada conta. Elas não ficam no `~/.claude.json`, então esta coluna não consegue levá-las: cada conta vê os conectores da conta claude.ai em que está logada. Para ter um conector em outra conta, adicione-o nessa conta da claude.ai, ou use uma conta que já esteja logada na conta que o tem.
 
 ## Limitações conhecidas
 
