@@ -90,7 +90,7 @@ No new code file. This plan stays in `specs/settings-screen-polish.md`.
 
 ### 3. Order in `acp.json`
 
-- In `AcpJsonSync.sync`: build `merged` keeping the third-party keys and the managed ones in their current positions, but filling the positions occupied by the managed ones, in sequence, with the keys of `entries` in the desired order; the ones left over (new) go to the end. `changed` becomes `newRoot != root || ordem das chaves mudou`. Keep the `acp.json.bak` backup and the rest as it is.
+- In `AcpJsonSync.sync`: build `merged` keeping the third-party keys and the managed ones in their current positions, but filling the positions occupied by the managed ones, in sequence, with the keys of `entries` in the desired order; the ones left over (new) go to the end. `changed` becomes `newRoot != root || key order changed`. Keep the `acp.json.bak` backup and the rest as it is.
 - Tests in `AcpJsonSyncTest`: (a) swapping the order of two profiles rewrites the file and returns `changed = true`; (b) a third-party server between two plugin agents stays in its position; (c) a repeated sync with the same order returns `changed = false`; (d) unknown fields of an agent (for example `env`) survive the reordering.
 
 ### 4. `ProfileOperations` and `ProfileService`

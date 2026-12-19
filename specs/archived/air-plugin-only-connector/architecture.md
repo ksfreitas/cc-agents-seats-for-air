@@ -79,7 +79,7 @@ Everything that depends on undocumented Air behavior sits behind a spike (phase 
 
 ### Decision 2: `binary` distribution with an absolute `cmd` and a minimal archive served locally
 
-- **What:** for the current platform (`windows-x86_64`, `darwin-aarch64` and so on), `archive` is `http://127.0.0.1:<porta>/cc-agents-seats/<versão>/agent.zip` and `sha256` is the hash of that zip. The `cmd` is the IDE's java (absolute path), and the `args` are the same as today in `acp.json`. The zip has only one `README.txt`.
+- **What:** for the current platform (`windows-x86_64`, `darwin-aarch64` and so on), `archive` is `http://127.0.0.1:<port>/cc-agents-seats/<version>/agent.zip` and `sha256` is the hash of that zip. The `cmd` is the IDE's java (absolute path), and the `args` are the same as today in `acp.json`. The zip has only one `README.txt`.
 - **Why:**
   - the `local` distribution is not read from the catalog;
   - Air requires installing the archive before it runs;
@@ -132,8 +132,8 @@ Everything that depends on undocumented Air behavior sits behind a spike (phase 
 ### Decision 6: one entry per account, without duplicating in the selector
 
 - **What:**
-  - `id`: `cc-agents-seats-<profileId saneado>` (only `[a-z0-9-]`; the full id is `acp.registry.cc-agents-seats-<...>`).
-  - `name`: `Claude Code · <nome da conta>`, today's name.
+  - `id`: `cc-agents-seats-<sanitized profileId>` (only `[a-z0-9-]`; the full id is `acp.registry.cc-agents-seats-<...>`).
+  - `name`: `Claude Code · <account name>`, today's name.
   - `description`: says that the agent runs the user's Claude Code CLI with that account and that the plugin has no connection to Anthropic.
   - `version`: the plugin version.
   - `authors`, `license` and `website`: the plugin's.
@@ -245,7 +245,7 @@ Everything that depends on undocumented Air behavior sits behind a spike (phase 
 2. If `isFreeOrOurs()` fails, the service does not turn on and reports `foreign-registry` (FR-010).
 3. `OfficialCatalogFetcher.latest()` brings the validated official catalog, from the network or from the disk copy. With neither, the service does not turn on and reports `no-official`.
 4. `LocalCatalogServer.start(portaSalva)` returns the port. `AgentArchive` generates the zip and computes the `sha256`.
-5. `CatalogComposer.compose(...)` returns the JSON, which becomes `registry-<sha do conteúdo>.json`.
+5. `CatalogComposer.compose(...)` returns the JSON, which becomes `registry-<content sha>.json`.
 6. `AirRegistryKey.point(arquivo)` points the key, the plugin entries are removed from `acp.json`, and the old files are deleted.
 
 **Account changes:** `ProfileOperations` calls `syncAgents()`. With the mode active, the service recomposes and points the key to the new file.

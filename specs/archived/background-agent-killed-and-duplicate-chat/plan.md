@@ -43,7 +43,7 @@ Bug 1 (background agent killed):
 1. In Air, open a new chat with any agent from the plugin.
 2. Ask for something that starts a background agent, for example: "Launch a background agent that waits 60 s with `sleep 60` and then replies ok; do not wait for it".
 3. While the reply is running, change **Effort** or **Model** in the chat selector.
-4. The reply ends, and the log `~/.cc-agents-seats-for-air/logs/bridge-<perfil>.log` shows `claude exited code=143` right after the end of the turn. The task appears as `failed` in Air, and the next message makes Claude say "didn't finish before the previous session ended".
+4. The reply ends, and the log `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` shows `claude exited code=143` right after the end of the turn. The task appears as `failed` in Air, and the next message makes Claude say "didn't finish before the previous session ended".
 
 Bug 2 (duplicated notice): during a reply, change two options, for example Effort and then Model. The reply starts with the notice twice, pasted together.
 
@@ -108,7 +108,7 @@ Follow the pattern of the existing tests (fake runner, `task_started` fixture at
 - `setting changed between turns does not stop claude while a background task runs`: no turn, with an active task. `setOption` does not stop the process and sends the notice once.
 - `setting changed during an autonomous turn does not stop claude`: same scenario with `autonomousId` active (reuse the setup of the test at ≈761).
 - `account switch waits for the background task`: `setAccount` with no turn and an active task does not stop the process.
-- `same value does not request a restart`: `setOption(model, <valor atual>)` with the live process and no turn. The process stays the same, and no notice is sent during a turn.
+- `same value does not request a restart`: `setOption(model, <current value>)` with the live process and no turn. The process stays the same, and no notice is sent during a turn.
 - `deferred notice is sent once per turn`: two different `setOption` calls in the same turn produce a single chunk with `config.deferred`. A third one, in the next turn, produces another.
 - Check that the existing restart tests (`set_mode during a turn sends the deferred notice` ≈327, cancel and resume ≈254, account switch ≈824-900) keep passing without changing their expectations. If any depends on the notice per request, adjust only the count.
 
@@ -150,7 +150,7 @@ Note: another session was changing this repository at the same time (plan `plugi
 
 Manual test (Steps to Reproduce, bug 1) with the new plugin:
 
-- `grep "claude exited code=143" ~/.cc-agents-seats-for-air/logs/bridge-<perfil>.log` should show no output right after the end of the turn in which the option changed.
+- `grep "claude exited code=143" ~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` should show no output right after the end of the turn in which the option changed.
 - The background task ends and notifies, and the autonomous turn appears.
 - The next prompt after that starts `claude` with the new `--effort` (`ps -o args= -p <pid>`).
 - Changing two options during a reply shows the notice only once.

@@ -66,8 +66,8 @@
 
 - **Bind:** `127.0.0.1`, on the saved port or on `0` (chosen by the system). It does not listen on `0.0.0.0` or on IPv6.
 - **Routes:**
-  - `GET /cc-agents-seats/<versão>/agent.zip`: `200`, `application/zip`, with the bytes of the archive.
-  - `GET /cc-agents-seats/<versão>/icon.svg`: `200`, `image/svg+xml`, with the icon.
+  - `GET /cc-agents-seats/<version>/agent.zip`: `200`, `application/zip`, with the bytes of the archive.
+  - `GET /cc-agents-seats/<version>/icon.svg`: `200`, `image/svg+xml`, with the icon.
   - Any other path, a version different from the current one, or a method other than `GET`: `404` (or `405` for a wrong method), with no body.
 - **Security:** it does not read the body, query or headers to decide anything; the paths are compared by exact equality, without building a file path from the URL.
 

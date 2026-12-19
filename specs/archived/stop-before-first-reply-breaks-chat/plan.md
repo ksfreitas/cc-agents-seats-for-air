@@ -102,7 +102,7 @@ fun hasConversation(sessionId: String): Boolean
 ```
 
 - Returns `false` if `!isCanonicalUuid(sessionId)` or if `claudeDir/projects` is not a directory.
-- Lists the subfolders of `projects` (`Files.list(...).use { }`). For each regular `<pasta>/<id>.jsonl`, reads the lines with `Files.newBufferedReader(file).useLines { lines -> lines.any { ... } }` and stops at the first line where `parse(line)?.stringField("type")` is `"user"` or `"assistant"`. Lines that are not JSON are ignored.
+- Lists the subfolders of `projects` (`Files.list(...).use { }`). For each regular `<folder>/<id>.jsonl`, reads the lines with `Files.newBufferedReader(file).useLines { lines -> lines.any { ... } }` and stops at the first line where `parse(line)?.stringField("type")` is `"user"` or `"assistant"`. Lines that are not JSON are ignored.
 - Catches `IOException` and `UncheckedIOException` → `false`, in the same style as `customTitle`.
 - Never logs or returns the content of the lines.
 

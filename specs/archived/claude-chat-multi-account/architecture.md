@@ -74,7 +74,7 @@ Login (`.credentials.json` or Keychain per folder), `.claude.json`, `projects/` 
 **Trade-offs**: More verbose reading code, offset by helper functions in `shared`.
 
 ### Decision 10: Build with the IDE runtime and an optional local platform
-**What**: Gradle 9.x wrapper. The build runs with `JAVA_HOME` on JBR 25. The platform dependency uses `local(<caminho>)` when the `platformLocalPath` property (or the `AGENTSEATS_IDE_PATH` variable) is set, and `intellijIdea(platformVersion)` otherwise (CI and other machines).
+**What**: Gradle 9.x wrapper. The build runs with `JAVA_HOME` on JBR 25. The platform dependency uses `local(<path>)` when the `platformLocalPath` property (or the `AGENTSEATS_IDE_PATH` variable) is set, and `intellijIdea(platformVersion)` otherwise (CI and other machines).
 **Why**: This machine has neither a JDK nor Gradle; the IDE's JBR 25 works, and using the installed IDE avoids downloading about 1.5 GB.
 **Trade-offs**: The local build compiles against 2026.3.1 while `sinceBuild` is 262; the compatibility check (`verifyPlugin`) against 2026.2 is left for CI or before publication.
 

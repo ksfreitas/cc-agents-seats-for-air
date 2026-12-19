@@ -38,7 +38,7 @@ As an Air user with Claude Code, I want to see in the bar the model, the effort 
 2. `~/.claude/settings.json`, but only when the bridge passes it with `--settings`, that is, when `configDir != null` and the file exists (same rule as `ClaudeCommand.userSettingsArgs`); passed on the command line, it wins over the project files;
 3. `<cwd>/.claude/settings.local.json`;
 4. `<cwd>/.claude/settings.json`;
-5. `<configDir da conta>/settings.json`.
+5. `<account configDir>/settings.json`.
 
 The first valid value of each key wins.
 
@@ -51,7 +51,7 @@ The first valid value of each key wins.
    - With the option on, `ClaudeCommand.build` adds `--prompt-suggestions`.
    - `StreamJsonMapper` maps `prompt_suggestion` to `MapperOutput.PromptSuggestion(text)`.
    - `Session`:
-     1. prints `\n\n---\n💡 <rótulo do bundle> <texto>` as `agent_message_chunk` while the turn is still open;
+     1. prints `\n\n---\n💡 <bundle label> <text>` as `agent_message_chunk` while the turn is still open;
      2. writes `~/.cc-agents-seats-for-air/run/suggestions/<sessionId>.json` (`{"sessionId","text","createdAt"}`) atomically.
    - Since the suggestion can arrive **after** the `result`, with the option on `Session` waits at most `SUGGESTION_WAIT_MILLIS` (5 s) after the `result` before closing the `session/prompt`. If the suggestion arrives after that deadline, it is not printed, but the file is still written.
 3. **Plugin, watcher.** `PromptSuggestionWatcher` (application service, `Disposable`) watches the folder with `java.nio.file.WatchService` on a daemon thread, off the EDT. It only runs while the option is on. For each file: reads it, deletes it, discards it if it is more than 60 s old, and calls `AirPromptInput.fill(sessionId, text)` on the EDT.
@@ -235,7 +235,7 @@ The reflection is isolated in a single file, explicitly allowed in the `Architec
 - `session/cancel`, the process exit and a new prompt complete right away (without waiting).
 - Suggestion outside a turn: only writes the file.
 - Option off: current behavior, without waiting.
-- Bridge bundle: `suggestion.label` = `Suggestion:` / `Sugestão:`. The separator is `\n\n---\n💡 **<rótulo>** <texto>`.
+- Bridge bundle: `suggestion.label` = `Suggestion:` / `Sugestão:`. The separator is `\n\n---\n💡 **<label>** <text>`.
 - Tests in `SessionManagerTest`, with a fake runner:
   - the suggestion is printed before the response of `session/prompt`;
   - without a suggestion, the response comes out within about 5 s;

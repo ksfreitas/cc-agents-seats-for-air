@@ -49,8 +49,8 @@ Rules:
 - List of the `agent_servers` keys that the plugin created; only those are changed or removed.
 
 #### Writing and concurrency (`JsonFiles`)
-- Reading: missing file → default value; invalid JSON → rename to `<arquivo>.corrupt-<timestamp>` and use the default.
-- Writing: exclusive lock on `<arquivo>.lock` (`FileChannel.lock`), write `<arquivo>.tmp`, `Files.move(ATOMIC_MOVE, REPLACE_EXISTING)` (fallback without ATOMIC_MOVE).
+- Reading: missing file → default value; invalid JSON → rename to `<file>.corrupt-<timestamp>` and use the default.
+- Writing: exclusive lock on `<file>.lock` (`FileChannel.lock`), write `<file>.tmp`, `Files.move(ATOMIC_MOVE, REPLACE_EXISTING)` (fallback without ATOMIC_MOVE).
 - Update = `update(path) { old -> new }` under the same lock.
 
 ### Entry in `~/.jetbrains/acp.json`
@@ -122,8 +122,8 @@ Request params: `{"sessionId":"...","prompt":[ContentBlock...]}`. Response: `{"s
 - Unknown session → `-32602`. A prompt while another one is in progress in the same session → `-32603` ("turn already running").
 - Conversion of the prompt to the text of the `claude` message:
   - `{"type":"text","text":t}` → `t`
-  - `{"type":"resource_link","uri":u,"name":n}` → `@<caminho>` if `u` is `file://` (convert to the system path), otherwise `[n](u)`
-  - `{"type":"resource","resource":{"uri":u,"text":t}}` → block `\n<file path="<caminho>">\n` + `t` + `\n</file>\n`
+  - `{"type":"resource_link","uri":u,"name":n}` → `@<path>` if `u` is `file://` (convert to the system path), otherwise `[n](u)`
+  - `{"type":"resource","resource":{"uri":u,"text":t}}` → block `\n<file path="<path>">\n` + `t` + `\n</file>\n`
   - Other types → ignored (logged).
   - Blocks joined with `\n\n`.
 
@@ -191,11 +191,11 @@ Responses: `{"outcome":{"outcome":"selected","optionId":"allow_once"}}` → allo
 ### Claude tools → tool_call (`ToolCallMapper`)
 | `name` | `kind` | `title` | `content` / `locations` |
 |---|---|---|---|
-| `Read` | `read` | `Read <file_path relativo ao cwd>` | locations `[{path:file_path}]` |
+| `Read` | `read` | `Read <file_path relative to cwd>` | locations `[{path:file_path}]` |
 | `Edit` | `edit` | `Edit <rel>` | diff `{path:file_path, oldText:old_string, newText:new_string}` |
 | `MultiEdit` | `edit` | `Edit <rel>` | one diff per item of `edits` |
-| `Write` | `edit` | `Write <rel>` | diff `{path, oldText: conteúdo atual do arquivo se existir e < 1 MB, senão null, newText: content}` |
-| `NotebookEdit` | `edit` | `Edit <rel de notebook_path>` | locations |
+| `Write` | `edit` | `Write <rel>` | diff `{path, oldText: current file content if it exists and is < 1 MB, else null, newText: content}` |
+| `NotebookEdit` | `edit` | `Edit <notebook_path relative to cwd>` | locations |
 | `Bash` | `execute` | `description` or `command` (max. 120 characters) | text content `` ```\n<command>\n``` `` |
 | `Glob`, `Grep` | `search` | `<name>: <pattern>` | — |
 | `WebFetch` | `fetch` | `Fetch <url>` | — |
@@ -211,7 +211,7 @@ All include `rawInput` = `input`. Paths in `locations` and diffs are absolute.
 ## Integration Contracts
 
 ### Permission MCP server (`McpPermissionServer`)
-- Listens on `127.0.0.1:<porta livre>`, single route `POST /mcp`. Token: 32 random bytes in hex. `Authorization` other than `Bearer <token>` → 401. `GET`/`DELETE` → 405. Non-JSON body → 400.
+- Listens on `127.0.0.1:<free port>`, single route `POST /mcp`. Token: 32 random bytes in hex. `Authorization` other than `Bearer <token>` → 401. `GET`/`DELETE` → 405. Non-JSON body → 400.
 - `--mcp-config` file (`<home>/run/<uuid>-mcp.json`, deleted at the end of the session):
 ```json
 {"mcpServers":{
@@ -221,11 +221,11 @@ All include `rawInput` = `input`. Paths in `locations` and diffs are absolute.
 ```
   Servers from Air (`session/new.mcpServers`): stdio `{name,command,args,env:[{name,value}]}` → `{"command","args","env":{name:value}}`; http/sse `{type,name,url,headers:[{name,value}]}` → `{"type","url","headers":{}}`. Name `agentseats` from Air is ignored.
 - JSON-RPC (response `Content-Type: application/json`):
-  - `initialize` → `{"protocolVersion":<o pedido, se em ["2025-11-25","2025-06-18","2025-03-26"], senão "2025-06-18">,"capabilities":{"tools":{}},"serverInfo":{"name":"agentseats","version":"<versão>"}}`
+  - `initialize` → `{"protocolVersion":<the requested one, if it is in ["2025-11-25","2025-06-18","2025-03-26"], otherwise "2025-06-18">,"capabilities":{"tools":{}},"serverInfo":{"name":"agentseats","version":"<version>"}}`
   - notifications (no `id`, e.g. `notifications/initialized`) → HTTP 202 with no body
   - `ping` → `{}`
   - `tools/list` → `{"tools":[{"name":"approve","description":"Asks the user in the IDE chat whether a tool call may run.","inputSchema":{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"},"tool_use_id":{"type":"string"}},"required":["tool_name","input"]}}]}`
-  - `tools/call` `{"name":"approve","arguments":{...}}` → blocks until the decision and answers `{"content":[{"type":"text","text":"<decisão>"}]}`, with `<decisão>` = `{"behavior":"allow","updatedInput":<input>}` or `{"behavior":"deny","message":"<i18n perm.denied>"}`
+  - `tools/call` `{"name":"approve","arguments":{...}}` → blocks until the decision and answers `{"content":[{"type":"text","text":"<decision>"}]}`, with `<decision>` = `{"behavior":"allow","updatedInput":<input>}` or `{"behavior":"deny","message":"<i18n perm.denied>"}`
   - other method → error `-32601`
 - Defensive reading of `arguments`: `tool_name` (or `toolName`), `input` (or `tool_input`), `tool_use_id` (or `toolUseId`); log the received keys (not the values).
 - Association with the tool_call: by `tool_use_id`; without it, the most recent tool_call of the session with the same name that still has no result; with none, create a new tool_call with id `perm-<n>`.

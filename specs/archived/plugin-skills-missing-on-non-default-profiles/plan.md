@@ -18,7 +18,7 @@ The `claude` process that the bridge starts only to discover the commands (`Comm
 
 ## Solution Statement
 
-The probe now uses the same `--settings` rule as the conversation process: with a non-null `configDir` and an existing `<userHome>/.claude/settings.json` as a regular file, it appends `--settings <caminho>`. The rule is extracted into a single function in `ClaudeCommand`, used by both sides, so that they do not diverge again. `CommandProbe` now receives `userHome` (the same `paths.userHome` that `Session` already passes to `ClaudeCommand.build`), and the probe's argv is now built by a pure, testable function.
+The probe now uses the same `--settings` rule as the conversation process: with a non-null `configDir` and an existing `<userHome>/.claude/settings.json` as a regular file, it appends `--settings <path>`. The rule is extracted into a single function in `ClaudeCommand`, used by both sides, so that they do not diverge again. `CommandProbe` now receives `userHome` (the same `paths.userHome` that `Session` already passes to `ClaudeCommand.build`), and the probe's argv is now built by a pure, testable function.
 
 Nothing changes for the default account (`configDir == null`), in the `SkillCatalog`, in the shared links or in the probe timeout.
 

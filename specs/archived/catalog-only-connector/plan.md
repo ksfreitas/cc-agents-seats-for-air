@@ -32,8 +32,8 @@ The plugin keeps two registration methods (catalog and `acp.json`) and a third, 
 ## Steps to Reproduce
 
 1. With 0.1.30 installed and an account that existed before catalog mode, start the IDE.
-2. `cat ~/.jetbrains/acp.json`: there is `Claude Code · <conta>` with `--legacy`.
-3. In Air, open the agent selector: `Claude Code · <conta>` appears with the generic icon, besides the catalog agent.
+2. `cat ~/.jetbrains/acp.json`: there is `Claude Code · <account>` with `--legacy`.
+3. In Air, open the agent selector: `Claude Code · <account>` appears with the generic icon, besides the catalog agent.
 4. There is no action in Settings or in Air that removes it; it leaves only after `legacyAgents.until`.
 5. In **Settings > AI > Air > CC Agents Seats for Air** there is the checkbox **Show the accounts as connectors in Air**; when it is off, the accounts go back to `acp.json`.
 

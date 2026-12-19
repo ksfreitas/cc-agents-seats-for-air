@@ -13,7 +13,7 @@ Actual: the old rows become permanent junk in the list. Worse: when the user del
 
 ## Problem Statement
 
-In catalog mode, the plugin removes from `~/.jetbrains/acp.json` the agents it had registered itself ("Claude Code · Personal", "Claude Code · Codebit"…). Air stores each list row linked to the id of the agent that created it (`association.namespaceId` in `…/acp/projects/<hash>/threads/local%3A<uuid>/summary.json`), and for these rows the id is `acp.claude-code-<nome>`, derived from the key in `acp.json`. That agent no longer exists, so Air has no icon for it and no way to run `session/delete`. Meanwhile, the new catalog agent (`acp.registry.cc-agents-seats-<perfil>`) lists the same transcripts through `session/list`, and Air imports them as new rows. The plugin offers no way to remove the old rows.
+In catalog mode, the plugin removes from `~/.jetbrains/acp.json` the agents it had registered itself ("Claude Code · Personal", "Claude Code · Codebit"…). Air stores each list row linked to the id of the agent that created it (`association.namespaceId` in `…/acp/projects/<hash>/threads/local%3A<uuid>/summary.json`), and for these rows the id is `acp.claude-code-<name>`, derived from the key in `acp.json`. That agent no longer exists, so Air has no icon for it and no way to run `session/delete`. Meanwhile, the new catalog agent (`acp.registry.cc-agents-seats-<profile>`) lists the same transcripts through `session/list`, and Air imports them as new rows. The plugin offers no way to remove the old rows.
 
 ## Solution Statement
 
@@ -46,7 +46,7 @@ The rows in `acp.claude-code-*` are the orphans.
 ## Root Cause Analysis
 
 1. `CcAgentsSeatsForAirEnvironment.clearAcpJson()` (`src/main/kotlin/br/com/ksfreitas/ccagentsseatsforair/CcAgentsSeatsForAirEnvironment.kt:93-94`) calls `AcpJsonSync.sync(emptyList())` whenever catalog mode is active or starting up: in `syncAgents()` (`:73`) and in `AgentCatalogEngine.activate()` (`catalog/AgentCatalogEngine.kt:238`). This removes from `acp.json` all the keys written before and writes `acpKeys: []` to `state.json` (`acp/AcpJsonSync.kt:105-107`). The list of old keys is lost, and it can only be rebuilt from the current profile names (`NAME_PREFIX + profile.name`, `AcpJsonSync.kt:160`).
-2. Air identifies each row's agent by `association.namespaceId = acp.dynamic.<hex>`. In the old rows the hex decodes to `acp.claude-code-codebit` / `acp.claude-code-personal`, a slug of the key in `acp.json`. The catalog agent uses another id, `acp.registry.cc-agents-seats-<perfil>` (`catalog/CatalogComposer.kt:88-103`, `:126`). Nothing in the plugin links one id to the other (there is no migration).
+2. Air identifies each row's agent by `association.namespaceId = acp.dynamic.<hex>`. In the old rows the hex decodes to `acp.claude-code-codebit` / `acp.claude-code-personal`, a slug of the key in `acp.json`. The catalog agent uses another id, `acp.registry.cc-agents-seats-<profile>` (`catalog/CatalogComposer.kt:88-103`, `:126`). Nothing in the plugin links one id to the other (there is no migration).
 3. Without the agent, Air cannot start the process to send `session/delete`, so it disables Delete. It also has no icon, because the icon comes from the agent.
 4. The catalog agent's bridge is the same as before (commit 9ba6100 did not touch `bridge/`). Its `session/list` (`bridge/…/acp/AcpAgent.kt:146-167`) returns all the transcripts of the profile for the `cwd`, and Air imports as new rows those it already had under the old id. That is where the duplicate comes from.
 5. The risk was foreseen (`specs/archived/air-plugin-only-connector/architecture.md:311`, `docs/adr/014-air-catalog-connector.md:45`, `README.md:143`), but the design assumed the old conversations would "disappear from the recent list". In practice they stay in the list, without an owner.
@@ -163,7 +163,7 @@ After the fix, with `bumpBuild`, build, install and restart:
 
 1. `~/.jetbrains/acp.json` has "Claude Code · Codebit" and "Claude Code · Personal" with `--legacy` at the end of the args, and `state.json` has these keys in `acpKeys`.
 2. Restart the IDE once more if Air read `acp.json` before the plugin wrote it (the restart notice appears).
-3. On a row without icon, **Delete…** is enabled. Deleting removes the row. The log `~/.cc-agents-seats-for-air/logs/bridge-<perfil>.log` shows `session/delete legacy … transcript kept`, and the `.jsonl` stays in `profiles/<perfil>/claude/projects/<cwd>/`.
+3. On a row without icon, **Delete…** is enabled. Deleting removes the row. The log `~/.cc-agents-seats-for-air/logs/bridge-<profile>.log` shows `session/delete legacy … transcript kept`, and the `.jsonl` stays in `profiles/<profile>/claude/projects/<cwd>/`.
 4. The per-agent counter shows zero rows in `acp.claude-code-*` after deleting all of them, and the row with icon of the same conversation still opens and replies.
 5. Turn the option off and restart: the keys leave `acp.json` and the agent selector shows only the catalog agents.
 

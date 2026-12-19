@@ -61,7 +61,7 @@ The research into the Air 263.8311.190 code showed that the own card and the Cla
 | Project settings | `ProjectSeatConfigurable` | `ProjectAccountConfigurable` |
 | Bundle | `AgentSeatsBundle` | `AirClaudeAccountsBundle` |
 | Bridge jar | `agentseats-bridge.jar` | `air-claude-accounts-bridge.jar` |
-| Gradle project | `agent-seats` | `air-claude-accounts` (zip `air-claude-accounts-<versão>.zip`) |
+| Gradle project | `agent-seats` | `air-claude-accounts` (zip `air-claude-accounts-<version>.zip`) |
 | Environment variable | `AGENTSEATS_IDE_PATH` | `AIR_CLAUDE_ACCOUNTS_IDE_PATH` |
 | Data folder | `~/.agentseats` | `~/.air-claude-accounts` |
 
@@ -101,7 +101,7 @@ The research into the Air 263.8311.190 code showed that the own card and the Cla
 **What**: Even with Decision 1, the user chose on 2026-12-13 to try through reflection. `icons/ClaudeIconPatch.kt` runs on `AppLifecycleListener.appFrameCreated` when the option is on. The steps:
 
 1. Finds Air's `AcpAgentCatalogContributor` through the extension point `com.intellij.air.agentCatalogContributor`, which is a public API of `ExtensionsArea`.
-2. With its class loader, replaces `AcpCatalogAgentDescriptorKt.ACP_CATALOG_ICONS` with a `ClaudeIconMap`, via `sun.misc.Unsafe`. The map answers `AirSharedCoreIcons.Claude` for the ids `acp.dynamic.<hex de "acp.Claude Code · ..." ou "acp.claude-code-...">` and passes everything else to the original.
+2. With its class loader, replaces `AcpCatalogAgentDescriptorKt.ACP_CATALOG_ICONS` with a `ClaudeIconMap`, via `sun.misc.Unsafe`. The map answers `AirSharedCoreIcons.Claude` for the ids `acp.dynamic.<hex of "acp.Claude Code · ..." or "acp.claude-code-...">` and passes everything else to the original.
 3. Empties the descriptor cache, so that the agents are built again with the icon.
 
 **Why**: Explicit user request, who accepted the costs.

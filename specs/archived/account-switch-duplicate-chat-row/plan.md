@@ -83,7 +83,7 @@ In `SessionManagerTest.kt`:
 - **Adjustment** in `switching the account without a turn copies the transcript and the next prompt resumes it there` (~976): the assertion `assertTrue(Files.exists(origin), "the origin account lost its transcript")` becomes `assertFalse(Files.exists(origin), "the frozen copy stayed in the default claude folder")`. Also check that the origin `<id>/` folder is gone.
 - **Adjustment** in `deleteSession removes the transcript from both accounts and the session accounts entry` (~1189): the expected return goes from `4` to `2`, because the origin was already removed in the switch. The `assertFalse` assertions still hold.
 - **Adjustment** in `deleteSession from another account also deletes the origin transcript` (~1369): the expected return goes from `2` to `1`. Rename the test or adjust the comment to say that the origin `~/.claude` had already been removed in the switch, keeping the assertion that it does not exist.
-- Check that `a failed copy cancels the switch and the process starts on the account in use` (~1075) still passes and add `assertTrue(Files.exists(<origem>))`: a cancelled switch deletes nothing.
+- Check that `a failed copy cancels the switch and the process starts on the account in use` (~1075) still passes and add `assertTrue(Files.exists(<source>))`: a cancelled switch deletes nothing.
 
 In `TranscriptTransferTest.kt`:
 

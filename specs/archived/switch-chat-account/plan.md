@@ -130,7 +130,7 @@ New `internal class SessionAccounts(private val paths: AirClaudeAccountsPaths)` 
 - `ensureProcess(claude)`: after stopping the old process and before `ClaudeCommand.build`, call `applyPendingAccount()`:
   - reads `pendingProfile`, `profile` and `claudeStarted` under `lock`; with nothing pending, returns;
   - if `claudeStarted`, `copied = TranscriptTransfer.copy(claudeDirOf(profile), claudeDirOf(pending), id)`, otherwise `copied = 0`;
-  - `accounts.record(id, origin = profile de origem (a conta inicial da sessão ou a já gravada), account = pending.id, copiedTo = pending.id if copied > 0 else null)`;
+  - `accounts.record(id, origin = source profile (the session's initial account or the one already recorded), account = pending.id, copiedTo = pending.id if copied > 0 else null)`;
   - success: under `lock`, `profile = pending`, `pendingProfile = null`, `limitStatuses.clear()`, and `claudeStarted = claudeStarted && copied > 0` (without a copied transcript, the new account starts with `--session-id`, because `--resume` would fail); outside the lock, `client.sendAuthStatus(pending.name)`, `sendText(messages.get("account.switched", pending.name))`, `onAccountChanged(this)`; log `account switch session=<id> from=<old> to=<new> copied=<n>`;
   - failure (`IOException`, `UncheckedIOException`, `SecurityException`): under `lock`, `pendingProfile = null`; `sendText(messages.get("account.switchFailed", pending.name, profile.name))`; `onAccountChanged(this)`; log only with the exception class name. The process start continues on the current account.
   - `claudeDirOf(profile)` = `profile.configDir?.let(Path::of) ?: paths.userHome.resolve(".claude")` (same rule as `SessionManager.claudeDirOf`; move the function to an `internal fun claudeDirOf(profile, paths)` in the `session` package and use it in both places).
@@ -180,7 +180,7 @@ New `internal class SessionAccounts(private val paths: AirClaudeAccountsPaths)` 
 - switch during a turn: `set_config_option` replies right away, the copy happens only on the next prompt, and the process of the turn in progress is not stopped;
 - new session that never started: the switch copies nothing and the start uses `--session-id`;
 - new account without sign-in (extend `FakeEnv` to answer by `configDir`): chunk `profile.notConnected` with the new account's name, no start, no copy, `currentValue` stays the pending account;
-- copy failure (create a regular file in place of `<conta nova>/projects`): chunk `account.switchFailed`, the start uses the old account, `config_option_update` goes back to the old account;
+- copy failure (create a regular file in place of `<new account>/projects`): chunk `account.switchFailed`, the start uses the old account, `config_option_update` goes back to the old account;
 - unknown value → `AcpError` `INVALID_PARAMS`;
 - switching the selector back to the current account before the next prompt cancels the switch (no copy);
 - "IDE restart": a second `manager()` does `loadSession` with replay and starts with the new account;

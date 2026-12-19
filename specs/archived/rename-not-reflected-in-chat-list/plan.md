@@ -27,7 +27,7 @@ Reading only the end of the file is enough and keeps the listing cost low: Claud
 
 1. Open in Air a chat of any plugin agent in the project `cc-agents-seats-for-air` and send a prompt (for example `oi`). The row appears in the list with the title `oi`.
 2. In the same chat, send `/rename Novo título de teste`. The chat replies `Session renamed to: Novo título de teste`.
-3. Check the transcript: `grep -n '"custom-title"' <pasta da conta>/projects/-Users-cassio-GitHub-cc-agents-seats-for-air/<id>.jsonl` shows `"customTitle":"Novo título de teste"`.
+3. Check the transcript: `grep -n '"custom-title"' <account folder>/projects/-Users-cassio-GitHub-cc-agents-seats-for-air/<id>.jsonl` shows `"customTitle":"Novo título de teste"`.
 4. Look at the Air chat list. The row still has the title `oi`. Close and reopen the list, or restart the IDE: the title is still `oi`.
 
 Unit test version, which fails before the fix: a transcript with a `hello` prompt followed by a line `{"type":"custom-title","customTitle":"Renamed"}` is listed by `TranscriptIndex.list` with the title `hello` instead of `Renamed`.
@@ -91,7 +91,7 @@ In `TranscriptIndexTest.kt`, with the helper `writeTranscript`:
 
 In `SessionManagerTest.kt`, following the pattern of `session info title is sent on the first prompt only`, with `sessionInfoTitles()`:
 
-- `session info title follows a rename written to the transcript`: new session, prompt `hello`. The script's turn writes, before the result, a line `custom-title` `Renamed` in `<claude dir da conta>/projects/<encodeCwd(cwd)>/<id>.jsonl` (if the fake `factory` does not allow it, write the file before the second prompt). Expected: `["hello", "Renamed"]` after the turn in which the name appears.
+- `session info title follows a rename written to the transcript`: new session, prompt `hello`. The script's turn writes, before the result, a line `custom-title` `Renamed` in `<account claude dir>/projects/<encodeCwd(cwd)>/<id>.jsonl` (if the fake `factory` does not allow it, write the file before the second prompt). Expected: `["hello", "Renamed"]` after the turn in which the name appears.
 - `an unchanged custom title is sent only once`: two turns with the same `custom-title`; only one `Renamed` in `sessionInfoTitles()`.
 - `a resumed session with a custom title announces it after its first turn`: existing transcript with `custom-title` `Saved name`, `loadSession` and one prompt; `sessionInfoTitles()` is `["Saved name"]`.
 - `listSessions shows the custom title`: following the pattern of `listSessions returns the saved conversations of the cwd` (590), with `custom-title` in the transcript.

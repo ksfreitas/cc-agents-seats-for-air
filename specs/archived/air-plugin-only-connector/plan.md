@@ -18,7 +18,7 @@ Conventions for all tasks (AGENTS.md):
   - IDEs: IntelliJ IDEA 2026.2.6 and the latest available 2026.3;
   - `failureLevel`: `COMPATIBILITY_PROBLEMS`, `INTERNAL_API_USAGES`, `INVALID_PLUGIN`, `MISSING_DEPENDENCIES`.
 - [x] T002 In `build.gradle.kts`, make `buildPlugin` and `publishPlugin` fail with a clear message when `platformLocalPath` or `CC_AGENTS_SEATS_FOR_AIR_IDE_PATH` is set and the `-Prelease` property is passed. A publishing build needs to compile against `platformVersion` (2026.2.5), and this is the likely cause of the critical problem in 0.1.20.
-- [x] T003 [P] In `build.gradle.kts`, add `implementation("org.bouncycastle:bcpg-jdk18on:<última estável>")` to the root module and check that the jar goes into the `lib/` of the plugin zip (`buildPlugin`). (postponed: the dependency is only needed if the phase 3 spike confirms the catalog; it goes in at the start of phase 4)
+- [x] T003 [P] In `build.gradle.kts`, add `implementation("org.bouncycastle:bcpg-jdk18on:<latest stable>")` to the root module and check that the jar goes into the `lib/` of the plugin zip (`buildPlugin`). (postponed: the dependency is only needed if the phase 3 spike confirms the catalog; it goes in at the start of phase 4)
 - [x] T004 Run `.\gradlew.bat verifyPlugin` on the current `main` and save the report to `specs/air-plugin-only-connector/verify-baseline.md`, with the exact list of deprecated, experimental and internal APIs, file and line. It is the source of truth for phase 2.
 
 **Notes:** `verifyPlugin` runs against 2026.2.6 (262.13037.15) and 2026.3 EAP (263.9005.22). The `-Prelease` lock uses local variables inside `doFirst` because of the Gradle configuration cache.
@@ -67,7 +67,7 @@ Conventions for all tasks (AGENTS.md):
   - `agent.zip`, with only the `README.txt`;
   - `icon.svg`, monochrome.
 
-  Serve the folder with `jwebserver -b 127.0.0.1 -p 51234 -d <pasta>` (JDK 27 in `~/.jdks`). (replaced: the end-to-end test is done on the generated zip, with the fallback to acp.json covering a key that does not work)
+  Serve the folder with `jwebserver -b 127.0.0.1 -p 51234 -d <folder>` (JDK 27 in `~/.jdks`). (replaced: the end-to-end test is done on the generated zip, with the fallback to acp.json covering a key that does not work)
 - [x] T015 Ask the user to put the path of `registry.json` in Help > Find Action > Registry > `air.acp.registry.path`. Record in `specs/air-plugin-only-connector/spike.md`:
   - (a) did the list change without restarting?
   - (b) do the other agents still show up?
