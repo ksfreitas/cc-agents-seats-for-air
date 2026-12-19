@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.42] - 2026-12-19
+
+### Changed
+
+- The plugin vendor and the agent author shown in Air are now KSFREITAS Software.
+
+### Fixed
+
+- Account edits in Settings (add, rename, remove and reorder) are saved only with **OK** or **Apply**, like the other options, and **Cancel** discards them. A new account can sign in once it is saved.
+- The usage widget shows the account a new chat was switched to, instead of the account the chat was opened with.
+
 ## [0.1.41] - 2026-12-19
 
 ### Added

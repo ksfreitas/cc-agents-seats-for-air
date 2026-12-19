@@ -8,6 +8,12 @@
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
+    <p>0.1.42</p>
+    <ul>
+      <li>Changed: the vendor and the agent author shown in Air are now KSFREITAS Software.</li>
+      <li>Fixed: account edits in Settings are saved only with OK or Apply, and Cancel discards them.</li>
+      <li>Fixed: the usage widget shows the account a new chat was switched to.</li>
+    </ul>
     <p>0.1.41</p>
     <ul>
       <li>Added: a Terminal MCP column in the accounts table of Settings, on by default, that gives each account's chats the MCP servers you added in the terminal (user scope, ~/.claude.json). The plugin never reads that file; it only passes its path to Claude Code.</li>
