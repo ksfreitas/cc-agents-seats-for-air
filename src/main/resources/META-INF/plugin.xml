@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>br.com.ksfreitas.ccagentsseatsforair</id>
   <name>CC Agents Seats for Air</name>
-  <vendor url="https://github.com/ksfreitas/cc-agents-seats-for-air">Cássio de Freitas e Silva</vendor>
+  <vendor url="https://github.com/ksfreitas/cc-agents-seats-for-air">KSFREITAS Software</vendor>
   <description><![CDATA[
     <p>CC Agents Seats for Air lets you chat with Claude Code from the JetBrains Air chat, using your own Claude account(s), with one agent per account so personal and work projects can run side by side.</p>
     <p>It runs the official Claude Code CLI that you install yourself, unmodified. You sign in through Anthropic's own login flow; the plugin never reads, stores or transmits your credentials. Requires Claude Code 2.1.318 or newer.</p>

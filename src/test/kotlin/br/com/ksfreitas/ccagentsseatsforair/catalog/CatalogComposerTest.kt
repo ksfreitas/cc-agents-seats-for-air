@@ -196,7 +196,7 @@ class CatalogComposerTest {
             "Runs the Claude Code CLI with the account \"Work\". Not affiliated with Anthropic.",
             entry.str("description"),
         )
-        assertEquals(listOf("Cássio de Freitas e Silva"), entry.arr("authors").map { it.asText() })
+        assertEquals(listOf("KSFREITAS Software"), entry.arr("authors").map { it.asText() })
         assertEquals("proprietary", entry.str("license"))
         assertEquals("https://plugins.jetbrains.com/plugin/37394-cc-agents-seats-for-air", entry.str("website"))
         assertEquals("http://127.0.0.1:51234/cc-agents-seats/0.2.0/icon.svg", entry.str("icon"))

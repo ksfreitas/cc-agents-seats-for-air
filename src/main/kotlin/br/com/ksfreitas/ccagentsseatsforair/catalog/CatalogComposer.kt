@@ -43,8 +43,8 @@ object CatalogComposer {
     /** Prefix of every agent id this plugin writes. Official agents with this prefix are dropped. */
     const val ID_PREFIX = "cc-agents-seats-"
 
-    /** Vendor name, copied from the `<vendor>` element of `META-INF/plugin.xml`. */
-    private const val AUTHOR = "Cássio de Freitas e Silva"
+    /** Author shown in Air's agent tooltip, copied from the `<vendor>` element of `META-INF/plugin.xml`. */
+    private const val AUTHOR = "KSFREITAS Software"
 
     private const val LICENSE = "proprietary"
 
