@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.44] - 2026-12-19
+
+### Fixed
+
+- The **Icon** column in Settings shows each account's mascot in its color with the color name, and a click opens a drop-down to pick another one. It showed the plain text of the color before.
+
 ## [0.1.43] - 2026-12-19
 
 ### Added
