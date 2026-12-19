@@ -1435,9 +1435,11 @@ internal class Session(
 
         /**
          * How long after a turn's result claude's prompt suggestion is still accepted; a later one is dropped.
-         * The reply is never held.
+         * claude makes the suggestion with a separate model call after the result. On 2026-12-19, on Windows, it came
+         * 0.6 s to 6.2 s after the result, so a 5 s window lost some (issue #2). A new turn still makes a waiting
+         * suggestion stale. The reply is never held.
          */
-        private const val SUGGESTION_WINDOW_MILLIS = 5000L
+        private const val SUGGESTION_WINDOW_MILLIS = 30_000L
 
         /**
          * Oldest claude version that accepts --prompt-suggestions, the one reported with that flag. An older claude

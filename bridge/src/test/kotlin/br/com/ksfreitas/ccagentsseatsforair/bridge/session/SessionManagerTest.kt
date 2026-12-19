@@ -409,7 +409,23 @@ class SessionManagerTest {
     }
 
     @Test
-    fun `a prompt suggestion that arrives more than five seconds after the result is dropped`() {
+    fun `a suggestion of a finished reply is dropped while the next prompt runs`() {
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("ok"), TurnScript(listOf(MESSAGE_START, textDelta("ok"), PROMPT_SUGGESTION_LINE, RESULT_SUCCESS)))
+        val now = AtomicLong(1_000L)
+        val manager = manager(clock = { now.get() })
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("first")).stopReason)
+        // Turn two runs while lastEndedTurn is turn one, and the fixed clock keeps the window out, so only the busy check drops it.
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("second")).stopReason)
+
+        assertFalse(Files.exists(paths.suggestionsDir.resolve("$sessionId.json")), "a suggestion of a running turn was written")
+        assertTrue(bridgeLogText().contains("suggestion dropped: a turn is running"), "the log was ${bridgeLogText()}")
+    }
+
+    @Test
+    fun `a prompt suggestion that arrives just after the thirty second window is dropped`() {
         ProfileStore(paths).setPromptSuggestions(true)
         factory.script(turn("ok"))
         val now = AtomicLong(1_000L)
@@ -417,11 +433,49 @@ class SessionManagerTest {
         val sessionId = newSessionId(manager)
 
         assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
-        now.addAndGet(10_000L)
+        now.addAndGet(30_001L)
         factory.runners.single().emit(listOf(PROMPT_SUGGESTION_LINE))
 
         assertFalse(Files.exists(paths.suggestionsDir.resolve("$sessionId.json")), "a late suggestion was written")
         assertTrue(bridgeLogText().contains("suggestion dropped: too late"), "the log was ${bridgeLogText()}")
+    }
+
+    @Test
+    fun `a prompt suggestion that arrives six seconds after the result is still written`() {
+        // claude 2.1.346 on Windows sent a suggestion 6.2 s after the result (issue #2); a 5 s window dropped it.
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("ok"))
+        val now = AtomicLong(1_000L)
+        val manager = manager(clock = { now.get() })
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        now.addAndGet(6_200L)
+        factory.runners.single().emit(listOf(PROMPT_SUGGESTION_LINE))
+
+        val file = paths.suggestionsDir.resolve("$sessionId.json")
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!Files.exists(file) && System.nanoTime() < deadline) Thread.sleep(20)
+        assertTrue(Files.exists(file), "a suggestion 6.2 s after the result was dropped")
+    }
+
+    @Test
+    fun `a prompt suggestion that arrives exactly thirty seconds after the result is still written`() {
+        // The window drops only a suggestion that arrives more than thirty seconds after the result.
+        ProfileStore(paths).setPromptSuggestions(true)
+        factory.script(turn("ok"))
+        val now = AtomicLong(1_000L)
+        val manager = manager(clock = { now.get() })
+        val sessionId = newSessionId(manager)
+
+        assertEquals("end_turn", manager.prompt(sessionId, textPrompt("hi")).stopReason)
+        now.addAndGet(30_000L)
+        factory.runners.single().emit(listOf(PROMPT_SUGGESTION_LINE))
+
+        val file = paths.suggestionsDir.resolve("$sessionId.json")
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!Files.exists(file) && System.nanoTime() < deadline) Thread.sleep(20)
+        assertTrue(Files.exists(file), "a suggestion 30 s after the result was dropped")
     }
 
     @Test

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code's next-prompt suggestion now fills the input box of a chat started from Air's new-chat screen, and a suggestion that arrives up to 30 s after the reply is no longer dropped (#2).
+
 ## [0.1.42] - 2026-12-19
 
 ### Changed

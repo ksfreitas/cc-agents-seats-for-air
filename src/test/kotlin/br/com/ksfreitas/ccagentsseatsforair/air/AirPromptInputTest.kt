@@ -3,7 +3,9 @@ package br.com.ksfreitas.ccagentsseatsforair.air
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // Fake chat tabs for AirPromptInput.agentIdOf and AirPromptInput.sessionIdOf. They are public classes, not private
@@ -57,6 +59,13 @@ class FakeWithSessionId {
 /** A chat tab whose getAgentSessionId returns null, as a new-chat composer may. */
 class FakeNullSessionId {
     fun getAgentSessionId(): Any? = null
+}
+
+/** A chat tab whose getAgentSessionId returns a holder with a blank session id. */
+class FakeWithBlankSessionId {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getAgentSessionId(): Any = FakeSessionIdBox("")
 }
 
 // Fake chat tabs for the cold-restore fallback: the agent id comes from the tab path when the getter gives nothing.
@@ -182,6 +191,16 @@ class FakeCatalog<T : Any>(private val snapshot: T) {
     fun getSessions(): StateFlow<T> = MutableStateFlow(snapshot)
 }
 
+/** Stands in for Air's session catalog class: a public static getInstance returns a catalog with one entry, L1 -> S1. */
+class FakeCatalogClass {
+    companion object {
+        // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+        @Suppress("unused")
+        @JvmStatic
+        fun getInstance(): Any = FakeCatalog(FakeSnapshot(listOf(FakeSessionSummary(FakeLocalIdentity("L1"), FakeAgentSessionId("S1")))))
+    }
+}
+
 // Fakes for the reflection rules of publicMethod: the entry, its id holder and its superclass may be non-public, and
 // only the public interface or superclass declares the getters.
 
@@ -303,6 +322,11 @@ class AirPromptInputTest {
     @Test
     fun nullSessionIdIsNull() {
         assertNull(AirPromptInput.sessionIdOf(FakeNullSessionId()))
+    }
+
+    @Test
+    fun blankSessionIdIsMissing() {
+        assertNull(AirPromptInput.sessionIdOf(FakeWithBlankSessionId()))
     }
 
     @Test
@@ -563,5 +587,163 @@ class AirPromptInputTest {
             FakeLocalIdentity("a"),
             AirPromptInput.localSessionOf(HiddenSummary(FakeLocalIdentity("a"), null)),
         )
+    }
+
+    @Test
+    fun newChatTabWhoseCatalogIdIsTheSuggestionSessionIsMatched() {
+        val chats = listOf(AirChatTab(null, "agent", FakeLocalIdentity("L1")))
+
+        val matched = AirPromptInput.catalogMatches(chats, "S1", resolve = { it.copy(sessionId = "S1") }) { it }
+
+        assertEquals(chats, matched)
+    }
+
+    @Test
+    fun tabWithItsOwnSessionIdIsNeverLookedUpInTheCatalog() {
+        val chats = listOf(AirChatTab("other", "agent", FakeLocalIdentity("L1")))
+        var calls = 0
+        val resolve: (AirChatTab) -> AirChatTab = {
+            calls++
+            it.copy(sessionId = "S1")
+        }
+
+        val matched = AirPromptInput.catalogMatches(chats, "S1", resolve) { it }
+
+        assertEquals(emptyList<AirChatTab>(), matched)
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun newChatTabWhoseCatalogIdIsAnotherSessionIsNotMatched() {
+        val chats = listOf(AirChatTab(null, "agent", FakeLocalIdentity("L1")))
+
+        val matched = AirPromptInput.catalogMatches(chats, "S1", resolve = { it.copy(sessionId = "S2") }) { it }
+
+        assertEquals(emptyList<AirChatTab>(), matched)
+    }
+
+    @Test
+    fun newChatTabMissingFromTheCatalogIsNotMatched() {
+        val chats = listOf(AirChatTab(null, "agent", FakeLocalIdentity("L1")))
+
+        val matched = AirPromptInput.catalogMatches(chats, "S1", resolve = { it }) { it }
+
+        assertEquals(emptyList<AirChatTab>(), matched)
+    }
+
+    @Test
+    fun suggestionForANewChatTabIsMatchedThroughASimulatedAirCatalog() {
+        // Simulates issue #2: a chat born in Air's new-chat screen has a tab with no session id yet.
+        val catalog = FakeCatalog(
+            FakeSnapshot(
+                listOf(
+                    FakeSessionSummary(FakeLocalIdentity("L2"), FakeAgentSessionId("other")),
+                    FakeSessionSummary(FakeLocalIdentity("L1"), FakeAgentSessionId("S1")),
+                ),
+            ),
+        )
+        val tabs = listOf(
+            AirChatTab(null, "agent", FakeLocalIdentity("L1")),
+            AirChatTab(null, "agent", FakeLocalIdentity("L3")),
+        )
+        val resolve: (AirChatTab) -> AirChatTab = { tab ->
+            AirPromptInput.sessionIdFromCatalog(catalog, tab.localSession!!)?.let { tab.copy(sessionId = it) } ?: tab
+        }
+
+        val matched = AirPromptInput.catalogMatches(tabs, "S1", resolve) { it }
+
+        assertEquals(listOf(tabs[0]), matched)
+    }
+
+    @Test
+    fun draftIsKeptAndAirIsNotCalled() {
+        val applied = mutableListOf<String>()
+        val plain = mutableListOf<String>()
+
+        val filled = AirPromptInput.applySuggestion(
+            current = "x",
+            text = "suggestion",
+            apply = { applied.add(it); true },
+            setPlain = { plain.add(it) },
+        )
+
+        assertFalse(filled)
+        assertEquals(emptyList<String>(), applied)
+        assertEquals(emptyList<String>(), plain)
+    }
+
+    @Test
+    fun singleSpaceIsADraft() {
+        val applied = mutableListOf<String>()
+        val plain = mutableListOf<String>()
+
+        val filled = AirPromptInput.applySuggestion(
+            current = " ",
+            text = "suggestion",
+            apply = { applied.add(it); true },
+            setPlain = { plain.add(it) },
+        )
+
+        assertFalse(filled)
+        assertEquals(emptyList<String>(), applied)
+        assertEquals(emptyList<String>(), plain)
+    }
+
+    @Test
+    fun airApiFillsAnEmptyInput() {
+        val applied = mutableListOf<String>()
+        val plain = mutableListOf<String>()
+
+        val filled = AirPromptInput.applySuggestion(
+            current = "",
+            text = "suggestion",
+            apply = { applied.add(it); true },
+            setPlain = { plain.add(it) },
+        )
+
+        assertTrue(filled)
+        assertEquals(listOf("suggestion"), applied)
+        assertEquals(emptyList<String>(), plain)
+    }
+
+    @Test
+    fun plainFieldIsUsedWhenAirDoesNotApply() {
+        val applied = mutableListOf<String>()
+        val plain = mutableListOf<String>()
+
+        val filled = AirPromptInput.applySuggestion(
+            current = "",
+            text = "suggestion",
+            apply = { applied.add(it); false },
+            setPlain = { plain.add(it) },
+        )
+
+        assertTrue(filled)
+        assertEquals(listOf("suggestion"), applied)
+        assertEquals(listOf("suggestion"), plain)
+    }
+
+    @Test
+    fun catalogSessionIdIsReadThroughTheCatalogClass() {
+        val tab = AirChatTab(null, "agent", FakeLocalIdentity("L1"), FakeCatalogClass::class.java.classLoader)
+
+        assertEquals("S1", AirPromptInput.withCatalogSessionId(tab, FakeCatalogClass::class.java.name).sessionId)
+    }
+
+    @Test
+    fun newChatTabIsMatchedThroughTheProductionResolver() {
+        val loader = FakeCatalogClass::class.java.classLoader
+        val tabs = listOf(
+            AirChatTab(null, "agent", FakeLocalIdentity("L1"), loader),
+            AirChatTab(null, "agent", FakeLocalIdentity("L3"), loader),
+        )
+
+        val matched = AirPromptInput.catalogMatches(
+            tabs,
+            "S1",
+            { AirPromptInput.withCatalogSessionId(it, FakeCatalogClass::class.java.name) },
+        ) { it }
+
+        assertEquals(listOf(tabs[0]), matched)
     }
 }

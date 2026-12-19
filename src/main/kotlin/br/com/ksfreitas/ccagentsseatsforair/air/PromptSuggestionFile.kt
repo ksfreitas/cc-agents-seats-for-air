@@ -16,8 +16,9 @@ internal object PromptSuggestionFile {
     data class Suggestion(val sessionId: String, val text: String)
 
     /**
-     * A file dated more than this many milliseconds before or after now is stale or bogus and is ignored. The window
-     * is wider than the bridge's 5 s suggestion window, so a clock that runs a little behind is tolerated.
+     * A file dated more than this many milliseconds before or after now is stale or bogus and is ignored. The bridge
+     * writes the file as soon as it accepts the suggestion and the watcher polls every 300 ms, so a fresh file is far
+     * younger; the margin tolerates a clock that runs a little behind.
      */
     private const val MAX_SKEW_MS = 10_000L
 

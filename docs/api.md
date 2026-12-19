@@ -71,9 +71,9 @@ With the option on, the bridge starts `claude` with the flag `--prompt-suggestio
 {"type":"prompt_suggestion","suggestion":"…","uuid":"…","session_id":"…"}
 ```
 
-- Observed on 2026-12-16, not guaranteed: claude sent at most one per turn, after the `result` line, about 1–2 s later.
+- Observed on 2026-12-16, not guaranteed: claude sent at most one per turn, after the `result` line, about 1–2 s later; on 2026-12-19, on Windows, 0.6–6.2 s later.
 - Observed on 2026-12-16, not guaranteed: claude sent none after a conversation with one reply, in plan mode, with a cold cache, or when the model answered `(silence)`. Claude Code may change these. Each suggestion is an extra model request.
-- The bridge does not keep `session/prompt` open for this message: the reply ends at the `result`. The bridge keeps reading `claude`'s output in the background and accepts the message only within 5 s after the `result`, with no new turn running and the option still on; a later one is dropped. An accepted suggestion is written to the file below. It is dropped when it arrives after the window, during a new turn (the user's next message, or a turn `claude` starts by itself), or after the option is turned off.
+- The bridge does not keep `session/prompt` open for this message: the reply ends at the `result`. The bridge keeps reading `claude`'s output in the background and accepts the message only within 30 s after the `result`, with no new turn running and the option still on; a later one is dropped. An accepted suggestion is written to the file below. It is dropped when it arrives after the window, during a new turn (the user's next message, or a turn `claude` starts by itself), or after the option is turned off.
 
 ### Suggestion file
 
@@ -84,7 +84,7 @@ With the option on, the bridge starts `claude` with the flag `--prompt-suggestio
 ```
 
 - The bridge writes the file only for an accepted suggestion, as described above. It writes the file with owner-only permissions on POSIX, and removes it as soon as a new prompt or autonomous turn starts.
-- While the option is on, the plugin polls the folder every 300 ms (it uses no file watch service). It claims each file with an atomic rename, reads it and deletes it. It accepts only a file whose `sessionId` is a UUID and whose `createdAt` is within 10 s of now, in either direction; any other file is dropped. Otherwise it fills the input of the Air chat tab whose ACP session id is `sessionId`, with the text selected, unless the input already holds any text, even a space; that text is kept. It never takes focus.
+- While the option is on, the plugin polls the folder every 300 ms (it uses no file watch service). It claims each file with an atomic rename, reads it and deletes it. It accepts only a file whose `sessionId` is a UUID and whose `createdAt` is within 10 s of now, in either direction; any other file is dropped. Otherwise it fills the input of the Air chat tab whose ACP session id is `sessionId`, with the text selected, unless the input already holds any text, even a space; that text is kept. It never takes focus. A tab born in Air's new-chat screen has no session id until Air resolves it, so the plugin then reads that id from Air's session catalog (`SessionDiscoveryState`) by the tab's local session identity, through public members only, on a pooled thread, and fills the input on the EDT; if the catalog cannot be read, one warning is logged and nothing is filled, and a tab with its own session id is never looked up there.
 - If an Air class or method is missing, or the input is not found, the plugin logs one warning and fills nothing. It uses `setText` on the input's `EditorTextField` only when Air's `applyPromptText` method reports failure.
 - The plugin skips the terminal (TUI) view and chats that are not open in an editor tab.
 

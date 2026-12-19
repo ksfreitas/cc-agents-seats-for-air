@@ -1,6 +1,7 @@
 package br.com.ksfreitas.ccagentsseatsforair.air
 
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.ProjectManager
@@ -43,8 +44,8 @@ internal data class AirChatTab(
  * reads, read-only and by public members, the session id of a tab that has none from Air's session catalog, a
  * decision the owner delegated to the assistant on 2026-12-19 and recorded in AGENTS.md and ADR-021.
  *
- * [fill] must run on the EDT; [chatTabOf] may run on any thread; [withCatalogSessionId] may run on any thread except
- * the EDT. Failures never escape this object.
+ * [fill] must run on the EDT, and reads Air's session catalog on a pooled thread when it needs to; [chatTabOf] may
+ * run on any thread; [withCatalogSessionId] may run on any thread except the EDT. Failures never escape this object.
  */
 internal object AirPromptInput {
     private val log = logger<AirPromptInput>()
@@ -63,10 +64,15 @@ internal object AirPromptInput {
     private val warnedChatIdentity = AtomicBoolean(false)
     private val warnedCatalog = AtomicBoolean(false)
 
+    /** An open Air chat tab, with the file manager that shows it and what the tab says about itself. */
+    private data class OpenChat(val manager: FileEditorManager, val file: VirtualFile, val tab: AirChatTab)
+
     /**
      * Puts [text] in the input box of the open chat whose ACP session id is [sessionId], selects all of it, and
      * does not request focus. Does nothing when no chat matches, when the terminal (TUI) view is open instead, when
      * the input box is not found, or when the input box already holds any text, even a single space.
+     * When no tab has [sessionId] as its own id, the tabs without a session id are looked up in Air's session catalog
+     * on a pooled thread, and the one that matches is filled back on the EDT.
      */
     fun fill(sessionId: String, text: String) {
         if (!ApplicationManager.getApplication().isDispatchThread) {
@@ -75,35 +81,97 @@ internal object AirPromptInput {
         }
         try {
             val tabs = matchingTabs(sessionId)
-            if (tabs.isEmpty()) {
+            if (tabs.isNotEmpty()) {
+                fillTabs(tabs, text)
+                return
+            }
+            // A chat born in Air's new-chat screen has no session id on its tab until Air resolves the tab, so its id is
+            // read from Air's session catalog. That read must not run on the EDT.
+            val unresolved = unresolvedChatTabs()
+            if (unresolved.isEmpty()) {
                 warnOnce(warnedNoTab, "No open Air chat matches a prompt suggestion; the suggestion is not filled.")
                 return
             }
-            // The terminal (TUI) view has no ThreadGuiThreadScreen; it is skipped on purpose.
-            val screen = tabs.firstNotNullOfOrNull { (manager, file) -> screenOf(manager, file) } ?: return
-            val field = findField(screen)
-            if (field == null) {
-                warnOnce(warnedNoField, "The Air prompt input was not found; the suggestion is not filled.")
-                return
-            }
-            // A draft typed by the user is never overwritten, not even by a single space.
-            if (field.text.isNotEmpty()) return
-
-            val applied = applyThroughAir(screen, text)
-            if (!applied) {
-                warnOnce(warnedFallback, "The Air prompt API did not apply the suggestion; the plain text field was used.")
-                field.text = text
-            }
-            field.editor?.let { editor ->
-                val end = editor.document.textLength
-                editor.selectionModel.setSelection(0, end)
-                editor.caretModel.moveToOffset(end)
-            }
+            ApplicationManager.getApplication().executeOnPooledThread { resolveAndFill(unresolved, sessionId, text) }
         } catch (e: LinkageError) {
             warnOnce(warnedReflection, "The Air prompt API could not be linked (${e.javaClass.simpleName}); the suggestion is not filled.")
         } catch (e: Exception) {
             warnOnce(warnedReflection, "The Air prompt API could not be reached (${e.javaClass.simpleName}); the suggestion is not filled.")
         }
+    }
+
+    /**
+     * Pooled thread: finds which of [unresolved] belong to [sessionId] through Air's session catalog, then fills them
+     * on the EDT. Failures are logged once and never escape.
+     */
+    private fun resolveAndFill(unresolved: List<OpenChat>, sessionId: String, text: String) {
+        try {
+            val found = catalogMatches(unresolved, sessionId) { it.tab }
+            // nonModal: a write into the chat input must not run while a modal dialog is open; it runs when the dialog closes.
+            ApplicationManager.getApplication().invokeLater({ fillResolved(found, text) }, ModalityState.nonModal())
+        } catch (e: LinkageError) {
+            warnOnce(warnedReflection, "The Air prompt API could not be linked (${e.javaClass.simpleName}); the suggestion is not filled.")
+        } catch (e: Exception) {
+            warnOnce(warnedReflection, "The Air prompt API could not be reached (${e.javaClass.simpleName}); the suggestion is not filled.")
+        }
+    }
+
+    /** EDT: fills the chats that Air's session catalog matched. A tab closed meanwhile is skipped. Never throws. */
+    private fun fillResolved(found: List<OpenChat>, text: String) {
+        try {
+            val open = found.filter { !it.manager.project.isDisposed && it.manager.isFileOpen(it.file) }
+            if (open.isEmpty()) {
+                warnOnce(warnedNoTab, "No open Air chat matches a prompt suggestion; the suggestion is not filled.")
+                return
+            }
+            fillTabs(open.map { it.manager to it.file }, text)
+        } catch (e: LinkageError) {
+            warnOnce(warnedReflection, "The Air prompt API could not be linked (${e.javaClass.simpleName}); the suggestion is not filled.")
+        } catch (e: Exception) {
+            warnOnce(warnedReflection, "The Air prompt API could not be reached (${e.javaClass.simpleName}); the suggestion is not filled.")
+        }
+    }
+
+    /**
+     * EDT: puts [text] in the input box of the first of [tabs] that shows the chat view, as [fill] describes. Throws
+     * when a reflection step fails; the caller reports it.
+     */
+    private fun fillTabs(tabs: List<Pair<FileEditorManager, VirtualFile>>, text: String) {
+        // The terminal (TUI) view has no ThreadGuiThreadScreen; it is skipped on purpose.
+        val screen = tabs.firstNotNullOfOrNull { (manager, file) -> screenOf(manager, file) } ?: return
+        val field = findField(screen)
+        if (field == null) {
+            warnOnce(warnedNoField, "The Air prompt input was not found; the suggestion is not filled.")
+            return
+        }
+        val filled = applySuggestion(
+            current = field.text,
+            text = text,
+            apply = { applyThroughAir(screen, it) },
+            setPlain = {
+                warnOnce(warnedFallback, "The Air prompt API did not apply the suggestion; the plain text field was used.")
+                field.text = it
+            },
+        )
+        if (!filled) return
+        field.editor?.let { editor ->
+            val end = editor.document.textLength
+            editor.selectionModel.setSelection(0, end)
+            editor.caretModel.moveToOffset(end)
+        }
+    }
+
+    /**
+     * Puts [text] in an input box that holds [current]. A non-empty [current], even a single space, is a draft and is
+     * kept: nothing is called and false is returned. Otherwise [apply] is tried first (Air's prompt API), and when it
+     * reports false, [setPlain] puts the text in the plain field. Returns true when the text was put in. Internal, so
+     * that a test can call it with fakes.
+     */
+    internal fun applySuggestion(current: String, text: String, apply: (String) -> Boolean, setPlain: (String) -> Unit): Boolean {
+        // A draft typed by the user is never overwritten, not even by a single space.
+        if (current.isNotEmpty()) return false
+        if (!apply(text)) setPlain(text)
+        return true
     }
 
     /**
@@ -135,13 +203,14 @@ internal object AirPromptInput {
      * resolves the tab. It returns `tab.copy(sessionId = found)` when an id is found, and [tab] otherwise, for example
      * when the chat has no catalog entry yet. When the catalog cannot be read, one warning is logged per IDE session.
      * A catalog whose shape changed also logs the one warning.
+     * [catalogClass] is the catalog class name; only a test passes another one.
      */
-    fun withCatalogSessionId(tab: AirChatTab): AirChatTab {
+    fun withCatalogSessionId(tab: AirChatTab, catalogClass: String = SESSION_CATALOG_CLASS): AirChatTab {
         val localSession = tab.localSession
         if (tab.sessionId != null || localSession == null) return tab
         return try {
             val loader = tab.loader ?: localSession.javaClass.classLoader
-            val catalog = Class.forName(SESSION_CATALOG_CLASS, true, loader)
+            val catalog = Class.forName(catalogClass, true, loader)
             // getInstance is a public static method of the catalog interface.
             val instance = catalog.getMethod("getInstance").invoke(null)
                 ?: throw IllegalStateException("SessionDiscoveryState.getInstance returned null")
@@ -150,13 +219,15 @@ internal object AirPromptInput {
         } catch (e: LinkageError) {
             warnOnce(
                 warnedCatalog,
-                "Air's session catalog could not be read; the usage widget uses the agent of a new chat. (${e.javaClass.simpleName})",
+                "Air's session catalog could not be read, so a chat started from the new-chat screen is not resolved: " +
+                    "the usage widget shows its opening agent and its prompt suggestion is not filled. (${e.javaClass.simpleName})",
             )
             tab
         } catch (e: Exception) {
             warnOnce(
                 warnedCatalog,
-                "Air's session catalog could not be read; the usage widget uses the agent of a new chat. (${e.javaClass.simpleName})",
+                "Air's session catalog could not be read, so a chat started from the new-chat screen is not resolved: " +
+                    "the usage widget shows its opening agent and its prompt suggestion is not filled. (${e.javaClass.simpleName})",
             )
             tab
         }
@@ -181,15 +252,15 @@ internal object AirPromptInput {
     }
 
     /**
-     * The ACP session id of the chat tab [target], or null when unreadable. It reads only
-     * `getAgentSessionId().getValue()`. The getThreadIdentity fallback that [matchesSession] uses on the older Air
-     * build is NOT used here, so on that build the session id is null and the agent id decides. Internal, so that a
-     * test can call it with a fake class.
+     * The ACP session id of the chat tab [target], or null when unreadable. A blank id counts as missing, so it gives
+     * null too. It reads only `getAgentSessionId().getValue()`. The getThreadIdentity fallback that [matchesSession]
+     * uses on the older Air build is NOT used here, so on that build the session id is null and the agent id decides.
+     * Internal, so that a test can call it with a fake class.
      */
     internal fun sessionIdOf(target: Any): String? =
         try {
             val idObj = target.javaClass.getMethod("getAgentSessionId").invoke(target)
-            idObj?.javaClass?.getMethod("getValue")?.invoke(idObj) as? String
+            (idObj?.javaClass?.getMethod("getValue")?.invoke(idObj) as? String)?.takeIf { it.isNotBlank() }
         } catch (_: Exception) {
             null
         } catch (_: LinkageError) {
@@ -326,6 +397,39 @@ internal object AirPromptInput {
                     .filter { it.javaClass.name == TAB_CLASS && matchesSession(it, sessionId) }
                     .map { manager to it }
             }
+
+    /**
+     * EDT: the open Air chat tabs that have no session id of their own but do have a local session identity, that is
+     * chats born in Air's new-chat screen that Air has not resolved yet. Reads getters only.
+     */
+    private fun unresolvedChatTabs(): List<OpenChat> =
+        ProjectManager.getInstance().openProjects
+            .filter { !it.isDisposed }
+            .flatMap { project ->
+                val manager = FileEditorManager.getInstance(project)
+                manager.openFiles.mapNotNull { file ->
+                    chatTabOf(file)
+                        ?.takeIf { it.sessionId == null && it.localSession != null }
+                        ?.let { OpenChat(manager, file, it) }
+                }
+            }
+
+    /**
+     * The entries of [chats] whose tab has no session id of its own and whose session id, read through [resolve], is
+     * [sessionId]. A tab that has its own session id is never looked up, so another chat's id is never guessed. Runs
+     * off the EDT, because [resolve] is [withCatalogSessionId] in production. Internal, so that a test can call it with
+     * fakes.
+     */
+    internal fun <T> catalogMatches(
+        chats: List<T>,
+        sessionId: String,
+        resolve: (AirChatTab) -> AirChatTab = { withCatalogSessionId(it) },
+        tabOf: (T) -> AirChatTab,
+    ): List<T> =
+        chats.filter { chat ->
+            val tab = tabOf(chat)
+            tab.sessionId == null && resolve(tab).sessionId == sessionId
+        }
 
     /**
      * Whether the chat tab [file] belongs to the ACP session [sessionId]. Two Air versions are supported:
