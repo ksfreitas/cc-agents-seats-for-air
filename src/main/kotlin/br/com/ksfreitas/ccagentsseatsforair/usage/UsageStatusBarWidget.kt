@@ -152,10 +152,12 @@ class UsageStatusBarWidget(private val project: Project) : StatusBarWidget, Cust
             val result = if (tab == null) {
                 ChatUsage.Hidden(false)
             } else {
+                // Pooled thread, never the EDT: fills the session id of a chat born in the new-chat screen (see AirPromptInput).
+                val resolvedTab = AirPromptInput.withCatalogSessionId(tab)
                 val profiles = ProfileService.getInstance().load().profiles
                 val paths = CcAgentsSeatsForAirEnvironment.paths
                 ChatUsageResolver.resolve(
-                    tab,
+                    resolvedTab,
                     profiles,
                     SessionAccountLookup(paths)::accountsOf,
                     UsageStore(paths)::load,

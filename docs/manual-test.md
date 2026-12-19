@@ -433,6 +433,7 @@ Setup: two accounts signed in, **Personal** and **Codebit**, each with at least 
 9. Check the bars in light and dark themes, and that an account close to its limit shows an orange bar and one at its limit a red bar (a test usage file can be edited by hand).
 10. If the widget stays hidden for a chat of this plugin, open `idea.log` and look for "Could not match the selected Air chat (agent id:" or "did not expose its session id or agent id": the real `getAgentId` value of a catalog agent, or a tool-window chat, may not match what ADR-021 assumes. From 0.1.35, the warning for a chat that matches no account includes the raw agent id, and it is logged once per agent id.
 11. In a chat, choose another account in the **Account** selector and restart the IDE before sending a message. Then open the chat. Expected: the selector and the widget show the chosen account, and the next message runs on it.
+12. Start a new chat from the new-chat screen on **Personal**, send a message, then switch the **Account** chip to **Codebit**. Expected: the widget shows **Codebit** within a second of the switch, before any further message is sent and without reopening the chat. Then send again, close and reopen the chat. Expected: it still shows **Codebit**, and no stale **Personal** is shown. If the widget still shows **Personal** right after the switch, search `idea.log` for "Air's session catalog could not be read" and report the Air version. No such warning means the catalog has no session id yet for that chat.
 
 ### A31. Terminal MCP servers reach each account
 

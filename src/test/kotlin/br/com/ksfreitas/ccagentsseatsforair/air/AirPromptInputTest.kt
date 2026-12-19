@@ -1,5 +1,7 @@
 package br.com.ksfreitas.ccagentsseatsforair.air
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,6 +24,8 @@ class FakeAgentIdMangled {
 
 /** A chat tab with only a getter whose name merely starts like the agent id getter. */
 class FakeAgentIdentityOnly {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
     fun getAgentIdentity(): String = "x"
 }
 
@@ -110,6 +114,149 @@ class FakePathThrows {
     // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
     @Suppress("unused")
     fun getPath(): String = throw IllegalStateException("unreadable")
+}
+
+// Fakes for the session catalog lookup and for the local session identity of a tab. They are public, like the fakes
+// above, so that reflection can see their public methods.
+
+/** A local session identity, compared by value as Air's LocalSessionIdentity data class is. */
+data class FakeLocalIdentity(val id: String)
+
+/** The ACP session id holder that a catalog entry returns from getAgentSessionId. */
+class FakeAgentSessionId(private val value: String) {
+    fun getValue(): String = value
+}
+
+/** A session catalog entry: its local session identity, and its ACP session id, which may be missing. */
+class FakeSessionSummary(private val identity: Any?, private val agentSessionId: FakeAgentSessionId?) {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getLocalSessionIdentity(): Any? = identity
+
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getAgentSessionId(): FakeAgentSessionId? = agentSessionId
+}
+
+/** A session catalog entry whose getters throw, so that one unreadable entry must not stop the lookup. */
+class ThrowingSessionSummary {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getLocalSessionIdentity(): Any = throw IllegalStateException("boom")
+
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getAgentSessionId(): Any? = null
+}
+
+/** A chat tab whose public local session identity getter returns [identity]. */
+class FakeTabWithIdentity(private val identity: Any?) {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getLocalSessionIdentity(): Any? = identity
+}
+
+// Fakes for the catalog chain of sessionIdFromCatalog: the catalog, its snapshot, and snapshots of the wrong shape.
+
+/** A catalog snapshot whose allSessions returns [sessions] as a Sequence, as Air's snapshot does. */
+class FakeSnapshot(private val sessions: List<Any>) {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun allSessions(): Sequence<Any> = sessions.asSequence()
+}
+
+/** A snapshot whose allSessions returns a List instead of a Sequence, which the lookup must refuse. */
+class ListSnapshot(private val sessions: List<Any>) {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun allSessions(): List<Any> = sessions
+}
+
+/**
+ * A session catalog whose getSessions returns a StateFlow holding [snapshot]. The snapshot type is open, so that a
+ * test can give the lookup a snapshot of the wrong shape; with a FakeSnapshot it is `FakeCatalog<FakeSnapshot>`.
+ */
+class FakeCatalog<T : Any>(private val snapshot: T) {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getSessions(): StateFlow<T> = MutableStateFlow(snapshot)
+}
+
+// Fakes for the reflection rules of publicMethod: the entry, its id holder and its superclass may be non-public, and
+// only the public interface or superclass declares the getters.
+
+/** The public interface of a session catalog entry, through which a private entry class is read. */
+interface SessionSummaryApi {
+    fun getLocalSessionIdentity(): Any?
+
+    fun getAgentSessionId(): Any?
+}
+
+/** The public interface of an ACP session id holder, through which a private holder class is read. */
+interface IdHolderApi {
+    fun getValue(): String
+}
+
+/** A catalog entry whose class is private, so that only [SessionSummaryApi] is public. */
+private class HiddenSummary(private val identity: Any?, private val agentSessionId: Any?) : SessionSummaryApi {
+    override fun getLocalSessionIdentity(): Any? = identity
+
+    override fun getAgentSessionId(): Any? = agentSessionId
+}
+
+/** An ACP session id holder whose class is private, so that only [IdHolderApi] is public. */
+private class HiddenId(private val v: String) : IdHolderApi {
+    override fun getValue(): String = v
+}
+
+/** A public superclass with the two catalog getters; a private subclass inherits them. */
+open class BaseSummary(private val identity: Any?, private val agentSessionId: Any?) {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getLocalSessionIdentity(): Any? = identity
+
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getAgentSessionId(): Any? = agentSessionId
+}
+
+/** A private subclass of [BaseSummary]: the class is not public, but the getters it inherits are. */
+private class DerivedSummary(identity: Any?, agentSessionId: Any?) : BaseSummary(identity, agentSessionId)
+
+// Fakes for the edge cases of agentSessionIdIn.
+
+/** A catalog entry whose getAgentSessionId returns [agentSessionId] of any type, not only a FakeAgentSessionId. */
+class FakeSummaryWithAnyId(private val identity: Any?, private val agentSessionId: Any?) {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getLocalSessionIdentity(): Any? = identity
+
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getAgentSessionId(): Any? = agentSessionId
+}
+
+/** An ACP session id holder whose getValue returns a number instead of a String. */
+class NonStringId {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getValue(): Int = 1
+}
+
+/** A catalog entry whose identity is readable but whose agent session id getter throws. */
+class ThrowingIdSummary(private val identity: Any?) {
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getLocalSessionIdentity(): Any? = identity
+
+    // Called only by reflection from AirPromptInput, so the compiler and IntelliJ see no caller.
+    @Suppress("unused")
+    fun getAgentSessionId(): Any = throw IllegalStateException("unreadable")
+}
+
+/** A class loader that fails the test if anything asks it to load a class, which proves the catalog is not read. */
+private class ExplodingLoader : ClassLoader() {
+    override fun loadClass(name: String): Class<*> = throw AssertionError("the catalog must not be touched")
 }
 
 class AirPromptInputTest {
@@ -220,5 +367,201 @@ class AirPromptInputTest {
     @Test
     fun agentIdFromPathWithTooFewSegmentsIsNull() {
         assertNull(AirPromptInput.agentIdFromPath("x"))
+    }
+
+    @Test
+    fun agentSessionIdComesFromTheCatalogEntryOfTheSameLocalSession() {
+        val sessions = sequenceOf<Any>(
+            FakeSessionSummary(FakeLocalIdentity("a"), FakeAgentSessionId("s-a")),
+            FakeSessionSummary(FakeLocalIdentity("b"), FakeAgentSessionId("s-b")),
+        )
+
+        assertEquals("s-b", AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("b")))
+    }
+
+    @Test
+    fun catalogEntryWithoutAnAgentSessionIdGivesNull() {
+        val sessions = sequenceOf<Any>(FakeSessionSummary(FakeLocalIdentity("a"), null))
+
+        assertNull(AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("a")))
+    }
+
+    @Test
+    fun noCatalogEntryForTheLocalSessionGivesNull() {
+        val sessions = sequenceOf<Any>(FakeSessionSummary(FakeLocalIdentity("a"), FakeAgentSessionId("s-a")))
+
+        assertNull(AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("z")))
+    }
+
+    @Test
+    fun aThrowingCatalogEntryIsSkipped() {
+        val sessions = sequenceOf(
+            ThrowingSessionSummary(),
+            FakeSessionSummary(FakeLocalIdentity("b"), FakeAgentSessionId("s-b")),
+        )
+
+        assertEquals("s-b", AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("b")))
+    }
+
+    @Test
+    fun sameIdentityWithANullIdFirstGivesTheIdOfTheLaterEntry() {
+        val sessions = sequenceOf(
+            FakeSessionSummary(FakeLocalIdentity("a"), null),
+            FakeSessionSummary(FakeLocalIdentity("a"), FakeAgentSessionId("s-2")),
+        )
+
+        assertEquals("s-2", AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("a")))
+    }
+
+    @Test
+    fun sameIdentityWithABlankIdFirstGivesTheIdOfTheLaterEntry() {
+        val sessions = sequenceOf(
+            FakeSessionSummary(FakeLocalIdentity("a"), FakeAgentSessionId("")),
+            FakeSessionSummary(FakeLocalIdentity("a"), FakeAgentSessionId("s-2")),
+        )
+
+        assertEquals("s-2", AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("a")))
+    }
+
+    @Test
+    fun singleCatalogEntryWithABlankIdGivesNull() {
+        val sessions = sequenceOf(FakeSessionSummary(FakeLocalIdentity("a"), FakeAgentSessionId("")))
+
+        assertNull(AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("a")))
+    }
+
+    @Test
+    fun idHolderWithANonStringValueGivesNull() {
+        val sessions = sequenceOf(FakeSummaryWithAnyId(FakeLocalIdentity("a"), NonStringId()))
+
+        assertNull(AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("a")))
+    }
+
+    @Test
+    fun aCatalogEntryWhoseIdGetterThrowsIsSkipped() {
+        val sessions = sequenceOf(
+            ThrowingIdSummary(FakeLocalIdentity("b")),
+            FakeSessionSummary(FakeLocalIdentity("b"), FakeAgentSessionId("s-b")),
+        )
+
+        assertEquals("s-b", AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("b")))
+    }
+
+    @Test
+    fun sessionIdFromCatalogIsTheIdOfTheMatchingEntry() {
+        val catalog = FakeCatalog(
+            FakeSnapshot(
+                listOf(
+                    FakeSessionSummary(FakeLocalIdentity("a"), FakeAgentSessionId("s-a")),
+                    FakeSessionSummary(FakeLocalIdentity("b"), FakeAgentSessionId("s-b")),
+                ),
+            ),
+        )
+
+        assertEquals("s-b", AirPromptInput.sessionIdFromCatalog(catalog, FakeLocalIdentity("b")))
+    }
+
+    @Test
+    fun sessionIdFromCatalogWithoutMatchingEntryIsNull() {
+        val catalog = FakeCatalog(
+            FakeSnapshot(listOf(FakeSessionSummary(FakeLocalIdentity("a"), FakeAgentSessionId("s-a")))),
+        )
+
+        assertNull(AirPromptInput.sessionIdFromCatalog(catalog, FakeLocalIdentity("z")))
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun sessionIdFromCatalogWithoutGetSessionsThrows() {
+        // A catalog class with no getSessions getter: the first step of the chain is missing.
+        AirPromptInput.sessionIdFromCatalog(Any(), FakeLocalIdentity("a"))
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun sessionIdFromCatalogWithAListSnapshotThrows() {
+        // allSessions must return a Sequence, so a List is the wrong type and the lookup must throw.
+        val catalog = FakeCatalog(
+            ListSnapshot(listOf(FakeSessionSummary(FakeLocalIdentity("a"), FakeAgentSessionId("s-a")))),
+        )
+
+        AirPromptInput.sessionIdFromCatalog(catalog, FakeLocalIdentity("a"))
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun sessionIdFromCatalogWithoutAllSessionsThrows() {
+        // The snapshot is a plain object with no allSessions getter.
+        val catalog = FakeCatalog(Any())
+
+        AirPromptInput.sessionIdFromCatalog(catalog, FakeLocalIdentity("a"))
+    }
+
+    @Test
+    fun withCatalogSessionIdKeepsTheTabsOwnSessionId() {
+        // A tab that already has a session id is returned as it is. Its loader throws if the catalog is read.
+        val tab = AirChatTab(
+            sessionId = "s1",
+            agentId = "agent",
+            localSession = FakeLocalIdentity("a"),
+            loader = ExplodingLoader(),
+        )
+
+        assertEquals(tab, AirPromptInput.withCatalogSessionId(tab))
+    }
+
+    @Test
+    fun withCatalogSessionIdWithoutLocalSessionIsUnchanged() {
+        // Without a local session there is nothing to match, so the catalog must not be read.
+        val tab = AirChatTab(sessionId = null, agentId = "agent", localSession = null, loader = ExplodingLoader())
+
+        assertEquals(tab, AirPromptInput.withCatalogSessionId(tab))
+    }
+
+    @Test
+    fun withCatalogSessionIdWhenTheCatalogClassIsMissingIsUnchanged() {
+        // The Air classes are not on the test class path, so the catalog class cannot be loaded here.
+        val tab = AirChatTab(
+            sessionId = null,
+            agentId = "agent",
+            localSession = FakeLocalIdentity("a"),
+            loader = javaClass.classLoader,
+        )
+
+        assertEquals(tab, AirPromptInput.withCatalogSessionId(tab))
+    }
+
+    @Test
+    fun localSessionOfReadsThePublicGetter() {
+        assertEquals(
+            FakeLocalIdentity("a"),
+            AirPromptInput.localSessionOf(FakeTabWithIdentity(FakeLocalIdentity("a"))),
+        )
+    }
+
+    @Test
+    fun localSessionOfWithoutGetterIsNull() {
+        assertNull(AirPromptInput.localSessionOf(Any()))
+    }
+
+    @Test
+    fun agentSessionIdOfAPrivateEntryWithAPrivateIdHolderIsFound() {
+        // Neither the entry nor its id holder is public, so reflection must reach their public interfaces.
+        val sessions = sequenceOf(HiddenSummary(FakeLocalIdentity("a"), HiddenId("s-hidden")))
+
+        assertEquals("s-hidden", AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("a")))
+    }
+
+    @Test
+    fun agentSessionIdInheritedFromAPublicSuperclassIsFound() {
+        // The getters come from a public superclass, while the class that is read is private.
+        val sessions = sequenceOf(DerivedSummary(FakeLocalIdentity("b"), FakeAgentSessionId("s-b")))
+
+        assertEquals("s-b", AirPromptInput.agentSessionIdIn(sessions, FakeLocalIdentity("b")))
+    }
+
+    @Test
+    fun localSessionOfAPrivateClassIsFound() {
+        assertEquals(
+            FakeLocalIdentity("a"),
+            AirPromptInput.localSessionOf(HiddenSummary(FakeLocalIdentity("a"), null)),
+        )
     }
 }

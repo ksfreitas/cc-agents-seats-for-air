@@ -1,6 +1,12 @@
 package br.com.ksfreitas.ccagentsseatsforair.usage
 
 import br.com.ksfreitas.ccagentsseatsforair.air.AirChatTab
+import br.com.ksfreitas.ccagentsseatsforair.air.AirPromptInput
+import br.com.ksfreitas.ccagentsseatsforair.air.FakeAgentSessionId
+import br.com.ksfreitas.ccagentsseatsforair.air.FakeCatalog
+import br.com.ksfreitas.ccagentsseatsforair.air.FakeLocalIdentity
+import br.com.ksfreitas.ccagentsseatsforair.air.FakeSessionSummary
+import br.com.ksfreitas.ccagentsseatsforair.air.FakeSnapshot
 import br.com.ksfreitas.ccagentsseatsforair.shared.Profile
 import br.com.ksfreitas.ccagentsseatsforair.shared.UsageSnapshot
 import org.junit.Assert.assertEquals
@@ -91,6 +97,35 @@ class ChatUsageResolverTest {
         assertEquals(
             ChatUsage.Shown(workUsage, "Work"),
             ChatUsageResolver.resolve(tab, profiles, switchedToGhost, usageOf),
+        )
+    }
+
+    @Test
+    fun `a new-chat tab whose catalog session id has a switched entry shows the switched account`() {
+        // A tab born in the new-chat screen opened with the first profile's agent. Its session id comes from Air's
+        // session catalog, and the chat was switched to the second profile.
+        val workUsage = snapshot("work")
+        val defaultUsage = snapshot("default")
+        // The catalog holds one entry: the tab's local session, whose agent session id is "s1".
+        val identity = FakeLocalIdentity("tab-1")
+        val catalog = FakeCatalog(FakeSnapshot(listOf(FakeSessionSummary(identity, FakeAgentSessionId("s1")))))
+        val id = AirPromptInput.sessionIdFromCatalog(catalog, identity)
+        val tab = AirChatTab(sessionId = null, agentId = "cc-agents-seats-default", localSession = identity)
+            .copy(sessionId = id)
+        val switchedToWork: (String) -> List<String> = { sessionId ->
+            if (sessionId == "s1") listOf("work") else emptyList()
+        }
+        val usageOf: (String) -> UsageSnapshot? = { profileId ->
+            when (profileId) {
+                "work" -> workUsage
+                "default" -> defaultUsage
+                else -> null
+            }
+        }
+
+        assertEquals(
+            ChatUsage.Shown(workUsage, "Work"),
+            ChatUsageResolver.resolve(tab, profiles, switchedToWork, usageOf),
         )
     }
 

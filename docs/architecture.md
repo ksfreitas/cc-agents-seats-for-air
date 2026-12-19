@@ -197,6 +197,7 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Air agent ids.** Air's `acp.dynamic.<hex>` agent ids are decoded to the real agent id.
 - **Pending account.** The bridge keeps a scheduled account switch as `pending` in `session-accounts.json`. It is written when the switch is scheduled and cleared when it is applied, cancelled, switched back, or stale on load. When a chat loads, the bridge schedules the stored `pending` again.
 - **Widget account.** The widget shows `pending` first, then `account`, whichever names a known profile.
+- **Session id of a chat from the new-chat screen (2026-12-19).** When the selected tab has no session id, the session id is read from Air's session catalog by local session identity (`AirPromptInput.withCatalogSessionId`, on a pooled thread), then `session-accounts.json` decides as before; whether the catalog fills the id early is still to be confirmed in runIde (ADR-021).
 - **Fast refresh.** A 500 ms check of `session-accounts.json`, `profiles.json` and the files under `usage/` refreshes the widget at once when one of them changed.
 
 ## share-user-mcp-servers — 2026-12-18

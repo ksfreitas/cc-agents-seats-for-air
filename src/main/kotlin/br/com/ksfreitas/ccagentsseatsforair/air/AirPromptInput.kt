@@ -8,13 +8,26 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.ui.EditorTextField
 import java.awt.Component
 import java.awt.Container
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * What an Air chat tab says about itself: the ACP session id (null for a new-chat composer that has none yet) and the
  * id of the agent it runs on (null when unreadable).
+ *
+ * [localSession] is the tab's Air local session identity (its `LocalSessionIdentity`). It is kept as an opaque [Any]
+ * so that no other file names an Air type; [AirPromptInput.withCatalogSessionId] compares it with the entries of Air's session
+ * catalog. [loader] is the class loader of the tab's class, used to reach Air's session catalog. Both are null when
+ * unreadable, and both default to null so that a tab built from the two ids alone still works.
  */
-internal data class AirChatTab(val sessionId: String?, val agentId: String?)
+internal data class AirChatTab(
+    val sessionId: String?,
+    val agentId: String?,
+    val localSession: Any? = null,
+    val loader: ClassLoader? = null,
+)
 
 /**
  * Fills the input box of one JetBrains Air chat with a prompt suggestion, all of the text selected, so that typing
@@ -26,9 +39,12 @@ internal data class AirChatTab(val sessionId: String?, val agentId: String?)
  * checks, never reads private fields and never declares a dependency on the Air plugin. When Air changes, the lookups
  * fail: the failure is logged once per IDE session, the suggestion is not filled, and nothing else is affected.
  * [chatTabOf] also reads, read-only and by public members, the session id and agent id of an Air chat tab for the
- * usage widget, a decision the owner made on 2026-12-18 and recorded in AGENTS.md.
+ * usage widget, a decision the owner made on 2026-12-18 and recorded in AGENTS.md. [withCatalogSessionId] also
+ * reads, read-only and by public members, the session id of a tab that has none from Air's session catalog, a
+ * decision the owner delegated to the assistant on 2026-12-19 and recorded in AGENTS.md and ADR-021.
  *
- * [fill] must run on the EDT; [chatTabOf] may run on any thread. Failures never escape this object.
+ * [fill] must run on the EDT; [chatTabOf] may run on any thread; [withCatalogSessionId] may run on any thread except
+ * the EDT. Failures never escape this object.
  */
 internal object AirPromptInput {
     private val log = logger<AirPromptInput>()
@@ -38,12 +54,14 @@ internal object AirPromptInput {
     private const val FIELD_CLASS = "com.intellij.air.frontend.prompt.AirPromptEditorTextField"
     private const val MODE_CLASS = "com.intellij.air.shared.prompt.AgentPromptTextMode"
     private const val TEXT_CLASS = "com.intellij.air.shared.prompt.AgentPromptSubmittedText"
+    private const val SESSION_CATALOG_CLASS = "com.intellij.air.frontend.session.catalog.SessionDiscoveryState"
 
     private val warnedNoTab = AtomicBoolean(false)
     private val warnedNoField = AtomicBoolean(false)
     private val warnedReflection = AtomicBoolean(false)
     private val warnedFallback = AtomicBoolean(false)
     private val warnedChatIdentity = AtomicBoolean(false)
+    private val warnedCatalog = AtomicBoolean(false)
 
     /**
      * Puts [text] in the input box of the open chat whose ACP session id is [sessionId], selects all of it, and
@@ -93,6 +111,8 @@ internal object AirPromptInput {
      * May run on any thread; never throws. A tab whose session id and agent id are both unreadable is still a chat
      * tab: it yields AirChatTab(null, null), and one warning is logged per IDE session. After an IDE restart a
      * cold-restored tab has no agent id getter value yet, so its agent id comes from the tab path (see [agentIdOf]).
+     * The tab's local session identity and its class loader are captured as well, for [withCatalogSessionId]. No
+     * catalog is read here, so this stays cheap on the EDT.
      */
     fun chatTabOf(file: VirtualFile?): AirChatTab? {
         if (file == null || file.javaClass.name != TAB_CLASS) return null
@@ -104,7 +124,60 @@ internal object AirPromptInput {
                 "An Air chat tab did not expose its session id or agent id; the usage widget hides.",
             )
         }
-        return AirChatTab(sessionId, agentId)
+        return AirChatTab(sessionId, agentId, localSessionOf(file), file.javaClass.classLoader)
+    }
+
+    /**
+     * Any thread except the EDT; never throws. Returns [tab] unchanged when it already has a session id, or when it has
+     * no local session identity to look up. Otherwise it reads Air's session catalog (`SessionDiscoveryState`) through
+     * public members only, and takes the ACP session id of the catalog entry that has the same local session identity.
+     * This fills the session id of a chat born in Air's new-chat screen, which Air does not set on its tab until it
+     * resolves the tab. It returns `tab.copy(sessionId = found)` when an id is found, and [tab] otherwise, for example
+     * when the chat has no catalog entry yet. When the catalog cannot be read, one warning is logged per IDE session.
+     * A catalog whose shape changed also logs the one warning.
+     */
+    fun withCatalogSessionId(tab: AirChatTab): AirChatTab {
+        val localSession = tab.localSession
+        if (tab.sessionId != null || localSession == null) return tab
+        return try {
+            val loader = tab.loader ?: localSession.javaClass.classLoader
+            val catalog = Class.forName(SESSION_CATALOG_CLASS, true, loader)
+            // getInstance is a public static method of the catalog interface.
+            val instance = catalog.getMethod("getInstance").invoke(null)
+                ?: throw IllegalStateException("SessionDiscoveryState.getInstance returned null")
+            val found = sessionIdFromCatalog(instance, localSession)
+            if (found != null) tab.copy(sessionId = found) else tab
+        } catch (e: LinkageError) {
+            warnOnce(
+                warnedCatalog,
+                "Air's session catalog could not be read; the usage widget uses the agent of a new chat. (${e.javaClass.simpleName})",
+            )
+            tab
+        } catch (e: Exception) {
+            warnOnce(
+                warnedCatalog,
+                "Air's session catalog could not be read; the usage widget uses the agent of a new chat. (${e.javaClass.simpleName})",
+            )
+            tab
+        }
+    }
+
+    /**
+     * The ACP session id of the catalog entry whose local session identity equals [localSession], or null when no
+     * entry matches. [catalog] is the SessionDiscoveryState instance, read through public members only: getSessions
+     * (a StateFlow), its value (the snapshot) and the snapshot's allSessions (a Sequence). A composer before its first
+     * message has no entry, which is normal, so null stays silent. Throws IllegalStateException when a step of this
+     * chain is missing or has the wrong type, so that the caller logs its one warning. Internal, so that a test can
+     * call it with fakes.
+     */
+    internal fun sessionIdFromCatalog(catalog: Any, localSession: Any): String? {
+        // getSessions is public on the catalog interface; its StateFlow holds the current snapshot.
+        val state = publicMethod(catalog, "getSessions")?.invoke(catalog) as? StateFlow<*>
+            ?: throw IllegalStateException("The catalog has no readable sessions flow")
+        val snapshot = state.value ?: throw IllegalStateException("The catalog sessions flow holds no snapshot")
+        val allSessions = publicMethod(snapshot, "allSessions")?.invoke(snapshot) as? Sequence<*>
+            ?: throw IllegalStateException("The catalog snapshot has no readable session sequence")
+        return agentSessionIdIn(allSessions.filterNotNull(), localSession)
     }
 
     /**
@@ -122,6 +195,73 @@ internal object AirPromptInput {
         } catch (_: LinkageError) {
             null
         }
+
+    /**
+     * The Air local session identity of the chat tab [target], read through its public no-argument
+     * getLocalSessionIdentity method, or null when it cannot be read. It stays opaque, as [AirChatTab.localSession].
+     * Internal, so that a test can call it with a fake class.
+     */
+    internal fun localSessionOf(target: Any): Any? =
+        try {
+            publicMethod(target, "getLocalSessionIdentity")?.invoke(target)
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+
+    /**
+     * The ACP session id of the first catalog entry in [sessions] whose public getLocalSessionIdentity equals
+     * [localSession] and whose public getAgentSessionId().getValue() is a non-blank String, or null when there is none.
+     * An entry that matches but has no id does not stop the search, and an entry whose getters throw is skipped.
+     * Internal, so that a test can call it with fake entries.
+     */
+    internal fun agentSessionIdIn(sessions: Sequence<Any>, localSession: Any): String? {
+        for (session in sessions) {
+            val found = try {
+                val identity = publicMethod(session, "getLocalSessionIdentity")?.invoke(session)
+                if (identity != localSession) {
+                    null
+                } else {
+                    val idObj = publicMethod(session, "getAgentSessionId")?.invoke(session)
+                    idObj?.let { publicMethod(it, "getValue")?.invoke(it) as? String }
+                }
+            } catch (_: Exception) {
+                null
+            } catch (_: LinkageError) {
+                null
+            }
+            if (!found.isNullOrBlank()) return found
+        }
+        return null
+    }
+
+    /**
+     * The public no-argument method named [name] of [target], or null when there is none. The search covers the class
+     * of [target], then its superclasses and all its interfaces, breadth first. A method counts only when it is
+     * declared in a public class or interface: a public method of a non-public implementation class cannot be invoked
+     * from outside its package, so the method is taken from the public type that declares it. Only public members are
+     * listed, and the Java access checks are never turned off.
+     */
+    private fun publicMethod(target: Any, name: String): Method? {
+        val queue = ArrayDeque<Class<*>>()
+        val visited = HashSet<Class<*>>()
+        queue.add(target.javaClass)
+        while (queue.isNotEmpty()) {
+            val type = queue.removeFirst()
+            if (!visited.add(type)) continue
+            // getMethods lists the public methods of the type and of its supertypes; only one declared in a public type counts.
+            val method = type.methods.firstOrNull { candidate ->
+                candidate.name == name &&
+                    candidate.parameterCount == 0 &&
+                    Modifier.isPublic(candidate.declaringClass.modifiers)
+            }
+            if (method != null) return method
+            type.superclass?.let { queue.add(it) }
+            for (iface in type.interfaces) queue.add(iface)
+        }
+        return null
+    }
 
     /**
      * The agent id of the chat tab [target]: the result of the first public no-argument getter that returns a String
