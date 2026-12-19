@@ -55,8 +55,8 @@ import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JList
+import javax.swing.JTable
 import javax.swing.ListSelectionModel
-import javax.swing.table.TableCellEditor
 import javax.swing.table.TableCellRenderer
 
 /**
@@ -92,9 +92,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
      * pick, and Apply saves it. An account added in this dialog shows the color it will get, see [shownIconColors].
      */
     private val iconColorColumn = object : ColumnInfo<Row, MascotColor>(CcAgentsSeatsForAirBundle.message("settings.column.iconColor")) {
-        /** The drop-down that draws the cells; it is reused for every cell, so it is set to the cell's color each time. */
-        private val cellCombo = colorComboBox()
-
         override fun valueOf(item: Row): MascotColor = shownIconColors()[item.profile.id] ?: MascotColor.ORANGE
 
         override fun setValue(item: Row, value: MascotColor) {
@@ -106,17 +103,6 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         override fun isCellEditable(item: Row): Boolean = true
 
         override fun getColumnClass(): Class<*> = MascotColor::class.java
-
-        // The cells and the editor are both drop-downs of the palette, so a cell looks like the editor it opens.
-        override fun getRenderer(item: Row): TableCellRenderer = TableCellRenderer { cellTable, value, isSelected, _, _, _ ->
-            cellCombo.apply {
-                selectedItem = value
-                background = if (isSelected) cellTable.selectionBackground else cellTable.background
-                foreground = if (isSelected) cellTable.selectionForeground else cellTable.foreground
-            }
-        }
-
-        override fun getEditor(item: Row): TableCellEditor = DefaultCellEditor(colorComboBox())
 
         override fun getTooltipText(): String = CcAgentsSeatsForAirBundle.message("settings.column.iconColor.tooltip")
     }
@@ -183,11 +169,15 @@ class CcAgentsSeatsForAirConfigurable : BoundConfigurable(CcAgentsSeatsForAirBun
         val metrics = header.getFontMetrics(header.font)
         val widestColor = MascotColor.entries.maxOf { metrics.stringWidth(CcAgentsSeatsForAirBundle.message(it.bundleKey)) }
         val colorContentWidth = MascotIcons.of(MascotColor.ORANGE).iconWidth + JBUI.scale(4) + widestColor
-        val colorColumnWidth = maxOf(metrics.stringWidth(iconColorColumn.name), colorContentWidth) + JBUI.scale(24)
+        val colorColumnWidth = maxOf(metrics.stringWidth(iconColorColumn.name), colorContentWidth) + JBUI.scale(32)
         columnModel.getColumn(1).apply {
             preferredWidth = colorColumnWidth
             maxWidth = colorColumnWidth
+            cellRenderer = MascotColorCellRenderer()
+            cellEditor = DefaultCellEditor(colorComboBox())
         }
+        // The drop-down is taller than a text row, so the rows grow to fit it and it is not clipped.
+        rowHeight = maxOf(rowHeight, colorComboBox().preferredSize.height)
     }
 
     /** The accounts as the table shows them (the draft over the saved ones); used by the name check. EDT only. */
@@ -948,5 +938,28 @@ private class MascotColorRenderer : DefaultListCellRenderer() {
         label.icon = color?.let { MascotIcons.of(it) }
         label.text = color?.let { CcAgentsSeatsForAirBundle.message(it.bundleKey) } ?: ""
         return label
+    }
+}
+
+/**
+ * Draws a cell of the icon color column as the same drop-down the editor opens, because JBTable ignores
+ * ColumnInfo renderers. It owns one drop-down and sets it to the cell's color each time.
+ */
+private class MascotColorCellRenderer : TableCellRenderer {
+    private val combo = colorComboBox()
+
+    override fun getTableCellRendererComponent(
+        table: JTable,
+        value: Any?,
+        isSelected: Boolean,
+        hasFocus: Boolean,
+        row: Int,
+        column: Int,
+    ): Component {
+        combo.selectedItem = value as? MascotColor
+        combo.background = if (isSelected) table.selectionBackground else table.background
+        combo.foreground = if (isSelected) table.selectionForeground else table.foreground
+        combo.isEnabled = table.isEnabled
+        return combo
     }
 }
