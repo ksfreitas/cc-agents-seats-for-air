@@ -27,7 +27,7 @@ class AccountColorIndex {
     private var snapshot: Snapshot = Snapshot(emptyMap(), emptyMap(), emptyMap())
 
     /** Colors of the open chat files, per project, as of each project's last refresh. */
-    private val fileColors = ConcurrentHashMap<Project, Map<VirtualFile, MascotColor>>()
+    private val fileColors = ConcurrentHashMap<Project, Map<VirtualFile, FileColor>>()
 
     /**
      * The color of the account that the chat [sessionId] of agent [agentId] runs on, or null when it cannot be told.
@@ -35,8 +35,11 @@ class AccountColorIndex {
      */
     fun colorOf(agentId: String?, sessionId: String?): MascotColor? = snapshot.colorOf(agentId, sessionId)
 
-    /** The color of the open chat [file] as its project last computed it, or null. Memory only. */
-    fun colorOfFile(file: VirtualFile): MascotColor? = fileColors.values.firstNotNullOfOrNull { it[file] }
+    /**
+     * The color of the open chat [file] as its project last computed it, with the agent id it was computed for, or
+     * null. Memory only.
+     */
+    fun colorOfFile(file: VirtualFile): FileColor? = fileColors.values.firstNotNullOfOrNull { it[file] }
 
     /**
      * Reads profiles.json and the accounts of [sessionIds] from session-accounts.json, swaps them in as the snapshot, and
@@ -58,7 +61,7 @@ class AccountColorIndex {
     /**
      * Replaces the colors of the open chat files of [project] with [colors]; an empty map removes them. Any thread.
      */
-    fun updateFileColors(project: Project, colors: Map<VirtualFile, MascotColor>) {
+    fun updateFileColors(project: Project, colors: Map<VirtualFile, FileColor>) {
         if (colors.isEmpty()) fileColors.remove(project) else fileColors[project] = colors
     }
 
@@ -85,5 +88,19 @@ class AccountColorIndex {
     companion object {
         /** The application-wide instance. */
         fun getInstance(): AccountColorIndex = service()
+
+        /**
+         * The cached color of a chat file for [agentId], or null. A cached color counts only for the agent it was
+         * computed for. Once the composer switches the tab to another agent, the old color is stale until the next
+         * round. Pure.
+         */
+        fun cachedColor(cached: FileColor?, agentId: String?): MascotColor? =
+            if (cached != null && cached.agentId == agentId) cached.color else null
     }
 }
+
+/**
+ * The mascot color of an open plugin chat file, with the agent id of the tab it was computed for, so that a color is
+ * never shown for an agent it does not belong to.
+ */
+data class FileColor(val agentId: String?, val color: MascotColor)

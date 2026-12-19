@@ -89,6 +89,34 @@ class AccountColorIndexTest {
         assertEquals(MascotColor.BLUE, index.colorOf(WORK_AGENT, null))
     }
 
+    @Test
+    fun `a file without a cached color has no cached color`() {
+        assertNull(AccountColorIndex.cachedColor(null, WORK_AGENT))
+    }
+
+    @Test
+    fun `a cached color counts for the agent it was computed for`() {
+        val cached = FileColor(WORK_AGENT, MascotColor.BLUE)
+
+        assertEquals(MascotColor.BLUE, AccountColorIndex.cachedColor(cached, WORK_AGENT))
+    }
+
+    @Test
+    fun `a cached color of another agent is stale and does not count`() {
+        // The composer switched the tab from the default agent to the personal one, so the old color must not win.
+        val cached = FileColor(DEFAULT_AGENT, MascotColor.ORANGE)
+
+        assertNull(AccountColorIndex.cachedColor(cached, PERSONAL_AGENT))
+    }
+
+    @Test
+    fun `a cached color without an agent counts only for a tab without an agent`() {
+        val cached = FileColor(null, MascotColor.GREEN)
+
+        assertEquals(MascotColor.GREEN, AccountColorIndex.cachedColor(cached, null))
+        assertNull(AccountColorIndex.cachedColor(cached, WORK_AGENT))
+    }
+
     private companion object {
         /** Agent ids of the profiles `default`, `work` and `personal`, as [ChatAccountResolver.agentProfiles] makes them. */
         const val DEFAULT_AGENT = "cc-agents-seats-default"

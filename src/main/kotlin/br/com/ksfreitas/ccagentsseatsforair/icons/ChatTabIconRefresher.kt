@@ -3,7 +3,6 @@ package br.com.ksfreitas.ccagentsseatsforair.icons
 import br.com.ksfreitas.ccagentsseatsforair.CcAgentsSeatsForAirEnvironment
 import br.com.ksfreitas.ccagentsseatsforair.air.AirChatTab
 import br.com.ksfreitas.ccagentsseatsforair.air.AirPromptInput
-import br.com.ksfreitas.ccagentsseatsforair.shared.MascotColor
 import br.com.ksfreitas.ccagentsseatsforair.usage.ChatAccountResolver
 import br.com.ksfreitas.ccagentsseatsforair.usage.UsageFilesStamp
 import com.intellij.openapi.Disposable
@@ -24,12 +23,16 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Project service that keeps the tab colors of this project's plugin chats current. Every [POLL_MILLIS] a pooled task
- * stats the bridge's files (profiles.json, session-accounts.json and the usage files). When one changed, and on the first
- * check, and when a file is opened or closed, a refresh round runs:
+ * stats the bridge's files (profiles.json, session-accounts.json and the usage files) and posts an identity check to
+ * the EDT. When one changed, and on the first check, and when a file is opened or closed, a refresh round runs:
  * 1. on the EDT, the open files that are plugin chats are listed (cheap, no IO);
  * 2. on a pooled thread, the new-chat tabs get their session ids from Air's catalog, [AccountColorIndex] is reloaded and
  *    each file's color is computed;
- * 3. the colors are published, and on the EDT the tabs whose color changed are repainted.
+ * 3. the colors are published, and on the EDT the tabs whose color or agent id changed are repainted.
+ *
+ * The identity check runs on the EDT and only reads getters. When an open plugin chat changes its agent id or its
+ * session id, for example when the composer switches the account of a new chat before any message is sent, a round
+ * starts, so the tab is recolored and repainted within one poll.
  *
  * Every round takes a sequence number, and only the latest one publishes, so a slow round never overwrites a newer one.
  * [start] is called once per project from the startup activity; [dispose] stops the poll and forgets the colors.
@@ -54,7 +57,13 @@ class ChatTabIconRefresher(private val project: Project) : Disposable {
 
     /** The colors last published for this project's open chat files, to see which tabs need a repaint. */
     @Volatile
-    private var shownColors: Map<VirtualFile, MascotColor> = emptyMap()
+    private var shownColors: Map<VirtualFile, FileColor> = emptyMap()
+
+    /**
+     * The open plugin chats as of the last [checkIdentities], as (file, agent id, session id). Null until the first
+     * check. Touched on the EDT only.
+     */
+    private var lastIdentities: List<Triple<VirtualFile, String?, String?>>? = null
 
     /** Set once a failed file check is logged, for the lifetime of the project. */
     private val checkFailureLogged = AtomicBoolean(false)
@@ -104,8 +113,9 @@ class ChatTabIconRefresher(private val project: Project) : Disposable {
 
     /**
      * Pooled thread, every [POLL_MILLIS]: stats the bridge's files and asks for a refresh when they changed since the last
-     * check. The first check always asks, so the open tabs are colored once the plugin starts. No file content is read. A
-     * failure is logged once, by its exception class, and never escapes: an exception would end the schedule.
+     * check. The first check always asks, so the open tabs are colored once the plugin starts. No file content is read.
+     * Then it posts the identity check to the EDT. A failure is logged once, by its exception class, and never escapes:
+     * an exception would end the schedule.
      */
     private fun checkFiles() {
         try {
@@ -114,9 +124,24 @@ class ChatTabIconRefresher(private val project: Project) : Disposable {
                 lastStamp = stamp
                 requestRefresh()
             }
+            ApplicationManager.getApplication()
+                .invokeLater({ checkIdentities() }, ModalityState.any(), project.disposed)
         } catch (e: Exception) {
             // Only the exception class is logged: a message or a stack trace can contain paths.
             warnOnce(checkFailureLogged, "Could not check the Claude files for the tab colors: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * EDT, after every check: lists the open plugin chats with their agent id and session id. A round starts when that
+     * list differs from the last one seen. The first check always differs from null, and a round started twice is
+     * harmless, because the sequence number drops the stale one. Getters only, so it is cheap on the EDT.
+     */
+    private fun checkIdentities() {
+        val identities = openChats().map { Triple(it.file, it.tab.agentId, it.tab.sessionId) }
+        if (identities != lastIdentities) {
+            lastIdentities = identities
+            startRound()
         }
     }
 
@@ -155,7 +180,9 @@ class ChatTabIconRefresher(private val project: Project) : Disposable {
             if (seq != sequence.get()) return
             val snapshot = AccountColorIndex.getInstance().reload(resolved.mapNotNull { (_, tab) -> tab.sessionId })
             val colors = resolved
-                .mapNotNull { (file, tab) -> snapshot.colorOf(tab.agentId, tab.sessionId)?.let { file to it } }
+                .mapNotNull { (file, tab) ->
+                    snapshot.colorOf(tab.agentId, tab.sessionId)?.let { file to FileColor(tab.agentId, it) }
+                }
                 .toMap()
             publish(seq, colors, chats.map { it.file })
         } catch (e: Exception) {
@@ -165,9 +192,10 @@ class ChatTabIconRefresher(private val project: Project) : Disposable {
 
     /**
      * Publishes [colors] for the open [files] if [seq] is still the latest round, and asks the EDT to repaint the files
-     * whose color changed. Publishing and the check are under one lock, so a stale round cannot overwrite a newer one.
+     * whose color or agent id changed. Publishing and the check are under one lock, so a stale round cannot overwrite a
+     * newer one.
      */
-    private fun publish(seq: Long, colors: Map<VirtualFile, MascotColor>, files: List<VirtualFile>) {
+    private fun publish(seq: Long, colors: Map<VirtualFile, FileColor>, files: List<VirtualFile>) {
         val changed = synchronized(publishLock) {
             if (seq != sequence.get()) return
             val previous = shownColors

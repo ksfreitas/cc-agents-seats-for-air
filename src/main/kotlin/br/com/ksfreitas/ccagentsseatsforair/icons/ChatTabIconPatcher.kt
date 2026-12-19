@@ -27,13 +27,15 @@ class ChatTabIconPatcher : FileIconPatcher {
 
     /**
      * The color of the plugin chat [file], or null when [file] is not a plugin chat or its account is not known. The
-     * file's own color, computed by its project's refresh, comes first: it covers a new-chat tab whose session id only
-     * the catalog knows. Otherwise the tab's agent id and session id decide.
+     * file's own color, computed by its project's refresh, comes first, but only for the agent it was computed for. It
+     * covers a new-chat tab whose session id only the catalog knows, and it is ignored once the tab switched agent.
+     * Otherwise the tab's agent id and session id decide.
      */
     private fun colorOf(file: VirtualFile): MascotColor? {
         val tab = AirPromptInput.chatTabOf(file) ?: return null
         if (!ChatAccountResolver.isPluginChat(tab)) return null
         val index = AccountColorIndex.getInstance()
-        return index.colorOfFile(file) ?: index.colorOf(tab.agentId, tab.sessionId)
+        return AccountColorIndex.cachedColor(index.colorOfFile(file), tab.agentId)
+            ?: index.colorOf(tab.agentId, tab.sessionId)
     }
 }
