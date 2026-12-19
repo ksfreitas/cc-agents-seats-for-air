@@ -12,6 +12,10 @@ Modules:
 
 Specs: [specs/archived/claude-chat-multi-account/](specs/archived/claude-chat-multi-account/)
 
+## Release status
+
+The plugin is published on the JetBrains Marketplace: https://plugins.jetbrains.com/plugin/37394-cc-agents-seats-for-air/. Docs must not describe it as unpublished, in early development or "planned for the Marketplace", and the README must offer the Marketplace as the first way to install it (installing from disk is only for trying a local build). Historical records, such as archived specs, ADRs and past CHANGELOG entries, say what was true when they were written: do not rewrite them.
+
 ## Conventions
 
 - Kotlin.

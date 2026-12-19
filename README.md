@@ -2,8 +2,6 @@
 
 Chat with Claude Code in the JetBrains Air chat using your own Claude accounts. Each account gets its own agent, and sessions from different accounts run side by side.
 
-**Status: early development (0.1.13), not yet published.**
-
 ## What it is
 
 CC Agents Seats for Air adds Claude Code to the JetBrains Air chat. It registers one agent per Claude account you set up, such as "Claude Code · Personal" and "Claude Code · Work". Chats for different accounts can stay open at the same time, and each chat shows which account it uses.
@@ -16,9 +14,13 @@ CC Agents Seats for Air adds Claude Code to the JetBrains Air chat. It registers
 
 ## Installation
 
+### JetBrains Marketplace
+
+The plugin is published on the [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/37394-cc-agents-seats-for-air/). In the IDE, open **Settings > Plugins > Marketplace**, search for **CC Agents Seats for Air**, click **Install** and restart the IDE. The IDE then offers new versions as normal plugin updates.
+
 ### From disk
 
-Until the plugin is on the JetBrains Marketplace:
+Use this to try a build of your own, for example one made from a branch:
 
 1. Build the plugin (see [Building from source](#building-from-source)). The archive is created in `build/distributions/` as `cc-agents-seats-for-air-<version>.zip`.
 2. In the IDE, open **Settings > Plugins**, click the gear icon, choose **Install Plugin from Disk...**, and select the `.zip` file from `build/distributions/`.
@@ -26,11 +28,7 @@ Until the plugin is on the JetBrains Marketplace:
 
 ### Receiving updates
 
-A plugin installed from disk shows "Cannot update plugin". To get each new build as a normal update, add the build folder as a plugin repository once: open **Settings > Plugins**, click the gear icon, choose **Manage Plugin Repositories...**, add `file:///<repo>/build/distributions/updatePlugins.xml` (for example `file:///C:/Users/<you>/GitHub/cc-agents-seats-for-air/build/distributions/updatePlugins.xml`) and click OK. Then, on the plugin, choose this repository where the IDE asks where it was installed from. Every `buildPlugin` rewrites `updatePlugins.xml` with the new version.
-
-### JetBrains Marketplace
-
-A Marketplace listing is planned for later. It is not available yet.
+This applies only to a plugin installed from disk; a plugin installed from the Marketplace updates through the Marketplace. A plugin installed from disk shows "Cannot update plugin". To get each new build as a normal update, add the build folder as a plugin repository once: open **Settings > Plugins**, click the gear icon, choose **Manage Plugin Repositories...**, add `file:///<repo>/build/distributions/updatePlugins.xml` (for example `file:///C:/Users/<you>/GitHub/cc-agents-seats-for-air/build/distributions/updatePlugins.xml`) and click OK. Then, on the plugin, choose this repository where the IDE asks where it was installed from. Every `buildPlugin` rewrites `updatePlugins.xml` with the new version.
 
 ## Upgrading to 0.1.18
 
