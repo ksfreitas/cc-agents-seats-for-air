@@ -8,6 +8,10 @@
     <p>Disclaimer: CC Agents Seats for Air is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic or JetBrains. Claude and Claude Code are trademarks of Anthropic. Each user's usage is subject to Anthropic's terms for their own account.</p>
   ]]></description>
   <change-notes><![CDATA[
+    <p>0.1.45</p>
+    <ul>
+      <li>Fixed: the tab of a new chat takes the color of the account picked in the composer right away.</li>
+    </ul>
     <p>0.1.44</p>
     <ul>
       <li>Fixed: the Icon column in Settings shows the mascot in its color and opens a drop-down to pick another color.</li>

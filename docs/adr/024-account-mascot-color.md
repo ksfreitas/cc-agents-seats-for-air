@@ -20,6 +20,7 @@ The mascot is one SVG with one fill, `#D97757`. Air caches agent icons by agent 
 - **Usage widget.** The widget logo uses the same recolor filter, through `MascotIcons`, so it shows the color of the account the widget displays. The duplicated icon constant becomes one `MascotIcons.RESOURCE`.
 - **Settings.** The color is a column of the accounts table, staged like the Terminal MCP column ([ADR-023](023-settings-changes-only-on-ok-apply.md)): it is saved only with OK or Apply, and Cancel discards it. Its tooltip says that the agent picker may update only after it is reopened.
 - **Air contact.** The tab code reaches Air only through `AirPromptInput.kt`: the read-only `chatTabOf`, and `withCatalogSessionId` for tabs born in the new-chat screen. The AGENTS.md exception for that function now also covers the tab icon patcher and the refresher (owner request, 2026-12-19).
+- Update 2026-12-20: when the user picks another account in the new-chat composer, Air updates the tab's launch profile, so the tab's agent id changes without any change in the watched files. The refresher therefore also checks, every 500 ms on the EDT and with getters only, the agent id and session id of the open plugin chats and starts a refresh round when one changes. The color kept per tab is tied to the agent id it was computed for, so a stale color is never shown for another agent.
 
 ## Alternatives Considered
 

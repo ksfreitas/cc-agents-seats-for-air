@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.45] - 2026-12-20
+
+### Fixed
+
+- The tab of a chat started from Air's new-chat screen follows the account you pick in the composer: its icon changes to that account's color within about a second, before any message is sent. It kept the color of the previous account before.
+
 ## [0.1.44] - 2026-12-19
 
 ### Fixed

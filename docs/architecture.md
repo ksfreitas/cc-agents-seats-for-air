@@ -234,3 +234,4 @@ Only the flows documented by finalized specs are described here; see the per-fea
 - **Widget.** `ChatUsage.Shown` carries the color, and `UsageBarsComponent` paints `MascotIcons.of(color)`. The duplicated icon constant in `AgentAssets` and `UsageBarsComponent` becomes one `MascotIcons.RESOURCE`.
 - **Settings.** The accounts table has a color column, with its saved and pending values kept in maps next to the Terminal MCP ones. Its rules are in `AccountTableRules.kt`, and it is saved with OK or Apply.
 - Decision: [ADR-024](adr/024-account-mascot-color.md).
+- Update 2026-12-20: `ChatTabIconRefresher` also compares the agent id and session id of the open plugin chats every 500 ms, so an agent change in the new-chat composer recolors the tab.
