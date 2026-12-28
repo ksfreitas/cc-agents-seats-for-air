@@ -228,6 +228,10 @@ Tests (use `.\gradlew.bat` on Windows):
 ./gradlew test :shared:test :bridge:test
 ```
 
+## Support
+
+If CC Agents Seats for Air is useful to you, you can support its development through [GitHub Sponsors](https://github.com/sponsors/ksfreitas).
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE). Release notes are in [CHANGELOG.md](CHANGELOG.md).
